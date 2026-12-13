@@ -177,6 +177,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Objekte suchen
+         * @description Sucht in Bezeichnung, Objektnummer der Hausverwaltung, Adresse, Einheiten sowie Namen von
+         *     Verwalter und Eigentümer. Jedes Wort der Suche muss vorkommen. Archivierte nur auf Wunsch.
+         */
+        get: operations["listProperties"];
+        put?: never;
+        /**
+         * Objekt anlegen
+         * @description Legt ein Objekt mit Einheiten an. Techniker dürfen anlegen, etwa für einen spontanen Auftrag.
+         */
+        post: operations["createProperty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/properties/{propertyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Objekt abrufen
+         * @description Objektkarte mit Einheiten, Verwalter und Eigentümer, auch für archivierte Objekte.
+         */
+        get: operations["getProperty"];
+        /**
+         * Objekt ändern
+         * @description Ersetzt die Angaben und Einheiten. Einheiten mit `id` werden geändert, ohne `id` angelegt,
+         *     fehlende entfernt. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+         */
+        put: operations["updateProperty"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/properties/{propertyId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Objekt archivieren
+         * @description Nimmt das Objekt aus Liste und Suche. Gelöscht wird nichts.
+         */
+        post: operations["archiveProperty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/properties/{propertyId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Objekt wiederherstellen
+         * @description Holt ein archiviertes Objekt zurück in Liste und Suche.
+         */
+        post: operations["restoreProperty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -417,6 +507,139 @@ export interface components {
         CustomerList: {
             items: components["schemas"]["CustomerSummary"][];
         };
+        /** @description Verweis auf einen Kunden mit dem Nötigsten zum Anzeigen. */
+        CustomerRef: {
+            /**
+             * Format: uuid
+             * @description Kennung des Kunden.
+             */
+            id: string;
+            /** @description Kundennummer. */
+            number: number;
+            /** @description Name zum Anzeigen. */
+            displayName: string;
+        };
+        /** @description Einheit eines Objekts; Stiege, Top oder Bezeichnung muss angegeben sein. */
+        UnitInput: {
+            /**
+             * Format: uuid
+             * @description Bestehende Einheit ändern; ohne `id` wird sie angelegt.
+             */
+            id?: string;
+            /** @description Stiege, z. B. `2`. */
+            staircase?: string;
+            /** @description Top, z. B. `5` oder `5A`. */
+            door?: string;
+            /** @description Bezeichnung, z. B. Geschäftslokal oder Keller. */
+            label?: string;
+            /** @description Hinweis zur Einheit. */
+            notes?: string;
+        };
+        Unit: {
+            /**
+             * Format: uuid
+             * @description Kennung der Einheit.
+             */
+            id: string;
+            /** @description Zum Anzeigen, z. B. `Stiege 2, Top 5`. */
+            displayName: string;
+            /** @description Stiege. */
+            staircase?: string;
+            /** @description Top. */
+            door?: string;
+            /** @description Bezeichnung. */
+            label?: string;
+            /** @description Hinweis zur Einheit. */
+            notes?: string;
+        };
+        /** @description Angaben zum Objekt. Leere Texte gelten als nicht angegeben. */
+        PropertyInput: {
+            /** @description Bezeichnung, z. B. Wohnhausanlage Nord. */
+            label?: string;
+            /** @description Objektnummer der Hausverwaltung, z. B. für Rechnungen. */
+            managerReference?: string;
+            address: components["schemas"]["Address"];
+            /** @description Zugangshinweise, z. B. Schlüssel, Lage des Schachts, Parken. */
+            accessNotes?: string;
+            /** @description Interne Notizen. */
+            notes?: string;
+            /**
+             * Format: uuid
+             * @description Kunde, der das Objekt verwaltet.
+             */
+            managerId?: string;
+            /**
+             * Format: uuid
+             * @description Kunde, dem das Objekt gehört.
+             */
+            ownerId?: string;
+            units: components["schemas"]["UnitInput"][];
+        };
+        /** @description Angaben zum Objekt mit der zuletzt gelesenen Version. */
+        PropertyUpdate: components["schemas"]["PropertyInput"] & {
+            /** @description Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen. */
+            version: number;
+        };
+        Property: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Bezeichnung, sonst die Adresse. */
+            displayName: string;
+            /** @description Bezeichnung. */
+            label?: string;
+            /** @description Objektnummer der Hausverwaltung. */
+            managerReference?: string;
+            address: components["schemas"]["Address"];
+            /** @description Zugangshinweise. */
+            accessNotes?: string;
+            /** @description Interne Notizen. */
+            notes?: string;
+            manager?: components["schemas"]["CustomerRef"];
+            owner?: components["schemas"]["CustomerRef"];
+            units: components["schemas"]["Unit"][];
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC); fehlt bei aktiven Objekten.
+             */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        PropertySummary: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Bezeichnung, sonst die Adresse. */
+            displayName: string;
+            address: components["schemas"]["Address"];
+            manager?: components["schemas"]["CustomerRef"];
+            owner?: components["schemas"]["CustomerRef"];
+            /** @description Zahl der Einheiten. */
+            unitCount: number;
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC).
+             */
+            archivedAt?: string;
+        };
+        PropertyList: {
+            items: components["schemas"]["PropertySummary"][];
+        };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
             /** @description Kennung der Fehlerart. */
@@ -484,6 +707,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Kennung des Objekts im CRM. */
+        PropertyId: string;
         /** @description Kennung des Kunden im CRM. */
         CustomerId: string;
         /** @description Kennung des Benutzers im CRM. */
@@ -761,6 +986,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listProperties: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriffe, durch Leerzeichen getrennt. */
+                q?: string;
+                /** @description Nur Objekte, bei denen dieser Kunde Verwalter oder Eigentümer ist. */
+                customerId?: string;
+                /** @description Auch archivierte Objekte liefern. */
+                includeArchived?: boolean;
+                /** @description Höchstzahl der Treffer. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Treffer, nach Name sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyInput"];
+            };
+        };
+        responses: {
+            /** @description Objekt angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Objekts im CRM. */
+                propertyId: components["parameters"]["PropertyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Objekt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Objekts im CRM. */
+                propertyId: components["parameters"]["PropertyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    archiveProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Objekts im CRM. */
+                propertyId: components["parameters"]["PropertyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archiviert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Objekts im CRM. */
+                propertyId: components["parameters"]["PropertyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wiederhergestellt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -27,6 +27,8 @@ tags:
     description: Benutzer und Rollen, nur für Admins
   - name: customers
     description: Kunden mit Kontaktpersonen
+  - name: properties
+    description: Objekte (Liegenschaften) mit Einheiten
 paths:
   /health:
     get:
@@ -318,6 +320,206 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /properties:
+    get:
+      tags:
+        - properties
+      operationId: listProperties
+      summary: Objekte suchen
+      description: |
+        Sucht in Bezeichnung, Objektnummer der Hausverwaltung, Adresse, Einheiten sowie Namen von
+        Verwalter und Eigentümer. Jedes Wort der Suche muss vorkommen. Archivierte nur auf Wunsch.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Suchbegriffe, durch Leerzeichen getrennt.
+          schema:
+            type: string
+            maxLength: 100
+        - name: customerId
+          in: query
+          required: false
+          description: Nur Objekte, bei denen dieser Kunde Verwalter oder Eigentümer ist.
+          schema:
+            type: string
+            format: uuid
+        - name: includeArchived
+          in: query
+          required: false
+          description: Auch archivierte Objekte liefern.
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          description: Höchstzahl der Treffer.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Treffer, nach Name sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropertyList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - properties
+      operationId: createProperty
+      summary: Objekt anlegen
+      description: Legt ein Objekt mit Einheiten an. Techniker dürfen anlegen, etwa für einen spontanen Auftrag.
+      x-roles:
+        - dispatcher
+        - technician
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyInput'
+      responses:
+        '201':
+          description: Objekt angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /properties/{propertyId}:
+    get:
+      tags:
+        - properties
+      operationId: getProperty
+      summary: Objekt abrufen
+      description: Objektkarte mit Einheiten, Verwalter und Eigentümer, auch für archivierte Objekte.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/PropertyId'
+      responses:
+        '200':
+          description: Das Objekt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - properties
+      operationId: updateProperty
+      summary: Objekt ändern
+      description: |
+        Ersetzt die Angaben und Einheiten. Einheiten mit `id` werden geändert, ohne `id` angelegt,
+        fehlende entfernt. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/PropertyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /properties/{propertyId}/archive:
+    post:
+      tags:
+        - properties
+      operationId: archiveProperty
+      summary: Objekt archivieren
+      description: Nimmt das Objekt aus Liste und Suche. Gelöscht wird nichts.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/PropertyId'
+      responses:
+        '200':
+          description: Archiviert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /properties/{propertyId}/restore:
+    post:
+      tags:
+        - properties
+      operationId: restoreProperty
+      summary: Objekt wiederherstellen
+      description: Holt ein archiviertes Objekt zurück in Liste und Suche.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/PropertyId'
+      responses:
+        '200':
+          description: Wiederhergestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -326,6 +528,14 @@ components:
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
   parameters:
+    PropertyId:
+      name: propertyId
+      in: path
+      required: true
+      description: Kennung des Objekts im CRM.
+      schema:
+        type: string
+        format: uuid
     CustomerId:
       name: customerId
       in: path
@@ -791,6 +1001,223 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CustomerSummary'
+    CustomerRef:
+      type: object
+      additionalProperties: false
+      description: Verweis auf einen Kunden mit dem Nötigsten zum Anzeigen.
+      required:
+        - id
+        - number
+        - displayName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Kunden.
+        number:
+          type: integer
+          description: Kundennummer.
+        displayName:
+          type: string
+          description: Name zum Anzeigen.
+    UnitInput:
+      type: object
+      additionalProperties: false
+      description: Einheit eines Objekts; Stiege, Top oder Bezeichnung muss angegeben sein.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Bestehende Einheit ändern; ohne `id` wird sie angelegt.
+        staircase:
+          type: string
+          maxLength: 20
+          description: Stiege, z. B. `2`.
+        door:
+          type: string
+          maxLength: 20
+          description: Top, z. B. `5` oder `5A`.
+        label:
+          type: string
+          maxLength: 100
+          description: Bezeichnung, z. B. Geschäftslokal oder Keller.
+        notes:
+          type: string
+          maxLength: 1000
+          description: Hinweis zur Einheit.
+    Unit:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Einheit.
+        displayName:
+          type: string
+          description: Zum Anzeigen, z. B. `Stiege 2, Top 5`.
+        staircase:
+          type: string
+          description: Stiege.
+        door:
+          type: string
+          description: Top.
+        label:
+          type: string
+          description: Bezeichnung.
+        notes:
+          type: string
+          description: Hinweis zur Einheit.
+    PropertyInput:
+      type: object
+      additionalProperties: false
+      description: Angaben zum Objekt. Leere Texte gelten als nicht angegeben.
+      required:
+        - address
+        - units
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          description: Bezeichnung, z. B. Wohnhausanlage Nord.
+        managerReference:
+          type: string
+          maxLength: 50
+          description: Objektnummer der Hausverwaltung, z. B. für Rechnungen.
+        address:
+          $ref: '#/components/schemas/Address'
+        accessNotes:
+          type: string
+          maxLength: 2000
+          description: Zugangshinweise, z. B. Schlüssel, Lage des Schachts, Parken.
+        notes:
+          type: string
+          maxLength: 2000
+          description: Interne Notizen.
+        managerId:
+          type: string
+          format: uuid
+          description: Kunde, der das Objekt verwaltet.
+        ownerId:
+          type: string
+          format: uuid
+          description: Kunde, dem das Objekt gehört.
+        units:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/UnitInput'
+    PropertyUpdate:
+      description: Angaben zum Objekt mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/PropertyInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen.
+    Property:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+        - address
+        - units
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        displayName:
+          type: string
+          description: Bezeichnung, sonst die Adresse.
+        label:
+          type: string
+          description: Bezeichnung.
+        managerReference:
+          type: string
+          description: Objektnummer der Hausverwaltung.
+        address:
+          $ref: '#/components/schemas/Address'
+        accessNotes:
+          type: string
+          description: Zugangshinweise.
+        notes:
+          type: string
+          description: Interne Notizen.
+        manager:
+          $ref: '#/components/schemas/CustomerRef'
+        owner:
+          $ref: '#/components/schemas/CustomerRef'
+        units:
+          type: array
+          items:
+            $ref: '#/components/schemas/Unit'
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC); fehlt bei aktiven Objekten.
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    PropertySummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+        - address
+        - unitCount
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        displayName:
+          type: string
+          description: Bezeichnung, sonst die Adresse.
+        address:
+          $ref: '#/components/schemas/Address'
+        manager:
+          $ref: '#/components/schemas/CustomerRef'
+        owner:
+          $ref: '#/components/schemas/CustomerRef'
+        unitCount:
+          type: integer
+          description: Zahl der Einheiten.
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC).
+    PropertyList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PropertySummary'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.

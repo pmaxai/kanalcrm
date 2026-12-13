@@ -6,6 +6,7 @@ import { writeAudit } from '../audit.js';
 import type { ContactTable, CustomerTable, Database } from '../db/schema.js';
 import { phoneSearchForms } from '../phone.js';
 import { sendProblem, type Problem } from '../problem.js';
+import { differences, likePattern, present, searchTerms, snapshot } from '../records.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
 import { customerInput, customerUpdate, type CustomerInput } from './input.js';
 
@@ -28,13 +29,6 @@ const listQuery = z.object({
     .transform((value) => value === 'true'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
-
-/** Copies only given values, so optional fields stay absent instead of null. */
-function present<T extends object>(value: T): T {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined),
-  ) as T;
-}
 
 function displayName(input: CustomerInput): string {
   if (input.type !== 'private') return input.companyName ?? '';
@@ -138,27 +132,6 @@ async function loadContacts(db: Db, customerId: string): Promise<ContactRow[]> {
     .execute();
 }
 
-/** What the audit log keeps of a customer: the data, not the bookkeeping. */
-function snapshot(customer: Customer): Record<string, unknown> {
-  const { version: _version, updatedAt: _updatedAt, createdAt: _createdAt, ...data } = customer;
-  return data;
-}
-
-function differences(before: Customer, after: Customer): Record<string, unknown> {
-  const old = snapshot(before);
-  const now = snapshot(after);
-  const changes: Record<string, unknown> = {};
-  for (const key of new Set([...Object.keys(old), ...Object.keys(now)])) {
-    if (JSON.stringify(old[key]) !== JSON.stringify(now[key])) {
-      changes[key] = { before: old[key] ?? null, after: now[key] ?? null };
-    }
-  }
-  return changes;
-}
-
-/** Escapes % and _ so search terms match literally. */
-const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-
 export function registerCustomerRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
   const { db } = deps;
 
@@ -169,12 +142,7 @@ export function registerCustomerRoutes(app: FastifyInstance, deps: { db: Kysely<
       const query = parseOrReject(listQuery, request.query, reply);
       if (!query) return reply;
 
-      const terms = (query.q ?? '')
-        .toLowerCase()
-        .split(/[\s,;/]+/)
-        .map((term) => term.replace(/^[-().]+|[-().]+$/g, ''))
-        .filter((term) => term.length > 0)
-        .slice(0, 10);
+      const terms = searchTerms(query.q);
       let select = db.selectFrom('customer').selectAll();
       if (!query.includeArchived) select = select.where('archived_at', 'is', null);
       for (const term of terms) select = select.where('search_text', 'like', likePattern(term));

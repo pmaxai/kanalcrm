@@ -18,6 +18,7 @@ describe('database migrations', () => {
       '0001_audit_log',
       '0002_users',
       '0003_customers',
+      '0004_properties',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

@@ -10,6 +10,7 @@ import {
 } from '../../customers';
 import { formatDateTime } from '../../format';
 import { hasRole, type Role } from '../../roles';
+import { CustomerProperties } from '../properties/PropertyPages';
 
 function Phones({ phones }: { phones: string[] }) {
   if (phones.length === 0) return <>–</>;
@@ -145,6 +146,9 @@ function CustomerCard({ customer, canEdit }: { customer: Customer; canEdit: bool
           <p className="notes">{customer.notes}</p>
         </>
       )}
+
+      <h2>Objekte</h2>
+      <CustomerProperties customerId={customer.id} />
 
       <h2>Kontaktpersonen</h2>
       {customer.contacts.length === 0 ? (

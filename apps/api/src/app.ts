@@ -6,6 +6,7 @@ import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
+import { registerPropertyRoutes } from './properties/routes.js';
 import { hasAnyRole, normalizeRoles, type Access, type Role } from './roles.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerUserRoutes } from './routes/users.js';
@@ -138,6 +139,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerMeRoutes(app, { db: deps.db, initialAdmins: deps.initialAdmins ?? new Set() });
   registerUserRoutes(app, { db: deps.db });
   registerCustomerRoutes(app, { db: deps.db });
+  registerPropertyRoutes(app, { db: deps.db });
 
   return app;
 }
