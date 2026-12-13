@@ -1,7 +1,8 @@
 ## Worum geht es
 
-Schließt #
+Closes #
 
+<!-- „Closes“ bleibt Englisch: Nur so schließt GitHub das Issue beim Merge automatisch. -->
 <!-- Ein bis zwei Sätze: was dieser PR ändert und warum. -->
 
 ## Abnahmekriterien
