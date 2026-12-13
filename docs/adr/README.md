@@ -1,0 +1,15 @@
+# Architekturentscheidungen
+
+Jede grundlegende technische Entscheidung steht hier als eigene Datei. Sie wird nicht nachträglich umgeschrieben: Ändert sich eine Entscheidung, kommt eine neue Datei dazu, und die alte bekommt den Status „ersetzt durch …“.
+
+Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mit der nächsten freien Nummer.
+
+| Nr.                                                  | Entscheidung                                       | Status     |
+| ---------------------------------------------------- | -------------------------------------------------- | ---------- |
+| [0001](0001-architekturentscheidungen-festhalten.md) | Architekturentscheidungen im Repo festhalten       | Angenommen |
+| [0002](0002-monorepo-typescript-swift.md)            | Ein Repo mit TypeScript und nativer iOS-App        | Angenommen |
+| [0003](0003-betrieb-exoscale-docker-compose.md)      | Betrieb auf Exoscale mit Docker Compose            | Angenommen |
+| [0004](0004-nur-vpn-oeffentlich.md)                  | Nur der VPN-Zugang ist aus dem Internet erreichbar | Angenommen |
+| [0005](0005-eigener-login-dienst.md)                 | Eigener Login-Dienst mit OpenID Connect            | Angenommen |
+| [0006](0006-sprache.md)                              | Englisch im Code, Deutsch in Oberfläche und Doku   | Angenommen |
+| [0007](0007-belege-unveraenderlich.md)               | Belege und Beweise sind unveränderlich             | Angenommen |

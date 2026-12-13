@@ -1,0 +1,6 @@
+# Begründete Ausnahmen von den Prüfregeln in redocly.yaml.
+# Jede Ausnahme braucht einen Kommentar mit Grund.
+packages/contracts/openapi.yaml:
+  operation-4xx-response:
+    # Der Healthcheck hat keine Eingaben und braucht kein Login, ein 4xx-Fehler kann nicht auftreten.
+    - '#/paths/~1health/get/responses'

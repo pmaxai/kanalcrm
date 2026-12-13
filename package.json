@@ -1,0 +1,19 @@
+{
+  "name": "kanalcrm",
+  "private": true,
+  "description": "KanalMax CRM: Aufträge, Disposition, Techniker-App, Rechnungen und Schadensberichte",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "pnpm run format:check && pnpm run lint:openapi",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint:openapi": "redocly lint packages/contracts/openapi.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.91.0",
+    "prettier": "3.10.2"
+  }
+}

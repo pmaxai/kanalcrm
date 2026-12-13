@@ -1,0 +1,30 @@
+# Abhängigkeiten und Build-Ergebnisse
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Geheimnisse: nie einchecken, nur Vorlagen
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+
+# Xcode und Swift
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.build/
+.swiftpm/
+
+# Editor und Betriebssystem
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
