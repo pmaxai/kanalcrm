@@ -14,7 +14,11 @@ describe('database migrations', () => {
   });
 
   it('applies every migration once and nothing on the second run', async () => {
-    expect(await migrateToLatest(database.db)).toEqual(['0001_audit_log', '0002_users']);
+    expect(await migrateToLatest(database.db)).toEqual([
+      '0001_audit_log',
+      '0002_users',
+      '0003_customers',
+    ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
 

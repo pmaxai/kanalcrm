@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -25,6 +25,8 @@ tags:
     description: Angemeldeter Benutzer
   - name: users
     description: Benutzer und Rollen, nur für Admins
+  - name: customers
+    description: Kunden mit Kontaktpersonen
 paths:
   /health:
     get:
@@ -121,6 +123,201 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /customers:
+    get:
+      tags:
+        - customers
+      operationId: listCustomers
+      summary: Kunden suchen
+      description: |
+        Sucht in Name, Kundennummer, Telefonnummern (in jeder Schreibweise), E-Mail, Adresse und
+        Kontaktpersonen. Jedes Wort der Suche muss vorkommen. Archivierte Kunden nur auf Wunsch.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Suchbegriffe, durch Leerzeichen getrennt.
+          schema:
+            type: string
+            maxLength: 100
+        - name: includeArchived
+          in: query
+          required: false
+          description: Auch archivierte Kunden liefern.
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          description: Höchstzahl der Treffer.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Treffer, nach Name sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - customers
+      operationId: createCustomer
+      summary: Kunden anlegen
+      description: |
+        Legt einen Kunden an; die Kundennummer vergibt der Server. Techniker dürfen anlegen, etwa für
+        einen spontanen Auftrag beim Nachbarn, aber bestehende Kunden weder sehen noch ändern.
+      x-roles:
+        - dispatcher
+        - technician
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerInput'
+      responses:
+        '201':
+          description: Kunde angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /customers/{customerId}:
+    get:
+      tags:
+        - customers
+      operationId: getCustomer
+      summary: Kunden abrufen
+      description: Kundenkarte mit Kontaktpersonen, auch für archivierte Kunden.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+      responses:
+        '200':
+          description: Der Kunde.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - customers
+      operationId: updateCustomer
+      summary: Kunden ändern
+      description: |
+        Ersetzt die Angaben und Kontaktpersonen. Kontaktpersonen mit `id` werden geändert, ohne `id`
+        angelegt, fehlende entfernt. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /customers/{customerId}/archive:
+    post:
+      tags:
+        - customers
+      operationId: archiveCustomer
+      summary: Kunden archivieren
+      description: Nimmt den Kunden aus Liste und Suche. Gelöscht wird nichts.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+      responses:
+        '200':
+          description: Archiviert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /customers/{customerId}/restore:
+    post:
+      tags:
+        - customers
+      operationId: restoreCustomer
+      summary: Kunden wiederherstellen
+      description: Holt einen archivierten Kunden zurück in Liste und Suche.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+      responses:
+        '200':
+          description: Wiederhergestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -129,6 +326,14 @@ components:
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
   parameters:
+    CustomerId:
+      name: customerId
+      in: path
+      required: true
+      description: Kennung des Kunden im CRM.
+      schema:
+        type: string
+        format: uuid
     UserId:
       name: userId
       in: path
@@ -268,6 +473,324 @@ components:
       properties:
         roles:
           $ref: '#/components/schemas/RoleList'
+    CustomerType:
+      type: string
+      description: |
+        `private` (Privat), `company` (Unternehmen), `property_manager` (Hausverwaltung),
+        `owners_association` (Eigentümergemeinschaft).
+      enum:
+        - private
+        - company
+        - property_manager
+        - owners_association
+    Salutation:
+      type: string
+      description: Anrede bei Privatkunden, `ms` (Frau) oder `mr` (Herr).
+      enum:
+        - ms
+        - mr
+    PhoneNumber:
+      type: string
+      description: Telefonnummer im internationalen Format (E.164), z. B. `+436641234567`.
+      pattern: '^\+[1-9][0-9]{6,14}$'
+    PhoneNumbers:
+      type: array
+      description: Telefonnummern. Beim Speichern in jeder üblichen Schreibweise, österreichische auch ohne Vorwahl `+43`.
+      maxItems: 5
+      items:
+        type: string
+        maxLength: 40
+    Address:
+      type: object
+      additionalProperties: false
+      required:
+        - street
+        - postalCode
+        - city
+        - country
+      properties:
+        street:
+          type: string
+          maxLength: 200
+          description: Straße und Hausnummer, auch Stiege und Top, z. B. `Hauptstraße 12/3/5`.
+        postalCode:
+          type: string
+          maxLength: 10
+          description: Postleitzahl; in Österreich vierstellig.
+        city:
+          type: string
+          maxLength: 100
+          description: Ort.
+        country:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: Ländercode nach ISO 3166-1, z. B. `AT`.
+    ContactInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - phones
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Bestehende Kontaktperson ändern; ohne `id` wird sie angelegt.
+        name:
+          type: string
+          maxLength: 200
+          description: Name der Kontaktperson.
+        jobTitle:
+          type: string
+          maxLength: 100
+          description: Funktion, z. B. Sachbearbeiterin oder Mieter.
+        phones:
+          $ref: '#/components/schemas/PhoneNumbers'
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          description: E-Mail-Adresse.
+    Contact:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - phones
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Kontaktperson.
+        name:
+          type: string
+          description: Name der Kontaktperson.
+        jobTitle:
+          type: string
+          description: Funktion.
+        phones:
+          type: array
+          description: Telefonnummern im internationalen Format.
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          description: E-Mail-Adresse.
+    CustomerInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Angaben zum Kunden. Privat braucht einen Nachnamen, alle anderen Typen einen Firmennamen.
+        Leere Texte gelten als nicht angegeben.
+      required:
+        - type
+        - billingAddress
+        - phones
+        - collectiveInvoice
+        - purchaseOrderRequired
+        - contacts
+      properties:
+        type:
+          $ref: '#/components/schemas/CustomerType'
+        salutation:
+          $ref: '#/components/schemas/Salutation'
+        title:
+          type: string
+          maxLength: 50
+          description: Titel, z. B. `Dr.` oder `Ing.` (nur privat).
+        firstName:
+          type: string
+          maxLength: 100
+          description: Vorname (nur privat).
+        lastName:
+          type: string
+          maxLength: 100
+          description: Nachname (nur privat, dort Pflicht).
+        companyName:
+          type: string
+          maxLength: 200
+          description: Name von Unternehmen, Hausverwaltung oder Eigentümergemeinschaft (dort Pflicht).
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        phones:
+          $ref: '#/components/schemas/PhoneNumbers'
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          description: E-Mail-Adresse, z. B. für Rechnungen.
+        vatId:
+          type: string
+          maxLength: 20
+          description: UID-Nummer, z. B. `ATU12345678` (nicht privat).
+        paymentTermDays:
+          type: integer
+          minimum: 0
+          maximum: 120
+          description: Zahlungsziel in Tagen; ohne Angabe gilt das Standard-Zahlungsziel.
+        collectiveInvoice:
+          type: boolean
+          description: Bekommt eine Sammelrechnung statt einer Rechnung pro Einsatz.
+        purchaseOrderRequired:
+          type: boolean
+          description: Aufträge brauchen eine Bestellnummer des Kunden.
+        notes:
+          type: string
+          maxLength: 2000
+          description: Interne Notizen.
+        contacts:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ContactInput'
+    CustomerUpdate:
+      description: Angaben zum Kunden mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/CustomerInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen.
+    Customer:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - type
+        - displayName
+        - billingAddress
+        - phones
+        - collectiveInvoice
+        - purchaseOrderRequired
+        - contacts
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        number:
+          type: integer
+          minimum: 10001
+          description: Kundennummer, fortlaufend vom Server vergeben.
+        type:
+          $ref: '#/components/schemas/CustomerType'
+        displayName:
+          type: string
+          description: Name zum Anzeigen, z. B. `Dr. Erika Musterfrau` oder der Firmenname.
+        salutation:
+          $ref: '#/components/schemas/Salutation'
+        title:
+          type: string
+          description: Titel.
+        firstName:
+          type: string
+          description: Vorname.
+        lastName:
+          type: string
+          description: Nachname.
+        companyName:
+          type: string
+          description: Firmenname.
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        phones:
+          type: array
+          description: Telefonnummern im internationalen Format.
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          description: E-Mail-Adresse.
+        vatId:
+          type: string
+          description: UID-Nummer.
+        paymentTermDays:
+          type: integer
+          description: Zahlungsziel in Tagen.
+        collectiveInvoice:
+          type: boolean
+          description: Sammelrechnung.
+        purchaseOrderRequired:
+          type: boolean
+          description: Bestellnummer verpflichtend.
+        notes:
+          type: string
+          description: Interne Notizen.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC); fehlt bei aktiven Kunden.
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    CustomerSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - type
+        - displayName
+        - billingAddress
+        - phones
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        number:
+          type: integer
+          description: Kundennummer.
+        type:
+          $ref: '#/components/schemas/CustomerType'
+        displayName:
+          type: string
+          description: Name zum Anzeigen.
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        phones:
+          type: array
+          description: Telefonnummern im internationalen Format.
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC).
+    CustomerList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomerSummary'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.
@@ -288,3 +811,19 @@ components:
         detail:
           type: string
           description: Erklärung für diesen Einzelfall.
+        errors:
+          type: array
+          description: Bei ungültigen Eingaben die betroffenen Felder, ohne die eingegebenen Werte.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - pointer
+              - detail
+            properties:
+              pointer:
+                type: string
+                description: JSON Pointer auf das Feld, z. B. `/billingAddress/postalCode`.
+              detail:
+                type: string
+                description: Was am Feld zu ändern ist.

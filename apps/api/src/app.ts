@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
+import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
@@ -136,6 +137,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   registerMeRoutes(app, { db: deps.db, initialAdmins: deps.initialAdmins ?? new Set() });
   registerUserRoutes(app, { db: deps.db });
+  registerCustomerRoutes(app, { db: deps.db });
 
   return app;
 }

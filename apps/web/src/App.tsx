@@ -5,9 +5,15 @@ import { useMe } from './api/queries';
 import { RequireRole } from './auth/RequireRole';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { EditCustomerPage, NewCustomerPage } from './pages/customers/CustomerEditPages';
+import { CustomerListPage } from './pages/customers/CustomerListPage';
+import { CustomerPage } from './pages/customers/CustomerPage';
 import { StartPage } from './pages/StartPage';
 import { UsersPage } from './pages/UsersPage';
-import { hasRole } from './roles';
+import { hasRole, type Role } from './roles';
+
+/** Wer Kunden sehen darf; bearbeiten dürfen nur Dispatcher (Vertrag: x-roles). */
+const CUSTOMER_READERS: Role[] = ['dispatcher', 'accounting', 'management'];
 
 /** Rahmen der Weboberfläche für angemeldete Benutzer. Bereiche erscheinen nur mit passender Rolle. */
 export function App() {
@@ -23,6 +29,7 @@ export function App() {
         </Link>
         {me.data && (
           <nav className="app-nav" aria-label="Bereiche">
+            {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
         )}
@@ -53,6 +60,38 @@ export function App() {
         {me.data && (
           <Routes>
             <Route path="/" element={<StartPage roles={roles} />} />
+            <Route
+              path="/kunden"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <CustomerListPage roles={roles} />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/kunden/neu"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher']}>
+                  <NewCustomerPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/kunden/:customerId"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <CustomerPage roles={roles} />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/kunden/:customerId/bearbeiten"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher']}>
+                  <EditCustomerPage />
+                </RequireRole>
+              }
+            />
             <Route
               path="/admin/benutzer"
               element={

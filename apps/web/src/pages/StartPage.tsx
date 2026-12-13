@@ -9,7 +9,7 @@ export function StartPage({ roles }: { roles: readonly Role[] }) {
           Diesem Konto ist noch keine Rolle zugewiesen. Bitte beim Admin melden.
         </p>
       ) : (
-        <p>Hier entstehen als Nächstes Kunden, Aufträge und die Disposition.</p>
+        <p>Aufträge und Disposition folgen als Nächstes. Kunden stehen oben unter „Kunden“.</p>
       )}
     </section>
   );

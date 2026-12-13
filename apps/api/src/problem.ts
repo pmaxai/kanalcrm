@@ -9,8 +9,9 @@ export function sendProblem(
   status: number,
   title: string,
   detail?: string,
+  extra: Pick<Problem, 'errors'> = {},
 ): FastifyReply {
-  const problem: Problem = { type: 'about:blank', title, status };
+  const problem: Problem = { type: 'about:blank', title, status, ...extra };
   if (detail !== undefined) problem.detail = detail;
   return reply.code(status).type('application/problem+json').send(problem);
 }
