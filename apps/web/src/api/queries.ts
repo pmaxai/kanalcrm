@@ -4,6 +4,7 @@ import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitInput } from '../visits';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
+import type { PriceList, PriceListInput } from '../priceLists';
 import type { Property, PropertyInput } from '../properties';
 import type { Role } from '../roles';
 import { useApi } from './ApiProvider';
@@ -28,6 +29,10 @@ export const queryKeys = {
   legalEntityList: (includeArchived: boolean) =>
     ['legal-entities', 'list', { includeArchived }] as const,
   legalEntity: (id: string) => ['legal-entities', 'detail', id] as const,
+  priceLists: ['price-lists'] as const,
+  priceListList: (includeArchived: boolean) =>
+    ['price-lists', 'list', { includeArchived }] as const,
+  priceList: (id: string) => ['price-lists', 'detail', id] as const,
   jobs: ['jobs'] as const,
   jobList: (filters: JobFilters) => ['jobs', 'list', filters] as const,
   job: (id: string) => ['jobs', 'detail', id] as const,
@@ -558,5 +563,72 @@ export function usePlanJob() {
     mutationFn: async ({ jobId, ...body }: VisitInput & { jobId: string }) =>
       unwrap(await api.POST('/jobs/{jobId}/visits', { params: { path: { jobId } }, body })),
     onSettled: changed,
+  });
+}
+
+/** All price lists, the default first (GET /price-lists). */
+export function usePriceLists(includeArchived: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.priceListList(includeArchived),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/price-lists', { params: { query: { includeArchived } }, signal })),
+  });
+}
+
+export function usePriceList(priceListId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.priceList(priceListId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/price-lists/{priceListId}', { params: { path: { priceListId } }, signal }),
+      ),
+  });
+}
+
+function usePriceListSaved() {
+  const queryClient = useQueryClient();
+  return (list: PriceList) => {
+    queryClient.setQueryData(queryKeys.priceList(list.id), list);
+    // Making one the default changes the others too.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.priceLists });
+  };
+}
+
+export function useCreatePriceList() {
+  const api = useApi();
+  const saved = usePriceListSaved();
+  return useMutation({
+    mutationFn: async (body: PriceListInput) => unwrap(await api.POST('/price-lists', { body })),
+    onSuccess: saved,
+  });
+}
+
+export function useUpdatePriceList(priceListId: string) {
+  const api = useApi();
+  const saved = usePriceListSaved();
+  return useMutation({
+    mutationFn: async (body: PriceListInput & { version: number }) =>
+      unwrap(
+        await api.PUT('/price-lists/{priceListId}', { params: { path: { priceListId } }, body }),
+      ),
+    onSuccess: saved,
+  });
+}
+
+export function useArchivePriceList(priceListId: string) {
+  const api = useApi();
+  const saved = usePriceListSaved();
+  return useMutation({
+    mutationFn: async (archive: boolean) => {
+      const options = { params: { path: { priceListId } } };
+      return unwrap(
+        archive
+          ? await api.POST('/price-lists/{priceListId}/archive', options)
+          : await api.POST('/price-lists/{priceListId}/restore', options),
+      );
+    },
+    onSuccess: saved,
   });
 }

@@ -356,6 +356,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/price-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preislisten auflisten
+         * @description Alle Preislisten, die Standard-Preisliste zuerst. Archivierte nur auf Wunsch.
+         */
+        get: operations["listPriceLists"];
+        put?: never;
+        /**
+         * Preisliste anlegen
+         * @description Nur für Admins.
+         */
+        post: operations["createPriceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/price-lists/{priceListId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preisliste abrufen
+         * @description Mit allen Preisständen und dem heute gültigen.
+         */
+        get: operations["getPriceList"];
+        /**
+         * Preisliste ändern
+         * @description Ersetzt Name, Standard und alle Preisstände. `version` muss der zuletzt gelesenen entsprechen,
+         *     sonst 409.
+         */
+        put: operations["updatePriceList"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/price-lists/{priceListId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preisliste archivieren
+         * @description Nimmt die Preisliste aus der Liste; sie ist danach nicht mehr Standard. Gelöscht wird nichts.
+         */
+        post: operations["archivePriceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/price-lists/{priceListId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preisliste wiederherstellen
+         * @description Holt eine archivierte Preisliste zurück in die Liste.
+         */
+        post: operations["restorePriceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs": {
         parameters: {
             query?: never;
@@ -1017,6 +1106,76 @@ export interface components {
             /** @description Laufende Nummer der nächsten Rechnung in diesem Jahr. */
             number: number;
         };
+        /** @description Uhrzeit in Wien im Viertelstundenraster, z. B. `18:00`. */
+        ClockTime: string;
+        /** @description Preisstand ab einem Tag. Beträge in Cent, ohne Umsatzsteuer. */
+        PriceListPeriod: {
+            validFrom: components["schemas"]["LocalDate"];
+            /** @description Einsatz zum Fixpreis. */
+            flatRateCents: number;
+            /** @description Im Fixpreis enthaltene Arbeitszeit in Minuten. */
+            includedMinutes: number;
+            /** @description Im Fixpreis und in „Kein Erfolg“ enthaltene Kilometer der einfachen Strecke. */
+            includedKilometers: number;
+            /** @description Pauschale „Kein Erfolg“ für die Anfahrt. */
+            noSuccessCents: number;
+            /** @description Jede weitere angefangene Viertelstunde nach der enthaltenen Arbeitszeit. */
+            extraQuarterHourCents: number;
+            /** @description Je Kilometer der einfachen Strecke über die enthaltenen hinaus. */
+            perKilometerCents: number;
+            /** @description Zuschlag nachts, an Sonn- und Feiertagen auf den Nettogesamtbetrag. */
+            surchargePercent: number;
+            nightStart: components["schemas"]["ClockTime"];
+            nightEnd: components["schemas"]["ClockTime"];
+        };
+        /** @description Preisliste mit allen Preisständen. */
+        PriceListInput: {
+            /** @description Name der Preisliste, z. B. „Website“ oder „Rahmenvertrag Hausverwaltung“. */
+            name: string;
+            /** @description Standard-Preisliste für alle Kunden ohne Sonderkondition. Nimmt den Standard allen anderen. */
+            isDefault: boolean;
+            /** @description Preisstände; jedes „gültig ab“ nur einmal. */
+            periods: components["schemas"]["PriceListPeriod"][];
+        };
+        /** @description Preisliste mit der zuletzt gelesenen Version. */
+        PriceListUpdate: components["schemas"]["PriceListInput"] & {
+            /** @description Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen. */
+            version: number;
+        };
+        PriceList: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Name der Preisliste. */
+            name: string;
+            /** @description Standard-Preisliste. */
+            isDefault: boolean;
+            /** @description Preisstände, ältester zuerst. */
+            periods: components["schemas"]["PriceListPeriod"][];
+            currentPeriod?: components["schemas"]["PriceListPeriod"];
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC); fehlt bei aktiven Preislisten.
+             */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        PriceListList: {
+            items: components["schemas"]["PriceList"][];
+        };
         /** @description Angaben zum Rechtsträger. Leere Texte gelten als nicht angegeben. */
         LegalEntityInput: {
             /** @description Name wie auf der Rechnung, z. B. mit Firmenwortlaut. */
@@ -1554,6 +1713,8 @@ export interface components {
         JobId: string;
         /** @description Kennung des Rechtsträgers im CRM. */
         LegalEntityId: string;
+        /** @description Kennung der Preisliste im CRM. */
+        PriceListId: string;
         /** @description Kennung des Objekts im CRM. */
         PropertyId: string;
         /** @description Kennung des Kunden im CRM. */
@@ -2171,6 +2332,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listPriceLists: {
+        parameters: {
+            query?: {
+                /** @description Auch archivierte Preislisten liefern. */
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Preislisten. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceListList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createPriceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceListInput"];
+            };
+        };
+        responses: {
+            /** @description Preisliste angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getPriceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Preisliste im CRM. */
+                priceListId: components["parameters"]["PriceListId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Preisliste. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updatePriceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Preisliste im CRM. */
+                priceListId: components["parameters"]["PriceListId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceListUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    archivePriceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Preisliste im CRM. */
+                priceListId: components["parameters"]["PriceListId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archiviert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restorePriceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Preisliste im CRM. */
+                priceListId: components["parameters"]["PriceListId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wiederhergestellt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
                 };
             };
             400: components["responses"]["BadRequest"];

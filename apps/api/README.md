@@ -25,6 +25,9 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /legal-entities/{legalEntityId}`                                        | Admin, Dispatcher, Buchhaltung, Geschäftsführung | Rechtsträger mit Zeiträumen                                                                                               |
 | `PUT /legal-entities/{legalEntityId}`                                        | Admin                                            | Ändern, mit `version` (409); Startnummer nur für Jahre ohne vergebene Nummer (409)                                        |
 | `POST /legal-entities/{legalEntityId}/archive`, `…/restore`                  | Admin                                            | Archivieren nimmt auch den Standard weg                                                                                   |
+| `GET /price-lists`, `GET /price-lists/{priceListId}`                         | Admin, Dispatcher, Buchhaltung, Geschäftsführung | Preislisten mit Preisständen und dem heute gültigen                                                                       |
+| `POST /price-lists`, `PUT /price-lists/{priceListId}`                        | Admin                                            | Anlegen und ändern mit `version` (409); eine Standard-Preisliste                                                          |
+| `POST /price-lists/{priceListId}/archive`, `…/restore`                       | Admin                                            | Archivieren nimmt auch den Standard weg                                                                                   |
 | `GET /jobs`                                                                  | Dispatcher, Buchhaltung, Geschäftsführung        | Aufträge suchen; Filter `status` (mehrfach), `urgency`, `customerId`, `propertyId`, `unplanned`                           |
 | `POST /jobs`                                                                 | Dispatcher, Techniker                            | Auftrag anlegen; Nummer `A-2026-0001`, ohne `legalEntityId` der Standard-Rechtsträger                                     |
 | `GET /jobs/{jobId}`                                                          | Dispatcher, Buchhaltung, Geschäftsführung        | Auftragskarte mit allen Rollen                                                                                            |
@@ -48,6 +51,8 @@ Eingaben prüft Zod in `src/<bereich>/input.ts`, mit deutschen Meldungen. Bei 40
 Umsatzsteuer-Status und Bankverbindungen eines Rechtsträgers haben nur ein „gültig ab“. Jeder Eintrag gilt bis zum Tag vor dem nächsten; `validOn` in `src/time.ts` findet den gültigen. Tage und Jahre zählen in Wiener Zeit, gespeichert wird in UTC.
 
 Rechnungsnummern vergibt nur `issueInvoiceNumber` in `src/legal-entities/invoice-numbers.ts`, innerhalb der Transaktion der Rechnung: Die Zeilensperre reiht gleichzeitige Rechnungen hintereinander, und eine abgebrochene Transaktion gibt ihre Nummer zurück. So bleiben die Nummern lückenlos.
+
+Preise kommen aus dem Preisstand der Standard-Preisliste, der am Tag der Auftragsanlage gilt (`defaultPricesOn` in `src/price-lists/routes.ts`). Beträge sind ganze Cent.
 
 Einsätze beginnen im 15-Minuten-Raster und dauern ein Vielfaches von 15 Minuten. Der Server rechnet in UTC; die Weboberfläche plant und zeigt in Wiener Zeit. Überschneidungen findet `conflicts` in `src/visits/routes.ts` bei jedem Lesen neu: Sie werden gemeldet, nicht verhindert.
 

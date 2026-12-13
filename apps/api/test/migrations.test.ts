@@ -22,6 +22,7 @@ describe('database migrations', () => {
       '0005_legal_entities',
       '0006_jobs',
       '0007_visits',
+      '0008_price_lists',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

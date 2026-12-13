@@ -6,6 +6,7 @@ import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerLegalEntityRoutes } from './legal-entities/routes.js';
+import { registerPriceListRoutes } from './price-lists/routes.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
 import { registerPropertyRoutes } from './properties/routes.js';
@@ -148,6 +149,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerPropertyRoutes(app, { db: deps.db });
   const clock = deps.clock ?? (() => new Date());
   registerLegalEntityRoutes(app, { db: deps.db, clock });
+  registerPriceListRoutes(app, { db: deps.db, clock });
   registerJobRoutes(app, { db: deps.db, clock });
   registerTeamRoutes(app, { db: deps.db });
   registerVisitRoutes(app, { db: deps.db });

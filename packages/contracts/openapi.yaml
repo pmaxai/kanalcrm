@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.9.0
+  version: 0.10.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -31,6 +31,8 @@ tags:
     description: Objekte (Liegenschaften) mit Einheiten
   - name: legal-entities
     description: Rechtsträger, für die Aufträge angenommen und Rechnungen gestellt werden
+  - name: price-lists
+    description: Preislisten mit Preisständen für die Abrechnung
   - name: jobs
     description: Aufträge vom Anruf bis zur Erledigung
   - name: visits
@@ -704,6 +706,182 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /price-lists:
+    get:
+      tags:
+        - price-lists
+      operationId: listPriceLists
+      summary: Preislisten auflisten
+      description: Alle Preislisten, die Standard-Preisliste zuerst. Archivierte nur auf Wunsch.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: includeArchived
+          in: query
+          required: false
+          description: Auch archivierte Preislisten liefern.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Die Preislisten.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceListList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - price-lists
+      operationId: createPriceList
+      summary: Preisliste anlegen
+      description: Nur für Admins.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceListInput'
+      responses:
+        '201':
+          description: Preisliste angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /price-lists/{priceListId}:
+    get:
+      tags:
+        - price-lists
+      operationId: getPriceList
+      summary: Preisliste abrufen
+      description: Mit allen Preisständen und dem heute gültigen.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/PriceListId'
+      responses:
+        '200':
+          description: Die Preisliste.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - price-lists
+      operationId: updatePriceList
+      summary: Preisliste ändern
+      description: |
+        Ersetzt Name, Standard und alle Preisstände. `version` muss der zuletzt gelesenen entsprechen,
+        sonst 409.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PriceListId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceListUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /price-lists/{priceListId}/archive:
+    post:
+      tags:
+        - price-lists
+      operationId: archivePriceList
+      summary: Preisliste archivieren
+      description: Nimmt die Preisliste aus der Liste; sie ist danach nicht mehr Standard. Gelöscht wird nichts.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PriceListId'
+      responses:
+        '200':
+          description: Archiviert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /price-lists/{priceListId}/restore:
+    post:
+      tags:
+        - price-lists
+      operationId: restorePriceList
+      summary: Preisliste wiederherstellen
+      description: Holt eine archivierte Preisliste zurück in die Liste.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PriceListId'
+      responses:
+        '200':
+          description: Wiederhergestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /jobs:
     get:
       tags:
@@ -1282,6 +1460,14 @@ components:
       in: path
       required: true
       description: Kennung des Rechtsträgers im CRM.
+      schema:
+        type: string
+        format: uuid
+    PriceListId:
+      name: priceListId
+      in: path
+      required: true
+      description: Kennung der Preisliste im CRM.
       schema:
         type: string
         format: uuid
@@ -2049,6 +2235,158 @@ components:
           minimum: 1
           maximum: 999999
           description: Laufende Nummer der nächsten Rechnung in diesem Jahr.
+    ClockTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):(00|15|30|45)$'
+      description: Uhrzeit in Wien im Viertelstundenraster, z. B. `18:00`.
+    PriceListPeriod:
+      type: object
+      additionalProperties: false
+      description: Preisstand ab einem Tag. Beträge in Cent, ohne Umsatzsteuer.
+      required:
+        - validFrom
+        - flatRateCents
+        - includedMinutes
+        - includedKilometers
+        - noSuccessCents
+        - extraQuarterHourCents
+        - perKilometerCents
+        - surchargePercent
+        - nightStart
+        - nightEnd
+      properties:
+        validFrom:
+          $ref: '#/components/schemas/LocalDate'
+        flatRateCents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: Einsatz zum Fixpreis.
+        includedMinutes:
+          type: integer
+          minimum: 0
+          maximum: 600
+          multipleOf: 15
+          description: Im Fixpreis enthaltene Arbeitszeit in Minuten.
+        includedKilometers:
+          type: integer
+          minimum: 0
+          maximum: 500
+          description: Im Fixpreis und in „Kein Erfolg“ enthaltene Kilometer der einfachen Strecke.
+        noSuccessCents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: Pauschale „Kein Erfolg“ für die Anfahrt.
+        extraQuarterHourCents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: Jede weitere angefangene Viertelstunde nach der enthaltenen Arbeitszeit.
+        perKilometerCents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: Je Kilometer der einfachen Strecke über die enthaltenen hinaus.
+        surchargePercent:
+          type: integer
+          minimum: 0
+          maximum: 300
+          description: Zuschlag nachts, an Sonn- und Feiertagen auf den Nettogesamtbetrag.
+        nightStart:
+          $ref: '#/components/schemas/ClockTime'
+        nightEnd:
+          $ref: '#/components/schemas/ClockTime'
+    PriceListInput:
+      type: object
+      additionalProperties: false
+      description: Preisliste mit allen Preisständen.
+      required:
+        - name
+        - isDefault
+        - periods
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Name der Preisliste, z. B. „Website“ oder „Rahmenvertrag Hausverwaltung“.
+        isDefault:
+          type: boolean
+          description: Standard-Preisliste für alle Kunden ohne Sonderkondition. Nimmt den Standard allen anderen.
+        periods:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Preisstände; jedes „gültig ab“ nur einmal.
+          items:
+            $ref: '#/components/schemas/PriceListPeriod'
+    PriceListUpdate:
+      description: Preisliste mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/PriceListInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen.
+    PriceList:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - isDefault
+        - periods
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        name:
+          type: string
+          description: Name der Preisliste.
+        isDefault:
+          type: boolean
+          description: Standard-Preisliste.
+        periods:
+          type: array
+          description: Preisstände, ältester zuerst.
+          items:
+            $ref: '#/components/schemas/PriceListPeriod'
+        currentPeriod:
+          $ref: '#/components/schemas/PriceListPeriod'
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC); fehlt bei aktiven Preislisten.
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    PriceListList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PriceList'
     LegalEntityInput:
       type: object
       additionalProperties: false

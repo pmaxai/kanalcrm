@@ -158,6 +158,8 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/propert
   "Ohne passende Rolle keine Objektliste"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/legal-entities")" "403" \
   "Ohne passende Rolle keine Rechtsträger"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/price-lists")" "403" \
+  "Ohne passende Rolle keine Preislisten"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/jobs")" "403" \
   "Ohne passende Rolle keine Aufträge"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/technicians")" "403" \
