@@ -28,7 +28,54 @@ export interface AppUserTable {
   last_sign_in_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** Customer: private person, company, property manager or owners' association. */
+export interface CustomerTable {
+  id: Generated<string>;
+  /** Customer number from customer_number_seq, starting at 10001 */
+  number: number;
+  type: string;
+  salutation: string | null;
+  title: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  company_name: string | null;
+  street: string;
+  postal_code: string;
+  city: string;
+  country: string;
+  /** E.164 */
+  phones: string[];
+  email: string | null;
+  vat_id: string | null;
+  payment_term_days: number | null;
+  collective_invoice: boolean;
+  purchase_order_required: boolean;
+  notes: string | null;
+  /** Derived on every write: name to show and sort by */
+  display_name: string;
+  /** Derived on every write: lower-case text the search looks into */
+  search_text: string;
+  version: Generated<number>;
+  archived_at: Date | null;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Contact person at a customer, e.g. a clerk of a property manager or a tenant. */
+export interface ContactTable {
+  id: Generated<string>;
+  customer_id: string;
+  position: number;
+  name: string;
+  job_title: string | null;
+  /** E.164 */
+  phones: string[];
+  email: string | null;
+}
+
 export interface Database {
   audit_log: AuditLogTable;
   app_user: AppUserTable;
+  customer: CustomerTable;
+  contact: ContactTable;
 }

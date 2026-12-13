@@ -19,7 +19,9 @@ test('Der erste Admin vergibt Rollen im Admin-Portal', async ({ page }) => {
   // Erster Admin aus CRM_INITIAL_ADMINS.
   await expect(role('Admin')).toBeChecked();
 
-  await role('Dispatcher').check();
+  // Unabhängig von anderen Tests: eine Rolle umschalten, die sonst niemand braucht.
+  const management = !(await role('Geschäftsführung').isChecked());
+  await role('Geschäftsführung').setChecked(management);
   await row().getByRole('button', { name: 'Speichern' }).click();
   await expect(row().getByRole('status')).toHaveText('Gespeichert');
 
@@ -32,7 +34,7 @@ test('Der erste Admin vergibt Rollen im Admin-Portal', async ({ page }) => {
 
   await page.reload();
   await expect(role('Admin')).toBeChecked();
-  await expect(role('Dispatcher')).toBeChecked();
+  await expect(role('Geschäftsführung')).toBeChecked({ checked: management });
 
   expect(problems).toEqual([]);
 });

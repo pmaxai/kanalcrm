@@ -86,6 +86,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kunden suchen
+         * @description Sucht in Name, Kundennummer, Telefonnummern (in jeder Schreibweise), E-Mail, Adresse und
+         *     Kontaktpersonen. Jedes Wort der Suche muss vorkommen. Archivierte Kunden nur auf Wunsch.
+         */
+        get: operations["listCustomers"];
+        put?: never;
+        /**
+         * Kunden anlegen
+         * @description Legt einen Kunden an; die Kundennummer vergibt der Server. Techniker dürfen anlegen, etwa für
+         *     einen spontanen Auftrag beim Nachbarn, aber bestehende Kunden weder sehen noch ändern.
+         */
+        post: operations["createCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kunden abrufen
+         * @description Kundenkarte mit Kontaktpersonen, auch für archivierte Kunden.
+         */
+        get: operations["getCustomer"];
+        /**
+         * Kunden ändern
+         * @description Ersetzt die Angaben und Kontaktpersonen. Kontaktpersonen mit `id` werden geändert, ohne `id`
+         *     angelegt, fehlende entfernt. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+         */
+        put: operations["updateCustomer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customerId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kunden archivieren
+         * @description Nimmt den Kunden aus Liste und Suche. Gelöscht wird nichts.
+         */
+        post: operations["archiveCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customerId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kunden wiederherstellen
+         * @description Holt einen archivierten Kunden zurück in Liste und Suche.
+         */
+        post: operations["restoreCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -147,6 +238,185 @@ export interface components {
         UserRoles: {
             roles: components["schemas"]["RoleList"];
         };
+        /**
+         * @description `private` (Privat), `company` (Unternehmen), `property_manager` (Hausverwaltung),
+         *     `owners_association` (Eigentümergemeinschaft).
+         * @enum {string}
+         */
+        CustomerType: "private" | "company" | "property_manager" | "owners_association";
+        /**
+         * @description Anrede bei Privatkunden, `ms` (Frau) oder `mr` (Herr).
+         * @enum {string}
+         */
+        Salutation: "ms" | "mr";
+        /** @description Telefonnummer im internationalen Format (E.164), z. B. `+436641234567`. */
+        PhoneNumber: string;
+        /** @description Telefonnummern. Beim Speichern in jeder üblichen Schreibweise, österreichische auch ohne Vorwahl `+43`. */
+        PhoneNumbers: string[];
+        Address: {
+            /** @description Straße und Hausnummer, auch Stiege und Top, z. B. `Hauptstraße 12/3/5`. */
+            street: string;
+            /** @description Postleitzahl; in Österreich vierstellig. */
+            postalCode: string;
+            /** @description Ort. */
+            city: string;
+            /** @description Ländercode nach ISO 3166-1, z. B. `AT`. */
+            country: string;
+        };
+        ContactInput: {
+            /**
+             * Format: uuid
+             * @description Bestehende Kontaktperson ändern; ohne `id` wird sie angelegt.
+             */
+            id?: string;
+            /** @description Name der Kontaktperson. */
+            name: string;
+            /** @description Funktion, z. B. Sachbearbeiterin oder Mieter. */
+            jobTitle?: string;
+            phones: components["schemas"]["PhoneNumbers"];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse.
+             */
+            email?: string;
+        };
+        Contact: {
+            /**
+             * Format: uuid
+             * @description Kennung der Kontaktperson.
+             */
+            id: string;
+            /** @description Name der Kontaktperson. */
+            name: string;
+            /** @description Funktion. */
+            jobTitle?: string;
+            /** @description Telefonnummern im internationalen Format. */
+            phones: components["schemas"]["PhoneNumber"][];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse.
+             */
+            email?: string;
+        };
+        /**
+         * @description Angaben zum Kunden. Privat braucht einen Nachnamen, alle anderen Typen einen Firmennamen.
+         *     Leere Texte gelten als nicht angegeben.
+         */
+        CustomerInput: {
+            type: components["schemas"]["CustomerType"];
+            salutation?: components["schemas"]["Salutation"];
+            /** @description Titel, z. B. `Dr.` oder `Ing.` (nur privat). */
+            title?: string;
+            /** @description Vorname (nur privat). */
+            firstName?: string;
+            /** @description Nachname (nur privat, dort Pflicht). */
+            lastName?: string;
+            /** @description Name von Unternehmen, Hausverwaltung oder Eigentümergemeinschaft (dort Pflicht). */
+            companyName?: string;
+            billingAddress: components["schemas"]["Address"];
+            phones: components["schemas"]["PhoneNumbers"];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse, z. B. für Rechnungen.
+             */
+            email?: string;
+            /** @description UID-Nummer, z. B. `ATU12345678` (nicht privat). */
+            vatId?: string;
+            /** @description Zahlungsziel in Tagen; ohne Angabe gilt das Standard-Zahlungsziel. */
+            paymentTermDays?: number;
+            /** @description Bekommt eine Sammelrechnung statt einer Rechnung pro Einsatz. */
+            collectiveInvoice: boolean;
+            /** @description Aufträge brauchen eine Bestellnummer des Kunden. */
+            purchaseOrderRequired: boolean;
+            /** @description Interne Notizen. */
+            notes?: string;
+            contacts: components["schemas"]["ContactInput"][];
+        };
+        /** @description Angaben zum Kunden mit der zuletzt gelesenen Version. */
+        CustomerUpdate: components["schemas"]["CustomerInput"] & {
+            /** @description Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen. */
+            version: number;
+        };
+        Customer: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Kundennummer, fortlaufend vom Server vergeben. */
+            number: number;
+            type: components["schemas"]["CustomerType"];
+            /** @description Name zum Anzeigen, z. B. `Dr. Erika Musterfrau` oder der Firmenname. */
+            displayName: string;
+            salutation?: components["schemas"]["Salutation"];
+            /** @description Titel. */
+            title?: string;
+            /** @description Vorname. */
+            firstName?: string;
+            /** @description Nachname. */
+            lastName?: string;
+            /** @description Firmenname. */
+            companyName?: string;
+            billingAddress: components["schemas"]["Address"];
+            /** @description Telefonnummern im internationalen Format. */
+            phones: components["schemas"]["PhoneNumber"][];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse.
+             */
+            email?: string;
+            /** @description UID-Nummer. */
+            vatId?: string;
+            /** @description Zahlungsziel in Tagen. */
+            paymentTermDays?: number;
+            /** @description Sammelrechnung. */
+            collectiveInvoice: boolean;
+            /** @description Bestellnummer verpflichtend. */
+            purchaseOrderRequired: boolean;
+            /** @description Interne Notizen. */
+            notes?: string;
+            contacts: components["schemas"]["Contact"][];
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC); fehlt bei aktiven Kunden.
+             */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        CustomerSummary: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Kundennummer. */
+            number: number;
+            type: components["schemas"]["CustomerType"];
+            /** @description Name zum Anzeigen. */
+            displayName: string;
+            billingAddress: components["schemas"]["Address"];
+            /** @description Telefonnummern im internationalen Format. */
+            phones: components["schemas"]["PhoneNumber"][];
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC).
+             */
+            archivedAt?: string;
+        };
+        CustomerList: {
+            items: components["schemas"]["CustomerSummary"][];
+        };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
             /** @description Kennung der Fehlerart. */
@@ -157,6 +427,13 @@ export interface components {
             status: number;
             /** @description Erklärung für diesen Einzelfall. */
             detail?: string;
+            /** @description Bei ungültigen Eingaben die betroffenen Felder, ohne die eingegebenen Werte. */
+            errors?: {
+                /** @description JSON Pointer auf das Feld, z. B. `/billingAddress/postalCode`. */
+                pointer: string;
+                /** @description Was am Feld zu ändern ist. */
+                detail: string;
+            }[];
         };
     };
     responses: {
@@ -207,6 +484,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Kennung des Kunden im CRM. */
+        CustomerId: string;
         /** @description Kennung des Benutzers im CRM. */
         UserId: string;
     };
@@ -318,6 +597,176 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listCustomers: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriffe, durch Leerzeichen getrennt. */
+                q?: string;
+                /** @description Auch archivierte Kunden liefern. */
+                includeArchived?: boolean;
+                /** @description Höchstzahl der Treffer. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Treffer, nach Name sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerInput"];
+            };
+        };
+        responses: {
+            /** @description Kunde angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Kunden im CRM. */
+                customerId: components["parameters"]["CustomerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Kunde. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Kunden im CRM. */
+                customerId: components["parameters"]["CustomerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    archiveCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Kunden im CRM. */
+                customerId: components["parameters"]["CustomerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archiviert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Kunden im CRM. */
+                customerId: components["parameters"]["CustomerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wiederhergestellt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

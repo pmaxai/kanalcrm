@@ -30,3 +30,20 @@ export async function signIn(page: Page, path = '/'): Promise<void> {
   await page.locator('#kc-login').click();
   await expect(page.getByRole('banner')).toContainText(`Angemeldet als ${displayName}`);
 }
+
+/** Gibt dem Testbenutzer im Admin-Portal eine Rolle, falls er sie noch nicht hat. */
+export async function ensureRole(page: Page, role: string): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Benutzer' })
+    .click();
+  const row = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: displayName }) });
+  const box = row.getByRole('checkbox', { name: `${role} für ${displayName}` });
+  await expect(box).toBeVisible();
+  if (await box.isChecked()) return;
+  await box.check();
+  await row.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('status')).toHaveText('Gespeichert');
+}

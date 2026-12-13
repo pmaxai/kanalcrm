@@ -7,6 +7,16 @@ Fachbegriffe auf Deutsch, ihre Namen im Code und was sie bedeuten. Fehlt ein Beg
 | Rechtsträger             | `LegalEntity`            | Firma, die Aufträge annimmt und Rechnungen stellt (Einzelunternehmen, GmbH)    |
 | Kunde                    | `Customer`               | Privatperson, Unternehmen, Hausverwaltung oder Eigentümergemeinschaft          |
 | Kontaktperson            | `Contact`                | Person bei einem Kunden, z. B. Sachbearbeiterin der Hausverwaltung oder Mieter |
+| Kundennummer             | `Customer.number`        | Fortlaufende Nummer ab 10001, vergibt der Server                               |
+| Kundentyp                | `CustomerType`           | `private`, `company`, `property_manager`, `owners_association`                 |
+| Anrede                   | `salutation`             | `ms` (Frau), `mr` (Herr)                                                       |
+| Rechnungsadresse         | `billingAddress`         | Anschrift für Rechnungen, wird beim Ausstellen in den Beleg kopiert            |
+| Zahlungsziel             | `paymentTermDays`        | Tage bis zur Fälligkeit; leer heißt Standard                                   |
+| Bestellnummer            | `purchaseOrderNumber`    | Nummer des Kunden für einen Auftrag; `purchaseOrderRequired` macht sie Pflicht |
+| UID-Nummer               | `vatId`                  | Umsatzsteuer-Identifikationsnummer, z. B. ATU12345678                          |
+| Funktion                 | `jobTitle`               | Aufgabe einer Kontaktperson, z. B. Sachbearbeiterin                            |
+| Archiviert               | `archivedAt`             | Aus Liste und Suche genommen, aber nicht gelöscht                              |
+| Version                  | `version`                | Zähler je Datensatz; schützt vor dem Überschreiben fremder Änderungen          |
 | Objekt, Liegenschaft     | `Property`               | Gebäude oder Grundstück mit Adresse, Koordinaten und Zugangshinweisen          |
 | Einheit (Stiege, Top)    | `Unit`                   | Teil eines Objekts                                                             |
 | Auftrag                  | `Job`                    | Ein Kundenanliegen vom Anruf bis zur Rechnung                                  |
