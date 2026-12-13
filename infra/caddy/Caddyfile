@@ -1,0 +1,32 @@
+# Reverse Proxy des KanalMax CRM. Einziger Dienst mit veröffentlichtem Port.
+# Der Hostname kommt aus CRM_HOST in infra/.env.
+
+{
+	# Keine Umleitung von HTTP auf HTTPS: Port 80 ist nicht veröffentlicht.
+	auto_https disable_redirects
+}
+
+{$CRM_HOST} {
+	# Interne Zertifizierungsstelle: Der Dienst ist nur über das VPN erreichbar.
+	# Das Stammzertifikat wird über Mosyle und an die Büro-PCs verteilt (siehe infra/README.md).
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	# Login-Dienst
+	handle /auth/* {
+		reverse_proxy keycloak:8080
+	}
+
+	# Platzhalter, bis API und Weboberfläche dazukommen
+	handle {
+		respond "KanalMax CRM wird gerade aufgebaut." 200
+	}
+}

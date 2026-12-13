@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Auf main nie abbrechen, damit kein Release halb veröffentlicht wird.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -38,3 +39,59 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/repo"
           ghcr.io/gitleaks/gitleaks:v8.30.1
           dir /repo --redact --verbose
+
+  stack:
+    name: Server-Stack
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - name: Shell-Skripte prüfen
+        run: shellcheck neustart.sh tests/*.sh postgres/init/*.sh
+      - name: Zugangsdaten nur für diesen Test erzeugen
+        run: |
+          {
+            echo "CRM_HOST=crm.localhost"
+            echo "CRM_BIND_ADDRESS=127.0.0.1"
+            echo "CRM_VERSION=ci"
+            echo "KEYCLOAK_ADMIN_USER=ci-admin"
+            for name in POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD CRM_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do
+              echo "$name=$(openssl rand -hex 24)"
+            done
+          } > .env
+      - name: Stack bauen und starten
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Stack prüfen
+        run: tests/stack-test.sh
+      - name: Protokolle bei Fehler
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Aufräumen
+        if: always()
+        run: docker compose down -v
+
+  release:
+    name: Images veröffentlichen
+    needs: [check, secrets, stack]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bei der GitHub Container Registry anmelden
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Eigene Images bauen und veröffentlichen
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for dir in infra/images/*/; do
+            name="$(basename "$dir")"
+            image="ghcr.io/$owner/kanalcrm-$name"
+            docker build --pull -t "$image:$GITHUB_SHA" -t "$image:latest" "$dir"
+            docker push "$image:$GITHUB_SHA"
+            docker push "$image:latest"
+            echo "Veröffentlicht: $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          done
