@@ -2,7 +2,7 @@ import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
-import type { TeamInput, VisitInput } from '../visits';
+import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { PriceList, PriceListInput } from '../priceLists';
 import type { Property, PropertyInput } from '../properties';
@@ -38,6 +38,7 @@ export const queryKeys = {
   job: (id: string) => ['jobs', 'detail', id] as const,
   jobHistory: (id: string) => ['jobs', 'history', id] as const,
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
+  visitBilling: (id: string) => ['visits', 'billing', id] as const,
   technicians: ['technicians'] as const,
   teams: ['teams'] as const,
   schedule: (from: string, to: string) => ['visits', 'schedule', from, to] as const,
@@ -630,5 +631,31 @@ export function useArchivePriceList(priceListId: string) {
       );
     },
     onSuccess: saved,
+  });
+}
+
+/** Abrechnung eines Einsatzes (GET /visits/{visitId}/billing). */
+export function useVisitBilling(visitId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.visitBilling(visitId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/visits/{visitId}/billing', { params: { path: { visitId } }, signal })),
+  });
+}
+
+/** Erfassen erhöht die Version des Einsatzes und schreibt in den Verlauf des Auftrags. */
+export function useRecordBilling(jobId: string, visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: VisitBillingInput) =>
+      unwrap(await api.PUT('/visits/{visitId}/billing', { params: { path: { visitId } }, body })),
+    onSuccess: (billing) => {
+      queryClient.setQueryData(queryKeys.visitBilling(visitId), billing);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobVisits(jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+      void queryClient.invalidateQueries({ queryKey: ['visits', 'schedule'] });
+    },
   });
 }

@@ -695,6 +695,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Abrechnung eines Einsatzes
+         * @description Erfasste Arbeitszeit, Ergebnis, Kilometer und freie Positionen, dazu die daraus berechneten
+         *     Positionen mit Preisen aus dem Preisstand, der am Tag der Auftragsanlage gilt. Techniker nur
+         *     für Einsätze, zu deren Besetzung sie gehören.
+         */
+        get: operations["getVisitBilling"];
+        /**
+         * Abrechnung erfassen
+         * @description Ersetzt die Abrechnungsdaten des Einsatzes. `version` ist die des Einsatzes, sonst 409.
+         *     409 auch bei abgesagtem Einsatz, verrechnetem oder storniertem Auftrag und wenn für den Tag
+         *     der Auftragsanlage keine Preisliste gilt. Techniker nur für Einsätze ihrer Besetzung.
+         */
+        put: operations["recordVisitBilling"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1461,10 +1489,11 @@ export interface components {
             actor: string;
             /**
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
-             *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt).
+             *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
+             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1550,6 +1579,111 @@ export interface components {
         /** @description Einsatz mit der zuletzt gelesenen Version. */
         VisitUpdate: components["schemas"]["VisitInput"] & {
             /** @description Version aus der letzten Antwort. */
+            version: number;
+        };
+        /**
+         * @description `success` (Erfolg), `no_success` (Kein Erfolg).
+         * @enum {string}
+         */
+        VisitOutcome: "success" | "no_success";
+        /** @description Freie Position, z. B. Material; Beträge in Cent ohne Umsatzsteuer. */
+        CustomLineItem: {
+            /** @description Text der Position. */
+            description: string;
+            /** @description Menge. */
+            quantity: number;
+            /** @description Einzelpreis in Cent. */
+            unitPriceCents: number;
+        };
+        VisitBillingInput: {
+            /**
+             * Format: date-time
+             * @description Arbeitsbeginn vor Ort (UTC); bestimmt den Zuschlag.
+             */
+            workStartedAt: string;
+            /**
+             * Format: date-time
+             * @description Arbeitsende vor Ort (UTC).
+             */
+            workEndedAt: string;
+            outcome: components["schemas"]["VisitOutcome"];
+            /** @description Kilometer der einfachen Strecke ab Moosbrunn. */
+            distanceKm: number;
+            customItems: components["schemas"]["CustomLineItem"][];
+            /** @description Version des Einsatzes aus der letzten Antwort. */
+            version: number;
+        };
+        /**
+         * @description `flat_rate` (Fixpreis), `no_success` (Kein Erfolg), `extra_quarter_hours` (weitere
+         *     Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag).
+         * @enum {string}
+         */
+        LineItemKind: "flat_rate" | "no_success" | "extra_quarter_hours" | "mileage" | "custom" | "surcharge";
+        /** @description Berechnete Position; Beträge in Cent ohne Umsatzsteuer. */
+        LineItem: {
+            kind: components["schemas"]["LineItemKind"];
+            /** @description Text wie auf der Rechnung. */
+            description: string;
+            /** @description Menge. */
+            quantity: number;
+            /** @description Einzelpreis in Cent. */
+            unitPriceCents: number;
+            /** @description Betrag in Cent. */
+            amountCents: number;
+        };
+        /**
+         * @description `night` (nachts), `sunday` (Sonntag), `public_holiday` (Feiertag).
+         * @enum {string}
+         */
+        SurchargeReason: "night" | "sunday" | "public_holiday";
+        VisitBilling: {
+            /**
+             * Format: uuid
+             * @description Kennung des Einsatzes.
+             */
+            visitId: string;
+            /** @description Ob schon eine Abrechnung erfasst ist. */
+            recorded: boolean;
+            /**
+             * Format: date-time
+             * @description Arbeitsbeginn vor Ort (UTC).
+             */
+            workStartedAt?: string;
+            /**
+             * Format: date-time
+             * @description Arbeitsende vor Ort (UTC).
+             */
+            workEndedAt?: string;
+            /** @description Arbeitszeit vor Ort in Minuten, angefangene Minuten aufgerundet. */
+            workMinutes?: number;
+            outcome?: components["schemas"]["VisitOutcome"];
+            /** @description Kilometer der einfachen Strecke ab Moosbrunn. */
+            distanceKm?: number;
+            customItems: components["schemas"]["CustomLineItem"][];
+            /** @description Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt. */
+            priceList?: {
+                /**
+                 * Format: uuid
+                 * @description Kennung der Preisliste.
+                 */
+                id: string;
+                /** @description Name der Preisliste. */
+                name: string;
+                validFrom: components["schemas"]["LocalDate"];
+            };
+            /** @description Warum ein Zuschlag gilt; fehlt ohne Zuschlag. */
+            surcharge?: {
+                /** @description Zuschlag in Prozent. */
+                percent: number;
+                reasons: components["schemas"]["SurchargeReason"][];
+                /** @description Name des Feiertags, z. B. „Christtag“. */
+                holiday?: string;
+            };
+            /** @description Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, zuletzt der Zuschlag. */
+            lineItems: components["schemas"]["LineItem"][];
+            /** @description Summe aller Positionen in Cent, ohne Umsatzsteuer. */
+            netTotalCents: number;
+            /** @description Version des Einsatzes. */
             version: number;
         };
         VisitCancel: {
@@ -2967,6 +3101,65 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getVisitBilling: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Abrechnung. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitBilling"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recordVisitBilling: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitBillingInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert und neu berechnet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitBilling"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

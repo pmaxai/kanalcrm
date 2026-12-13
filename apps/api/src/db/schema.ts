@@ -242,9 +242,25 @@ export interface VisitTable {
   duration_minutes: number;
   notes: string | null;
   cancellation_reason: string | null;
+  /** Billing: time on site, outcome and one-way distance; null until recorded. */
+  work_started_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  work_ended_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  outcome: ColumnType<string | null, string | null | undefined, string | null>;
+  distance_km: ColumnType<number | null, number | null | undefined, number | null>;
+  /** Price list the billing was first recorded with. */
+  price_list_id: ColumnType<string | null, string | null | undefined, string | null>;
   version: Generated<number>;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Free line item of a visit, e.g. material; amounts in cents. */
+export interface VisitCustomItemTable {
+  visit_id: string;
+  position: number;
+  description: string;
+  quantity: number;
+  unit_price_cents: number;
 }
 
 /** Crew of a visit; exactly one member is the lead technician. */
@@ -265,6 +281,7 @@ export interface Database {
   vat_period: VatPeriodTable;
   price_list: PriceListTable;
   price_list_period: PriceListPeriodTable;
+  visit_custom_item: VisitCustomItemTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
   job: JobTable;

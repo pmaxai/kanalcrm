@@ -10,6 +10,7 @@ import {
   useUpdateVisit,
 } from '../../api/queries';
 import type { FieldErrors } from '../../components/fields';
+import { Billing } from './Billing';
 import type { Visit, VisitInput } from '../../visits';
 import {
   QUARTER_TIMES,
@@ -322,6 +323,7 @@ function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; can
           Absagen hat nicht geklappt. Bitte erneut versuchen.
         </p>
       )}
+      {planned && <Billing visit={visit} jobId={jobId} canEdit={canEdit} />}
     </li>
   );
 }

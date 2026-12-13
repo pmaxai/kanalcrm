@@ -565,6 +565,13 @@ export function registerJobRoutes(
             reason: changes.reason as string | undefined,
           });
         }
+        if (row.action === 'visit.billing_recorded') {
+          return {
+            ...base,
+            action: 'billing_recorded' as const,
+            visitStart: changes.plannedStart as string,
+          };
+        }
         if (row.action === 'job.updated') {
           return { ...base, action: 'updated', fields: Object.keys(changes).sort() };
         }

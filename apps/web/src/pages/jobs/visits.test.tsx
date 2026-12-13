@@ -70,6 +70,15 @@ function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
     [`GET /jobs/${job.id}`]: () => json(job),
     [`GET /jobs/${job.id}/history`]: () => json({ items: [] }),
     [`GET /jobs/${job.id}/visits`]: () => json({ items: [visit] }),
+    [`GET /visits/${visit.id}/billing`]: () =>
+      json({
+        visitId: visit.id,
+        recorded: false,
+        customItems: [],
+        lineItems: [],
+        netTotalCents: 0,
+        version: 1,
+      }),
     'GET /technicians': () => json({ items: [anna, ben] }),
     'GET /teams': () =>
       json({

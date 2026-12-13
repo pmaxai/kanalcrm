@@ -673,3 +673,25 @@ h2 {
 .app-main:has(.dispatch) {
   max-width: none;
 }
+
+.billing {
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.billing h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.billing-table td:nth-child(n + 2),
+.billing-table th[scope='col']:nth-child(n + 2) {
+  text-align: right;
+}
+
+.billing-table tfoot th,
+.billing-table tfoot td {
+  font-weight: 600;
+  text-align: right;
+}

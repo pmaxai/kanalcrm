@@ -105,23 +105,36 @@ async function clearOtherDefaults(trx: Transaction<Database>, id: string | undef
   await update.execute();
 }
 
-/**
- * Prices for a job: the period of the default price list in force on the day the job was created
- * (in Vienna). A new period therefore only applies to jobs created from its first day on.
- */
-export async function defaultPricesOn(
+type Prices = { priceList: { id: string; name: string }; period: PriceListPeriod };
+
+/** The period of a price list in force on a day, archived or not. */
+export async function pricesOn(
   db: Db,
+  priceListId: string,
   day: string,
-): Promise<{ priceList: { id: string; name: string }; period: PriceListPeriod } | undefined> {
+): Promise<Prices | undefined> {
   const list = await db
     .selectFrom('price_list')
     .select(['id', 'name'])
-    .where('is_default', '=', true)
-    .where('archived_at', 'is', null)
+    .where('id', '=', priceListId)
     .executeTakeFirst();
   if (!list) return undefined;
   const period = validOn(await loadPeriods(db, list.id), day);
   return period ? { priceList: list, period } : undefined;
+}
+
+/**
+ * Prices for a job: the period of the default price list in force on the day the job was created
+ * (in Vienna). A new period therefore only applies to jobs created from its first day on.
+ */
+export async function defaultPricesOn(db: Db, day: string): Promise<Prices | undefined> {
+  const list = await db
+    .selectFrom('price_list')
+    .select('id')
+    .where('is_default', '=', true)
+    .where('archived_at', 'is', null)
+    .executeTakeFirst();
+  return list ? pricesOn(db, list.id, day) : undefined;
 }
 
 export function registerPriceListRoutes(
