@@ -97,6 +97,23 @@ services:
       retries: 30
       start_period: 10s
 
+  web:
+    image: ghcr.io/pmaxai/kanalcrm-web:${CRM_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    # Nur statische Dateien: Das Dateisystem bleibt schreibgeschützt.
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
 volumes:
   caddy-data:
   caddy-config:

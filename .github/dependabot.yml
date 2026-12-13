@@ -10,7 +10,10 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directory: /infra/images/keycloak
+    directories:
+      - /infra/images/keycloak
+      - /apps/api
+      - /apps/web
     schedule:
       interval: weekly
   - package-ecosystem: docker-compose

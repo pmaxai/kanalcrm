@@ -1,0 +1,122 @@
+/* Grundgestaltung der Weboberfläche. Keine externen Schriften oder Quellen (Content-Security-Policy). */
+
+:root {
+  --color-text: #1d2330;
+  --color-muted: #5a6475;
+  --color-background: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-brand: #0b4f7c;
+  --color-brand-contrast: #ffffff;
+  --color-border: #d8dce3;
+  --color-alert: #8a1c1c;
+  --color-alert-background: #fdecec;
+  --radius: 6px;
+
+  color: var(--color-text);
+  background: var(--color-background);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+a {
+  color: var(--color-brand);
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--color-muted);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+}
+
+.brand {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.username {
+  opacity: 0.85;
+}
+
+.app-main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-alert);
+  border-radius: var(--radius);
+  background: var(--color-alert-background);
+  color: var(--color-alert);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.status-message {
+  max-width: 32rem;
+  margin: 15vh auto 0;
+  padding: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  text-align: center;
+}
