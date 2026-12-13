@@ -25,6 +25,12 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /legal-entities/{legalEntityId}`                       | Admin, Dispatcher, Buchhaltung, Geschäftsführung | Rechtsträger mit Zeiträumen                                                                                               |
 | `PUT /legal-entities/{legalEntityId}`                       | Admin                                            | Ändern, mit `version` (409); Startnummer nur für Jahre ohne vergebene Nummer (409)                                        |
 | `POST /legal-entities/{legalEntityId}/archive`, `…/restore` | Admin                                            | Archivieren nimmt auch den Standard weg                                                                                   |
+| `GET /jobs`                                                 | Dispatcher, Buchhaltung, Geschäftsführung        | Aufträge suchen; Filter `status` (mehrfach), `urgency`, `customerId`, `propertyId`                                        |
+| `POST /jobs`                                                | Dispatcher, Techniker                            | Auftrag anlegen; Nummer `A-2026-0001`, ohne `legalEntityId` der Standard-Rechtsträger                                     |
+| `GET /jobs/{jobId}`                                         | Dispatcher, Buchhaltung, Geschäftsführung        | Auftragskarte mit allen Rollen                                                                                            |
+| `PUT /jobs/{jobId}`                                         | Dispatcher                                       | Ändern mit `version`; verrechnete und stornierte Aufträge nicht (409)                                                     |
+| `POST /jobs/{jobId}/status`                                 | Dispatcher                                       | Status wechseln nach festen Übergängen, Stornieren mit Grund                                                              |
+| `GET /jobs/{jobId}/history`                                 | Dispatcher, Buchhaltung, Geschäftsführung        | Verlauf aus dem Audit-Log                                                                                                 |
 
 ## Eingaben und Fehler
 

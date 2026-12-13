@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -31,6 +31,8 @@ tags:
     description: Objekte (Liegenschaften) mit Einheiten
   - name: legal-entities
     description: Rechtsträger, für die Aufträge angenommen und Rechnungen gestellt werden
+  - name: jobs
+    description: Aufträge vom Anruf bis zur Erledigung
 paths:
   /health:
     get:
@@ -698,6 +700,237 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /jobs:
+    get:
+      tags:
+        - jobs
+      operationId: listJobs
+      summary: Aufträge suchen
+      description: |
+        Neueste zuerst. Suche in Auftragsnummer, Namen von Auftraggeber und Rechnungsempfänger sowie
+        Objekt und Adresse; jedes Wort muss vorkommen.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Suchbegriffe, durch Leerzeichen getrennt.
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          description: Nur diese Status; ohne Angabe alle.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/JobStatus'
+        - name: urgency
+          in: query
+          required: false
+          description: Nur diese Dringlichkeit.
+          schema:
+            $ref: '#/components/schemas/Urgency'
+        - name: customerId
+          in: query
+          required: false
+          description: Nur Aufträge, bei denen dieser Kunde Auftraggeber oder Rechnungsempfänger ist.
+          schema:
+            type: string
+            format: uuid
+        - name: propertyId
+          in: query
+          required: false
+          description: Nur Aufträge an diesem Objekt.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          description: Höchstzahl der Treffer.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Treffer, neueste zuerst.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - jobs
+      operationId: createJob
+      summary: Auftrag anlegen
+      description: |
+        Die Auftragsnummer vergibt der Server. Ohne `legalEntityId` gilt der Standard-Rechtsträger.
+        Techniker dürfen anlegen, etwa für einen spontanen Auftrag beim Nachbarn.
+      x-roles:
+        - dispatcher
+        - technician
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobInput'
+      responses:
+        '201':
+          description: Auftrag angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /jobs/{jobId}:
+    get:
+      tags:
+        - jobs
+      operationId: getJob
+      summary: Auftrag abrufen
+      description: Auftragskarte mit allen Rollen.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Der Auftrag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - jobs
+      operationId: updateJob
+      summary: Auftrag ändern
+      description: |
+        Ersetzt die Angaben. `version` muss der zuletzt gelesenen entsprechen, sonst 409. Verrechnete
+        und stornierte Aufträge lassen sich nicht ändern (409).
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /jobs/{jobId}/status:
+    post:
+      tags:
+        - jobs
+      operationId: changeJobStatus
+      summary: Status ändern
+      description: |
+        Erlaubte Wechsel: Offen ↔ Geplant, Offen/Geplant → In Arbeit, In Arbeit → Geplant,
+        Offen/Geplant/In Arbeit → Erledigt, Erledigt → In Arbeit, jeder außer Verrechnet → Storniert
+        (mit Grund), Storniert → Offen. „Verrechnet“ setzt nur die Rechnung. Andere Wechsel ergeben 409.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobStatusChange'
+      responses:
+        '200':
+          description: Status geändert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /jobs/{jobId}/history:
+    get:
+      tags:
+        - jobs
+      operationId: getJobHistory
+      summary: Verlauf eines Auftrags
+      description: Jede Änderung mit Person und Zeitpunkt, älteste zuerst, aus dem Audit-Log.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Der Verlauf.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobHistory'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -706,6 +939,14 @@ components:
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
   parameters:
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      description: Kennung des Auftrags im CRM.
+      schema:
+        type: string
+        format: uuid
     LegalEntityId:
       name: legalEntityId
       in: path
@@ -1660,6 +1901,359 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LegalEntity'
+    JobStatus:
+      type: string
+      description: |
+        `open` (Offen), `scheduled` (Geplant), `in_progress` (In Arbeit), `done` (Erledigt),
+        `invoiced` (Verrechnet), `cancelled` (Storniert).
+      enum:
+        - open
+        - scheduled
+        - in_progress
+        - done
+        - invoiced
+        - cancelled
+    Urgency:
+      type: string
+      description: '`emergency` (Notfall), `today` (Heute), `normal` (Normal).'
+      enum:
+        - emergency
+        - today
+        - normal
+    ProblemArea:
+      type: string
+      description: '`kitchen` (Küche), `bathroom` (Bad), `toilet` (WC), `garden` (Garten), `other` (Sonstiges).'
+      enum:
+        - kitchen
+        - bathroom
+        - toilet
+        - garden
+        - other
+    JobChannel:
+      type: string
+      description: 'Herkunft: `phone` (Telefon), `email` (E-Mail), `website` (Website), `on_site` (vor Ort).'
+      enum:
+        - phone
+        - email
+        - website
+        - on_site
+    SiteContactInput:
+      type: object
+      additionalProperties: false
+      description: Ansprechpartner vor Ort, z. B. Mieter oder Hausbesorger.
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Name.
+        phone:
+          type: string
+          maxLength: 40
+          description: Telefonnummer; gespeichert im internationalen Format.
+    SiteContact:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Name.
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+    LegalEntityRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Rechtsträgers.
+        name:
+          type: string
+          description: Name des Rechtsträgers.
+    PropertyRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+        - address
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Objekts.
+        displayName:
+          type: string
+          description: Bezeichnung, sonst die Adresse.
+        address:
+          $ref: '#/components/schemas/Address'
+    UnitRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Einheit.
+        displayName:
+          type: string
+          description: Z. B. `Stiege 2, Top 5`.
+    JobInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Angaben zum Auftrag. Die Rollen sind getrennte Felder (CLAUDE.md, fachliche Regel 5).
+        Leere Texte gelten als nicht angegeben.
+      required:
+        - clientId
+        - billToId
+        - propertyId
+        - problemArea
+        - description
+        - urgency
+        - channel
+      properties:
+        legalEntityId:
+          type: string
+          format: uuid
+          description: Rechtsträger; ohne Angabe der Standard.
+        clientId:
+          type: string
+          format: uuid
+          description: Auftraggeber.
+        billToId:
+          type: string
+          format: uuid
+          description: Rechnungsempfänger.
+        propertyId:
+          type: string
+          format: uuid
+          description: Objekt, an dem gearbeitet wird (Leistungsort).
+        unitId:
+          type: string
+          format: uuid
+          description: Einheit des Objekts, falls bekannt.
+        siteContact:
+          $ref: '#/components/schemas/SiteContactInput'
+        problemArea:
+          $ref: '#/components/schemas/ProblemArea'
+        description:
+          type: string
+          maxLength: 2000
+          description: Was ist los? So, wie der Kunde es schildert.
+        urgency:
+          $ref: '#/components/schemas/Urgency'
+        channel:
+          $ref: '#/components/schemas/JobChannel'
+        purchaseOrderNumber:
+          type: string
+          maxLength: 50
+          description: Bestellnummer des Rechnungsempfängers; Pflicht, wenn er sie verlangt.
+        notes:
+          type: string
+          maxLength: 2000
+          description: Interne Notizen.
+    JobUpdate:
+      description: Angaben zum Auftrag mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/JobInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen.
+    JobStatusChange:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          description: Neuer Status; `invoiced` setzt nur die Rechnung.
+          enum:
+            - open
+            - scheduled
+            - in_progress
+            - done
+            - cancelled
+        reason:
+          type: string
+          maxLength: 500
+          description: Grund; Pflicht beim Stornieren.
+    Job:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - status
+        - legalEntity
+        - client
+        - billTo
+        - property
+        - problemArea
+        - description
+        - urgency
+        - channel
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        number:
+          type: string
+          description: Auftragsnummer, z. B. `A-2026-0001`.
+        status:
+          $ref: '#/components/schemas/JobStatus'
+        cancellationReason:
+          type: string
+          description: Grund der Stornierung.
+        legalEntity:
+          $ref: '#/components/schemas/LegalEntityRef'
+        client:
+          $ref: '#/components/schemas/CustomerRef'
+        billTo:
+          $ref: '#/components/schemas/CustomerRef'
+        property:
+          $ref: '#/components/schemas/PropertyRef'
+        unit:
+          $ref: '#/components/schemas/UnitRef'
+        siteContact:
+          $ref: '#/components/schemas/SiteContact'
+        problemArea:
+          $ref: '#/components/schemas/ProblemArea'
+        description:
+          type: string
+          description: Beschreibung des Problems.
+        urgency:
+          $ref: '#/components/schemas/Urgency'
+        channel:
+          $ref: '#/components/schemas/JobChannel'
+        purchaseOrderNumber:
+          type: string
+          description: Bestellnummer.
+        notes:
+          type: string
+          description: Interne Notizen.
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    JobSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - status
+        - urgency
+        - problemArea
+        - client
+        - property
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        number:
+          type: string
+          description: Auftragsnummer.
+        status:
+          $ref: '#/components/schemas/JobStatus'
+        urgency:
+          $ref: '#/components/schemas/Urgency'
+        problemArea:
+          $ref: '#/components/schemas/ProblemArea'
+        client:
+          $ref: '#/components/schemas/CustomerRef'
+        property:
+          $ref: '#/components/schemas/PropertyRef'
+        unit:
+          $ref: '#/components/schemas/UnitRef'
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+    JobList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    JobHistoryEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - occurredAt
+        - actor
+        - action
+      properties:
+        occurredAt:
+          type: string
+          format: date-time
+          description: Zeitpunkt (UTC).
+        actor:
+          type: string
+          description: Name der Person, sonst Benutzername; `System` für Änderungen des CRM selbst.
+        action:
+          type: string
+          description: '`created` (angelegt), `updated` (geändert) oder `status_changed` (Status geändert).'
+          enum:
+            - created
+            - updated
+            - status_changed
+        fields:
+          type: array
+          description: Bei `updated` die geänderten Felder, z. B. `urgency`.
+          items:
+            type: string
+        fromStatus:
+          $ref: '#/components/schemas/JobStatus'
+        toStatus:
+          $ref: '#/components/schemas/JobStatus'
+        reason:
+          type: string
+          description: Grund, z. B. beim Stornieren.
+    JobHistory:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobHistoryEntry'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.

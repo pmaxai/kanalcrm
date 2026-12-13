@@ -397,3 +397,52 @@ h2 {
   display: grid;
   gap: 0.25rem;
 }
+
+.badge-emergency {
+  background: var(--color-alert);
+  color: var(--color-brand-contrast);
+}
+
+.badge-today {
+  background: #f3d27a;
+}
+
+.radio-group {
+  display: flex;
+  gap: 1.25rem;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.radio-group legend {
+  font-weight: 500;
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.status-actions {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.cancel-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.cancel-form input {
+  flex: 1;
+  min-width: 16rem;
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
