@@ -80,6 +80,9 @@ expect_eq "$(jq -r '.directAccessGrantsEnabled' <<<"$client")" "false" "crm-web 
 expect_eq "$(jq -r '.attributes["pkce.code.challenge.method"]' <<<"$client")" "S256" "crm-web verlangt PKCE"
 expect_eq "$(jq -r '.redirectUris | join(",")' <<<"$client")" "$base/*" \
   "Rücksprung-Adresse von crm-web kommt aus CRM_HOST"
+expect_eq "$(jq -r '[.protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper")
+  | .config["included.custom.audience"]] | join(",")' <<<"$client")" "crm-api" \
+  "Tokens von crm-web gelten für die API (Zielgruppe crm-api)"
 
 # --- PostgreSQL ----------------------------------------------------------------
 psql_admin() { docker compose exec -T postgres psql -U postgres -tA "$@"; }
@@ -100,5 +103,54 @@ if docker compose exec -T -e PGPASSWORD="$CRM_DB_PASSWORD" postgres \
   fail "CRM-Benutzer kommt an die Keycloak-Datenbank"
 fi
 ok "CRM-Benutzer hat keinen Zugriff auf die Keycloak-Datenbank"
+
+# --- API hinter /api -----------------------------------------------------------
+body_file="$(mktemp)"
+trap 'rm -f "$root_cert" "$body_file"' EXIT
+# Wie crm_curl, aber ohne Abbruch bei Fehlerstatus: gibt den HTTP-Status aus, die Antwort liegt in $body_file.
+status_of() { curl -sS -o "$body_file" -w '%{http_code}' --resolve "$host:443:127.0.0.1" --cacert "$root_cert" "$@"; }
+
+expect_eq "$(crm_curl "$base/api/health" | jq -r .status)" "ok" "API meldet sich gesund, Datenbank erreichbar"
+
+expect_eq "$(status_of "$base/api/me")" "401" "API verlangt ein Zugriffstoken"
+expect_eq "$(jq -r .status "$body_file")" "401" "Fehler kommt als Problem-Beschreibung"
+
+expect_eq "$(status_of -H "Authorization: Bearer $token" "$base/api/me")" "401" \
+  "API lehnt Tokens aus einem anderen Realm ab"
+
+# Für die Anmeldung mit einem echten Token legt der Test einen Client und einen Benutzer nur in dieser
+# Wegwerf-Instanz an. Der Client erlaubt die Passwort-Übergabe, die crm-web bewusst nicht erlaubt.
+admin_write() {
+  crm_curl -X "$1" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+    "$base/auth/admin/realms/kanalcrm$2" --data "$3" >/dev/null
+}
+admin_write POST /clients "$(jq -n '{
+  clientId: "ci-test", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: true,
+  protocolMappers: [{name: "crm-api-audience", protocol: "openid-connect", protocolMapper: "oidc-audience-mapper",
+    config: {"included.custom.audience": "crm-api", "access.token.claim": "true"}}]}')"
+
+test_password="$(openssl rand -hex 16)"
+admin_write POST /users "$(jq -n --arg pw "$test_password" '{
+  username: "ci-techniker", enabled: true, firstName: "CI", lastName: "Techniker",
+  email: "ci-techniker@example.test", emailVerified: true,
+  credentials: [{type: "password", value: $pw, temporary: false}]}')"
+user_id="$(admin "/users?username=ci-techniker&exact=true" | jq -r '.[0].id')"
+# Ohne eingerichtete Zwei-Faktor-App wäre keine Anmeldung möglich; nur für diesen Testbenutzer abgeschaltet.
+admin_write PUT "/users/$user_id" '{"requiredActions": []}'
+
+user_token="$(crm_curl -X POST "$base/auth/realms/kanalcrm/protocol/openid-connect/token" \
+  --data-urlencode grant_type=password \
+  --data-urlencode client_id=ci-test \
+  --data-urlencode username=ci-techniker \
+  --data-urlencode "password=$test_password" | jq -r .access_token)"
+[[ -n "$user_token" && "$user_token" != "null" ]] || fail "Anmeldung des Testbenutzers bei Keycloak"
+
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/me")" "200" \
+  "API akzeptiert ein echtes Keycloak-Token"
+expect_eq "$(jq -r '"\(.username) \(.subject)"' "$body_file")" "ci-techniker $user_id" \
+  "API erkennt den angemeldeten Benutzer"
+
+expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
+  "API hat beim Start die Datenbank migriert"
 
 echo "Alle Prüfungen bestanden."

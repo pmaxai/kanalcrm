@@ -17,3 +17,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0009](0009-auslieferung.md)                         | Auslieferung als Container-Images und App-Builds   | Angenommen                               |
 | [0010](0010-oeffentliches-repo.md)                   | Öffentliches Repo ohne Branch-Schutz               | Angenommen                               |
 | [0011](0011-basisdienste.md)                         | Basisdienste Keycloak, Caddy und PostgreSQL 18     | Angenommen                               |
+| [0012](0012-api-fastify-kysely.md)                   | API mit Fastify, Kysely und Vertragstests          | Angenommen                               |

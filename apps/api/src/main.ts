@@ -1,0 +1,39 @@
+import { buildApp, redactedLogging } from './app.js';
+import { createTokenVerifier, remoteSigningKeys } from './auth.js';
+import { loadConfig } from './config.js';
+import { createDatabase } from './db/database.js';
+import { migrateToLatest } from './db/migrate.js';
+
+const config = loadConfig();
+const db = createDatabase(config.database);
+
+const app = buildApp({
+  db,
+  verifyToken: createTokenVerifier({
+    issuer: config.oidc.issuer,
+    audience: config.oidc.audience,
+    keys: remoteSigningKeys(config.oidc.jwksUrl),
+  }),
+  logger: { level: config.logLevel, ...redactedLogging },
+});
+
+try {
+  const applied = await migrateToLatest(db);
+  app.log.info({ applied }, 'database migrations complete');
+} catch (error) {
+  app.log.fatal({ err: error }, 'database migrations failed');
+  await db.destroy();
+  process.exit(1);
+}
+
+await app.listen({ port: config.port, host: config.host });
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    app.log.info({ signal }, 'shutting down');
+    void app
+      .close()
+      .then(() => db.destroy())
+      .then(() => process.exit(0));
+  });
+}

@@ -1,0 +1,47 @@
+import { sql } from 'kysely';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrateToLatest } from '../src/db/migrate.js';
+import { createTestDatabase, type TestDatabase } from './helpers/database.js';
+
+describe('database migrations', () => {
+  let database: TestDatabase;
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+  });
+  afterAll(async () => {
+    await database.drop();
+  });
+
+  it('applies every migration once and nothing on the second run', async () => {
+    expect(await migrateToLatest(database.db)).toEqual(['0001_audit_log']);
+    expect(await migrateToLatest(database.db)).toEqual([]);
+  });
+
+  it('keeps the audit log append-only', async () => {
+    const db = database.db;
+    const inserted = await db
+      .insertInto('audit_log')
+      .values({
+        actor_subject: 'user-1',
+        action: 'create',
+        entity_type: 'job',
+        entity_id: 'job-1',
+        changes: JSON.stringify({ status: 'new' }),
+      })
+      .returning(['id', 'occurred_at'])
+      .executeTakeFirstOrThrow();
+    expect(inserted.occurred_at).toBeInstanceOf(Date);
+
+    await expect(
+      sql`UPDATE audit_log SET action = 'tampered' WHERE id = ${inserted.id}`.execute(db),
+    ).rejects.toThrow(/append-only/);
+    await expect(sql`DELETE FROM audit_log WHERE id = ${inserted.id}`.execute(db)).rejects.toThrow(
+      /append-only/,
+    );
+    await expect(sql`TRUNCATE audit_log`.execute(db)).rejects.toThrow(/append-only/);
+
+    const rows = await db.selectFrom('audit_log').select('action').execute();
+    expect(rows).toEqual([{ action: 'create' }]);
+  });
+});

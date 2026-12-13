@@ -75,6 +75,8 @@ Diese Regeln gelten immer. Tests sichern sie ab.
 
 ## Prüfungen
 
-- `pnpm check`: Formatierung (Prettier) und OpenAPI-Vertrag (Redocly)
-- CI zusätzlich: Suche nach Geheimnissen (Gitleaks)
-- Mit jeder neuen App kommen deren Typprüfung und Tests in `pnpm check` und in die CI.
+- `pnpm check`: Formatierung (Prettier), OpenAPI-Vertrag (Redocly), aktuelle Typen aus dem Vertrag, Typprüfung aller Pakete
+- `pnpm test`: Tests aller Apps; die API testet mit einem eingebetteten PostgreSQL, ohne Docker
+- CI zusätzlich: Suche nach Geheimnissen (Gitleaks) und der ganze Server-Stack mit echten Containern (`infra/tests/stack-test.sh`)
+- Mit jeder neuen App kommen deren Typprüfung und Tests in `pnpm check`, `pnpm test` und in die CI.
+- Neue API-Endpunkte: erst Vertrag, dann `pnpm contracts:generate`, dann Umsetzung mit Vertragstest ([ADR 0012](docs/adr/0012-api-fastify-kysely.md)).

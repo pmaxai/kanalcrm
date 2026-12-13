@@ -25,7 +25,12 @@
 		reverse_proxy keycloak:8080
 	}
 
-	# Platzhalter, bis API und Weboberfläche dazukommen
+	# API, ohne das Präfix /api weitergereicht
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	# Platzhalter, bis die Weboberfläche dazukommt
 	handle {
 		respond "KanalMax CRM wird gerade aufgebaut." 200
 	}

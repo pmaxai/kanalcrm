@@ -4,13 +4,14 @@ Alles, was auf der App-VM läuft: Docker Compose, Reverse Proxy, Datenbank, Logi
 
 ## Dienste
 
-| Dienst     | Image                                      | Aufgabe                                                          | Von außen erreichbar |
-| ---------- | ------------------------------------------ | ---------------------------------------------------------------- | -------------------- |
-| `proxy`    | `caddy:2.11`                               | HTTPS mit interner Zertifizierungsstelle, leitet `/auth/` weiter | Port 443             |
-| `postgres` | `postgres:18`                              | Datenbanken `crm` und `keycloak`, Sortierung de-AT               | nein                 |
-| `keycloak` | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen) | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht           | nur über `proxy`     |
+| Dienst     | Image                                      | Aufgabe                                                                      | Von außen erreichbar |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------- | -------------------- |
+| `proxy`    | `caddy:2.11`                               | HTTPS mit interner Zertifizierungsstelle, leitet `/auth/` und `/api/` weiter | Port 443             |
+| `postgres` | `postgres:18`                              | Datenbanken `crm` und `keycloak`, Sortierung de-AT                           | nein                 |
+| `keycloak` | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen) | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht                       | nur über `proxy`     |
+| `api`      | `ghcr.io/pmaxai/kanalcrm-api` (eigen)      | API des CRM unter `/api`, migriert die Datenbank beim Start                  | nur über `proxy`     |
 
-API und Weboberfläche kommen in eigenen Pull Requests dazu.
+Die Weboberfläche kommt in einem eigenen Pull Request dazu.
 
 ## Erstinstallation auf der App-VM
 
@@ -36,7 +37,7 @@ In `.env` `CRM_VERSION` auf den Commit-Hash der gewünschten Version setzen und 
 
 ## Eigene Images
 
-Jedes Verzeichnis unter `images/` ist ein eigenes Image. Nach jedem Merge auf `main` mit grüner CI baut die CI es neu und legt es als `ghcr.io/pmaxai/kanalcrm-<name>` mit den Tags `<commit>` und `latest` ab. Ist ein Paket in der Registry privat, braucht die VM einmalig `docker login ghcr.io` mit einem Token, das nur Pakete lesen darf.
+Jedes Verzeichnis unter `images/` und jede App unter `apps/` mit einem `Dockerfile` ist ein eigenes Image. Nach jedem Merge auf `main` mit grüner CI baut die CI es neu und legt es als `ghcr.io/pmaxai/kanalcrm-<name>` mit den Tags `<commit>` und `latest` ab. Ist ein Paket in der Registry privat, braucht die VM einmalig `docker login ghcr.io` mit einem Token, das nur Pakete lesen darf.
 
 ## Datensicherung
 
