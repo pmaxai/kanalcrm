@@ -153,4 +153,30 @@ expect_eq "$(jq -r '"\(.username) \(.subject)"' "$body_file")" "ci-techniker $us
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"
 
+# --- Weboberfläche unter / -----------------------------------------------------
+headers_file="$(mktemp)"
+trap 'rm -f "$root_cert" "$body_file" "$headers_file"' EXIT
+header_of() { grep -i "^$1:" "$headers_file" | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
+
+index="$(crm_curl -D "$headers_file" "$base/")"
+grep -q '<html lang="de-AT">' <<<"$index" || fail "Unter / antwortet nicht die Weboberfläche"
+grep -q 'wird gerade aufgebaut' <<<"$index" && fail "Platzhalter ist noch da"
+ok "Weboberfläche ersetzt den Platzhalter, Sprache de-AT"
+
+csp="$(header_of content-security-policy)"
+for directive in "default-src 'self'" "script-src 'self'" "connect-src 'self'" "frame-ancestors 'none'"; do
+  [[ "$csp" == *"$directive"* ]] || fail "Content-Security-Policy ohne $directive: '$csp'"
+done
+ok "Content-Security-Policy erlaubt nur eigene Quellen"
+expect_eq "$(header_of cache-control)" "no-cache" "index.html kommt nie aus dem Cache"
+
+expect_eq "$(crm_curl "$base/kunden/4711?ansicht=liste")" "$index" "Unterseiten liefern die App aus"
+
+asset="$(grep -o '/assets/[^"]*\.js' <<<"$index" | head -1)"
+[[ -n "$asset" ]] || fail "index.html verweist auf kein Skript"
+crm_curl -D "$headers_file" -o /dev/null "$base$asset"
+expect_eq "$(header_of cache-control)" "public, max-age=31536000, immutable" \
+  "Dateien mit Inhalts-Hash bleiben im Cache"
+expect_eq "$(status_of "$base/assets/gibt-es-nicht.js")" "404" "Fehlende Dateien sind ein 404, nicht die App"
+
 echo "Alle Prüfungen bestanden."

@@ -30,8 +30,8 @@
 		reverse_proxy api:3000
 	}
 
-	# Platzhalter, bis die Weboberfläche dazukommt
+	# Weboberfläche für alles andere
 	handle {
-		respond "KanalMax CRM wird gerade aufgebaut." 200
+		reverse_proxy web:8080
 	}
 }

@@ -1,17 +1,16 @@
 # Infrastruktur
 
-Alles, was auf der App-VM läuft: Docker Compose, Reverse Proxy, Datenbank, Login-Dienst und das Skript für Neustart und Update. Die CI startet denselben Stack bei jedem Pull Request und prüft ihn mit [`tests/stack-test.sh`](tests/stack-test.sh).
+Alles, was auf der App-VM läuft: Docker Compose, Reverse Proxy, Datenbank, Login-Dienst und das Skript für Neustart und Update. Die CI startet denselben Stack bei jedem Pull Request und prüft ihn mit [`tests/stack-test.sh`](tests/stack-test.sh) und einem Browser-Test der Anmeldung ([`tests/browser-test.sh`](tests/browser-test.sh)).
 
 ## Dienste
 
-| Dienst     | Image                                      | Aufgabe                                                                      | Von außen erreichbar |
-| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------- | -------------------- |
-| `proxy`    | `caddy:2.11`                               | HTTPS mit interner Zertifizierungsstelle, leitet `/auth/` und `/api/` weiter | Port 443             |
-| `postgres` | `postgres:18`                              | Datenbanken `crm` und `keycloak`, Sortierung de-AT                           | nein                 |
-| `keycloak` | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen) | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht                       | nur über `proxy`     |
-| `api`      | `ghcr.io/pmaxai/kanalcrm-api` (eigen)      | API des CRM unter `/api`, migriert die Datenbank beim Start                  | nur über `proxy`     |
-
-Die Weboberfläche kommt in einem eigenen Pull Request dazu.
+| Dienst     | Image                                      | Aufgabe                                                                           | Von außen erreichbar |
+| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------- | -------------------- |
+| `proxy`    | `caddy:2.11`                               | HTTPS mit interner Zertifizierungsstelle, leitet `/auth/`, `/api/` und `/` weiter | Port 443             |
+| `postgres` | `postgres:18`                              | Datenbanken `crm` und `keycloak`, Sortierung de-AT                                | nein                 |
+| `keycloak` | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen) | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht                            | nur über `proxy`     |
+| `api`      | `ghcr.io/pmaxai/kanalcrm-api` (eigen)      | API des CRM unter `/api`, migriert die Datenbank beim Start                       | nur über `proxy`     |
+| `web`      | `ghcr.io/pmaxai/kanalcrm-web` (eigen)      | Weboberfläche unter `/`, statische Dateien mit Content-Security-Policy            | nur über `proxy`     |
 
 ## Erstinstallation auf der App-VM
 
