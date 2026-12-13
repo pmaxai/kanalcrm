@@ -1,6 +1,6 @@
 # 0008: Abnahme durch automatische Prüfungen, der Agent merged selbst
 
-- **Status:** Angenommen
+- **Status:** Angenommen; der Punkt zum Schutz von `main` ist ersetzt durch [0010](0010-oeffentliches-repo.md)
 - **Datum:** 13.12.2026
 
 ## Kontext
