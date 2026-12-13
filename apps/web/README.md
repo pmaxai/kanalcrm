@@ -9,7 +9,7 @@ Arbeitsplatz für Dispatcher, Buchhaltung und Geschäftsführung sowie das Admin
 - Ohne Anmeldung geht es zum Login-Dienst (Client `crm-web`, Authorization Code mit PKCE). Danach landet man wieder auf der aufgerufenen Seite.
 - Die Kopfzeile zeigt, wer laut `GET /api/me` angemeldet ist, und bietet „Abmelden“.
 - Startseite unter `/`, für alle anderen Pfade ein Hinweis mit Weg zur Startseite.
-- Bereiche je nach Rolle: „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Benutzer“.
+- Bereiche je nach Rolle: „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Rechtsträger“ und „Benutzer“.
 
 ## Aufbau
 

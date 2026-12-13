@@ -5,6 +5,12 @@ import { useMe } from './api/queries';
 import { RequireRole } from './auth/RequireRole';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
+import {
+  EditLegalEntityPage,
+  LegalEntityListPage,
+  LegalEntityPage,
+  NewLegalEntityPage,
+} from './pages/legal-entities/LegalEntityPages';
 import { EditCustomerPage, NewCustomerPage } from './pages/customers/CustomerEditPages';
 import { CustomerListPage } from './pages/customers/CustomerListPage';
 import { CustomerPage } from './pages/customers/CustomerPage';
@@ -37,6 +43,7 @@ export function App() {
           <nav className="app-nav" aria-label="Bereiche">
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
         )}
@@ -128,6 +135,38 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['dispatcher']}>
                   <EditPropertyPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/rechtstraeger"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <LegalEntityListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/rechtstraeger/neu"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <NewLegalEntityPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/rechtstraeger/:legalEntityId"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <LegalEntityPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/rechtstraeger/:legalEntityId/bearbeiten"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <EditLegalEntityPage />
                 </RequireRole>
               }
             />

@@ -10,7 +10,7 @@ interface TextFieldProps {
   error?: string | undefined;
   hint?: string;
   required?: boolean;
-  type?: 'text' | 'email' | 'tel' | 'number';
+  type?: 'text' | 'email' | 'tel' | 'number' | 'date';
   autoComplete?: string;
   multiline?: boolean;
   className?: string;
