@@ -1,7 +1,7 @@
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { buildApp, redactedLogging } from '../src/app.js';
-import { unreachableDatabase } from './helpers/database.js';
+import { createMigratedDatabase } from './helpers/database.js';
 import { createTestSigner } from './helpers/tokens.js';
 
 describe('logging', () => {
@@ -15,7 +15,8 @@ describe('logging', () => {
     });
 
     const signer = await createTestSigner();
-    const db = unreachableDatabase();
+    const database = await createMigratedDatabase();
+    const db = database.db;
     const app = buildApp({
       db,
       verifyToken: signer.verifier,
@@ -30,7 +31,7 @@ describe('logging', () => {
       headers: { authorization: 'Bearer kaputt-123' },
     });
     await app.close();
-    await db.destroy();
+    await database.drop();
 
     const log = lines.join('');
     expect(lines.length).toBeGreaterThan(0);

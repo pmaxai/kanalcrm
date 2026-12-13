@@ -51,3 +51,9 @@ Fachbegriffe auf Deutsch, ihre Namen im Code und was sie bedeuten. Fehlt ein Beg
 | Medium                   | `MediaAsset`             | Foto oder Video mit Prüfsumme des Originals                                    |
 | Markierung               | `Annotation`             | Zeichnung über einem Foto, als eigene Ebene                                    |
 | Audit-Log                | `AuditLog`               | Protokoll jeder Änderung mit Person und Zeitpunkt                              |
+| Benutzer                 | `User` (`app_user`)      | Konto im CRM zu einer Anmeldung im Login-Dienst, mit Rollen                    |
+| Rolle                    | `Role`                   | `admin`, `dispatcher`, `technician`, `accounting`, `management`                |
+| Admin                    | `admin`                  | Verwaltet Benutzer, Rollen, Teams, Rechtsträger und Vorlagen                   |
+| Buchhaltung              | `accounting`             | Rolle für Rechnungen, Stornos, Mahnungen und Export                            |
+| Geschäftsführung         | `management`             | Rolle, die alles lesen darf                                                    |
+| Admin-Portal             | `/admin`                 | Bereich der Weboberfläche nur für Admins                                       |

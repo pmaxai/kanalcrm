@@ -1,35 +1,14 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { ApiProvider } from './api/ApiProvider';
-import { App } from './App';
-import { renderWithAuth, signedIn, testUser } from './test/auth';
-import { json, mockFetch, problem } from './test/fetch';
-
-const erika = {
-  subject: 'test-subject',
-  username: 'erika',
-  name: 'Erika Musterfrau',
-  email: 'erika@example.test',
-};
-
-function renderApp(auth = signedIn()) {
-  renderWithAuth(
-    <BrowserRouter>
-      <ApiProvider>
-        <App />
-      </ApiProvider>
-    </BrowserRouter>,
-    auth,
-  );
-  return auth;
-}
+import { fakeApi, me, renderApp } from './test/app';
+import { signedIn, testUser } from './test/auth';
+import { json, problem } from './test/fetch';
 
 describe('Weboberfläche', () => {
   it('zeigt den angemeldeten Benutzer laut API', async () => {
-    const { requests } = mockFetch(() => json(erika));
-    renderApp(signedIn({ user: testUser('token-von-erika') }));
+    const { requests } = fakeApi({ 'GET /me': () => json(me()) });
+    renderApp('/', signedIn({ user: testUser('token-von-erika') }));
 
     expect(await screen.findByText('Erika Musterfrau')).toBeTruthy();
     expect(screen.getByText('(erika)')).toBeTruthy();
@@ -40,36 +19,58 @@ describe('Weboberfläche', () => {
   });
 
   it('zeigt den Benutzernamen, wenn kein Name hinterlegt ist', async () => {
-    mockFetch(() => json({ subject: 'test-subject', username: 'erika' }));
+    fakeApi({ 'GET /me': () => json(me(['dispatcher'], { name: undefined })) });
     renderApp();
 
     expect(await screen.findByText('erika')).toBeTruthy();
     expect(screen.queryByText('(erika)')).toBeNull();
   });
 
-  it('zeigt die Startseite unter /', () => {
-    mockFetch(() => json(erika));
+  it('zeigt die Startseite unter /', async () => {
+    fakeApi({ 'GET /me': () => json(me()) });
     renderApp();
 
-    expect(screen.getByRole('heading', { name: 'Willkommen im KanalMax CRM' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Willkommen im KanalMax CRM' })).toBeTruthy();
   });
 
-  it('zeigt für unbekannte Seiten einen Hinweis mit Weg zur Startseite', () => {
-    window.history.pushState(null, '', '/gibt-es-nicht');
-    mockFetch(() => json(erika));
+  it('weist ein Konto ohne Rolle an den Admin', async () => {
+    fakeApi({ 'GET /me': () => json(me([])) });
     renderApp();
 
-    expect(screen.getByRole('heading', { name: 'Diese Seite gibt es nicht' })).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'Diesem Konto ist noch keine Rolle zugewiesen. Bitte beim Admin melden.',
+    );
+    expect(screen.queryByRole('link', { name: 'Benutzer' })).toBeNull();
+  });
+
+  it('zeigt Admins den Bereich „Benutzer“', async () => {
+    fakeApi({ 'GET /me': () => json(me(['admin'])) });
+    renderApp();
+    expect(await screen.findByRole('link', { name: 'Benutzer' })).toBeTruthy();
+  });
+
+  it('blendet „Benutzer“ ohne Rolle Admin aus und sperrt die Seite', async () => {
+    const { requests } = fakeApi({ 'GET /me': () => json(me(['dispatcher', 'accounting'])) });
+    renderApp('/admin/benutzer');
+
+    expect(await screen.findByRole('heading', { name: 'Kein Zugriff' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Benutzer' })).toBeNull();
+    expect(requests().map((request) => new URL(request.url).pathname)).toEqual(['/api/me']);
+  });
+
+  it('zeigt für unbekannte Seiten einen Hinweis mit Weg zur Startseite', async () => {
+    fakeApi({ 'GET /me': () => json(me()) });
+    renderApp('/gibt-es-nicht');
+
+    expect(await screen.findByRole('heading', { name: 'Diese Seite gibt es nicht' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Zur Startseite' }).getAttribute('href')).toBe('/');
   });
 
   it('wechselt die Seite ohne Neuladen und ohne neue Anmeldung', async () => {
-    window.history.pushState(null, '', '/gibt-es-nicht');
-    const { requests } = mockFetch(() => json(erika));
-    const auth = renderApp();
-    await screen.findByText('Erika Musterfrau');
+    const { requests } = fakeApi({ 'GET /me': () => json(me()) });
+    const auth = renderApp('/gibt-es-nicht');
 
-    await userEvent.click(screen.getByRole('link', { name: 'Zur Startseite' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Zur Startseite' }));
 
     expect(screen.getByRole('heading', { name: 'Willkommen im KanalMax CRM' })).toBeTruthy();
     expect(window.location.pathname).toBe('/');
@@ -79,7 +80,9 @@ describe('Weboberfläche', () => {
 
   it('meldet eine gestörte API verständlich und versucht es auf Wunsch erneut', async () => {
     let available = false;
-    mockFetch(() => (available ? json(erika) : problem(503, 'Service Unavailable')));
+    fakeApi({
+      'GET /me': () => (available ? json(me()) : problem(503, 'Service Unavailable')),
+    });
     renderApp();
 
     const alert = await screen.findByRole('alert');
@@ -94,7 +97,7 @@ describe('Weboberfläche', () => {
   });
 
   it('meldet bei einer nicht erreichbaren API dasselbe', async () => {
-    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    fakeApi({ 'GET /me': () => Promise.reject(new TypeError('Failed to fetch')) });
     renderApp();
 
     expect((await screen.findByRole('alert')).textContent).toContain(
@@ -103,9 +106,8 @@ describe('Weboberfläche', () => {
   });
 
   it('startet eine neue Anmeldung, wenn die API das Token ablehnt', async () => {
-    window.history.pushState(null, '', '/kunden');
-    mockFetch(() => problem(401, 'Nicht angemeldet'));
-    const auth = renderApp();
+    fakeApi({ 'GET /me': () => problem(401, 'Nicht angemeldet') });
+    const auth = renderApp('/kunden');
 
     await waitFor(() =>
       expect(auth.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: '/kunden' } }),
@@ -114,7 +116,7 @@ describe('Weboberfläche', () => {
   });
 
   it('meldet über „Abmelden“ auch beim Login-Dienst ab', async () => {
-    mockFetch(() => json(erika));
+    fakeApi({ 'GET /me': () => json(me()) });
     const auth = renderApp();
 
     await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }));

@@ -14,6 +14,7 @@ const app = buildApp({
     audience: config.oidc.audience,
     keys: remoteSigningKeys(config.oidc.jwksUrl),
   }),
+  initialAdmins: config.initialAdmins,
   logger: { level: config.logLevel, ...redactedLogging },
 });
 

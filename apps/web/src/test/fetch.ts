@@ -2,17 +2,15 @@ import { vi } from 'vitest';
 
 /** Ersetzt fetch; jede Anfrage kommt als Request beim Handler an. */
 export function mockFetch(handler: (request: Request) => Response | Promise<Response>) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-    handler(input instanceof Request ? input : new Request(input, init)),
-  );
+  const seen: Request[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    // A copy for the test, so handler and test can both read the body.
+    seen.push(request.clone());
+    return handler(request);
+  });
   vi.stubGlobal('fetch', fetchMock);
-  return {
-    fetchMock,
-    requests: (): Request[] =>
-      fetchMock.mock.calls.map(([input, init]) =>
-        input instanceof Request ? input : new Request(input, init),
-      ),
-  };
+  return { fetchMock, requests: (): Request[] => [...seen] };
 }
 
 export function json(body: unknown, status = 200): Response {

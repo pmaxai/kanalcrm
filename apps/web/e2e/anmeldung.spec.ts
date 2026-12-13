@@ -1,26 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} fehlt, Test über infra/tests/browser-test.sh starten.`);
-  return value;
-}
-
-const username = requireEnv('E2E_USERNAME');
-const password = requireEnv('E2E_PASSWORD');
-const displayName = requireEnv('E2E_DISPLAY_NAME');
-
-/** Sammelt Skriptfehler und Verstöße gegen die Content-Security-Policy. */
-function collectProblems(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('pageerror', (error) => problems.push(`Skriptfehler: ${error.message}`));
-  page.on('console', (message) => {
-    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) {
-      problems.push(`CSP: ${message.text()}`);
-    }
-  });
-  return problems;
-}
+import { expect, test } from '@playwright/test';
+import { collectProblems, displayName, password, username } from './helpers';
 
 test('Anmeldung über Keycloak, Startseite und Abmelden', async ({ page }) => {
   const problems = collectProblems(page);

@@ -83,6 +83,7 @@ services:
       PGPASSWORD: ${CRM_DB_PASSWORD}
       # Signaturschlüssel direkt bei Keycloak im privaten Netz, ohne Umweg über den Reverse Proxy.
       OIDC_JWKS_URL: http://keycloak:8080/auth/realms/kanalcrm/protocol/openid-connect/certs
+      CRM_INITIAL_ADMINS: ${CRM_INITIAL_ADMINS:-}
     depends_on:
       postgres:
         condition: service_healthy
