@@ -102,3 +102,20 @@ export async function createJobForNewCustomer(page: Page, lastName: string): Pro
   await expect(heading).toBeVisible();
   return ((await heading.textContent()) ?? '').replace('Auftrag ', '');
 }
+
+/** Legt eine neue Standard-Preisliste mit den Preisen der Website ab 01.01.2026 an. */
+export async function createWebsitePriceList(page: Page): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Preislisten' })
+    .click();
+  await page.getByRole('link', { name: 'Neue Preisliste' }).click();
+  await page.getByRole('textbox', { name: /^Name/ }).fill(`Website ${Date.now()}`);
+  await page.getByRole('checkbox', { name: /Standard-Preisliste/ }).check();
+  await page
+    .getByRole('group', { name: 'Preisstand 1' })
+    .getByLabel(/^Gültig ab/)
+    .fill('2026-01-01');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Standard-Preisliste', { exact: true })).toBeVisible();
+}

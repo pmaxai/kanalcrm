@@ -230,6 +230,7 @@ Das CRM rechnet mit der Preisliste der Website und erlaubt Sonderkonditionen pro
 - Sonderkonditionen hängen am Kunden: eigene Preisliste oder Abschlag, z. B. für den Rahmenvertrag einer Hausverwaltung.
 - Zuschläge setzt das System nach Uhrzeit und österreichischem Feiertagskalender. Der Zuschlag von 70 % gilt auf den Nettogesamtbetrag, nachts heißt von 18 bis 7 Uhr. Allein der Arbeitsbeginn vor Ort entscheidet: Wer um 17:50 beginnt, zahlt keinen Zuschlag, auch wenn die Arbeit nach 18 Uhr endet. Feiertage sind die 13 gesetzlichen nach dem Arbeitsruhegesetz; der 24. und 31. Dezember zählen nicht.
 - Bei „Kein Erfolg“ kommen wie beim Fixpreis die Kilometer über 20 km und der Zuschlag dazu.
+- Die Abrechnung eines Einsatzes besteht aus Arbeitsbeginn und -ende vor Ort, Ergebnis, Kilometern und freien Positionen. Bis die App da ist, erfasst sie das Büro auf der Auftragskarte. Die Preisliste wird beim ersten Erfassen am Einsatz festgehalten; eine später gewählte Standard-Preisliste ändert die Abrechnung nicht mehr. Bis zur Rechnung rechnet das CRM mit den aktuellen Werten des Preisstands.
 - Außer den Positionen der Preisliste gibt es freie Positionen mit Text, Menge und Preis, etwa für Material. Eine Rechnung mit freien Positionen geht in den Prüfkorb.
 - Die Kilometer der einfachen Strecke ab Moosbrunn berechnet ein Routendienst im privaten Netz mit OpenStreetMap-Daten. Der Techniker kann den Wert ändern.
 

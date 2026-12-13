@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.10.0
+  version: 0.11.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -1423,6 +1423,75 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /visits/{visitId}/billing:
+    get:
+      tags:
+        - visits
+      operationId: getVisitBilling
+      summary: Abrechnung eines Einsatzes
+      description: |
+        Erfasste Arbeitszeit, Ergebnis, Kilometer und freie Positionen, dazu die daraus berechneten
+        Positionen mit Preisen aus dem Preisstand, der am Tag der Auftragsanlage gilt. Techniker nur
+        für Einsätze, zu deren Besetzung sie gehören.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '200':
+          description: Die Abrechnung.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitBilling'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - visits
+      operationId: recordVisitBilling
+      summary: Abrechnung erfassen
+      description: |
+        Ersetzt die Abrechnungsdaten des Einsatzes. `version` ist die des Einsatzes, sonst 409.
+        409 auch bei abgesagtem Einsatz, verrechnetem oder storniertem Auftrag und wenn für den Tag
+        der Auftragsanlage keine Preisliste gilt. Techniker nur für Einsätze ihrer Besetzung.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitBillingInput'
+      responses:
+        '200':
+          description: Gespeichert und neu berechnet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitBilling'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     bearerAuth:
@@ -2897,7 +2966,8 @@ components:
           type: string
           description: |
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
-            `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt).
+            `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
+            `billing_recorded` (Abrechnung eines Einsatzes erfasst).
           enum:
             - created
             - updated
@@ -2905,6 +2975,7 @@ components:
             - visit_planned
             - visit_changed
             - visit_cancelled
+            - billing_recorded
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3079,6 +3150,200 @@ components:
               type: integer
               minimum: 1
               description: Version aus der letzten Antwort.
+    VisitOutcome:
+      type: string
+      description: '`success` (Erfolg), `no_success` (Kein Erfolg).'
+      enum:
+        - success
+        - no_success
+    CustomLineItem:
+      type: object
+      additionalProperties: false
+      description: Freie Position, z. B. Material; Beträge in Cent ohne Umsatzsteuer.
+      required:
+        - description
+        - quantity
+        - unitPriceCents
+      properties:
+        description:
+          type: string
+          maxLength: 200
+          description: Text der Position.
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          description: Menge.
+        unitPriceCents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: Einzelpreis in Cent.
+    VisitBillingInput:
+      type: object
+      additionalProperties: false
+      required:
+        - workStartedAt
+        - workEndedAt
+        - outcome
+        - distanceKm
+        - customItems
+        - version
+      properties:
+        workStartedAt:
+          type: string
+          format: date-time
+          description: Arbeitsbeginn vor Ort (UTC); bestimmt den Zuschlag.
+        workEndedAt:
+          type: string
+          format: date-time
+          description: Arbeitsende vor Ort (UTC).
+        outcome:
+          $ref: '#/components/schemas/VisitOutcome'
+        distanceKm:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Kilometer der einfachen Strecke ab Moosbrunn.
+        customItems:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/CustomLineItem'
+        version:
+          type: integer
+          minimum: 1
+          description: Version des Einsatzes aus der letzten Antwort.
+    LineItemKind:
+      type: string
+      description: |
+        `flat_rate` (Fixpreis), `no_success` (Kein Erfolg), `extra_quarter_hours` (weitere
+        Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag).
+      enum:
+        - flat_rate
+        - no_success
+        - extra_quarter_hours
+        - mileage
+        - custom
+        - surcharge
+    LineItem:
+      type: object
+      additionalProperties: false
+      description: Berechnete Position; Beträge in Cent ohne Umsatzsteuer.
+      required:
+        - kind
+        - description
+        - quantity
+        - unitPriceCents
+        - amountCents
+      properties:
+        kind:
+          $ref: '#/components/schemas/LineItemKind'
+        description:
+          type: string
+          description: Text wie auf der Rechnung.
+        quantity:
+          type: integer
+          description: Menge.
+        unitPriceCents:
+          type: integer
+          description: Einzelpreis in Cent.
+        amountCents:
+          type: integer
+          description: Betrag in Cent.
+    SurchargeReason:
+      type: string
+      description: '`night` (nachts), `sunday` (Sonntag), `public_holiday` (Feiertag).'
+      enum:
+        - night
+        - sunday
+        - public_holiday
+    VisitBilling:
+      type: object
+      additionalProperties: false
+      required:
+        - visitId
+        - recorded
+        - customItems
+        - lineItems
+        - netTotalCents
+        - version
+      properties:
+        visitId:
+          type: string
+          format: uuid
+          description: Kennung des Einsatzes.
+        recorded:
+          type: boolean
+          description: Ob schon eine Abrechnung erfasst ist.
+        workStartedAt:
+          type: string
+          format: date-time
+          description: Arbeitsbeginn vor Ort (UTC).
+        workEndedAt:
+          type: string
+          format: date-time
+          description: Arbeitsende vor Ort (UTC).
+        workMinutes:
+          type: integer
+          description: Arbeitszeit vor Ort in Minuten, angefangene Minuten aufgerundet.
+        outcome:
+          $ref: '#/components/schemas/VisitOutcome'
+        distanceKm:
+          type: integer
+          description: Kilometer der einfachen Strecke ab Moosbrunn.
+        customItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomLineItem'
+        priceList:
+          type: object
+          additionalProperties: false
+          description: Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt.
+          required:
+            - id
+            - name
+            - validFrom
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Kennung der Preisliste.
+            name:
+              type: string
+              description: Name der Preisliste.
+            validFrom:
+              $ref: '#/components/schemas/LocalDate'
+        surcharge:
+          type: object
+          additionalProperties: false
+          description: Warum ein Zuschlag gilt; fehlt ohne Zuschlag.
+          required:
+            - percent
+            - reasons
+          properties:
+            percent:
+              type: integer
+              description: Zuschlag in Prozent.
+            reasons:
+              type: array
+              items:
+                $ref: '#/components/schemas/SurchargeReason'
+            holiday:
+              type: string
+              description: Name des Feiertags, z. B. „Christtag“.
+        lineItems:
+          type: array
+          description: Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, zuletzt der Zuschlag.
+          items:
+            $ref: '#/components/schemas/LineItem'
+        netTotalCents:
+          type: integer
+          description: Summe aller Positionen in Cent, ohne Umsatzsteuer.
+        version:
+          type: integer
+          minimum: 1
+          description: Version des Einsatzes.
     VisitCancel:
       type: object
       additionalProperties: false

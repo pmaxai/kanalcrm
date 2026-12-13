@@ -283,6 +283,8 @@ function historyText(entry: JobHistoryEntry): string {
     const fields = (entry.fields ?? []).map((field) => VISIT_FIELD_LABELS[field] ?? field);
     return `Einsatz geändert (${fields.join(', ')}), jetzt ${visitTime(entry)}`;
   }
+  if (entry.action === 'billing_recorded')
+    return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'visit_cancelled') {
     return `Einsatz am ${visitTime(entry)} abgesagt${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }
