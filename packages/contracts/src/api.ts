@@ -874,6 +874,14 @@ export interface components {
             collectiveInvoice: boolean;
             /** @description Aufträge brauchen eine Bestellnummer des Kunden. */
             purchaseOrderRequired: boolean;
+            /**
+             * Format: uuid
+             * @description Sonderkondition eigene Preisliste; nicht zusammen mit `discountPercent`. Nur das Büro
+             *     vergibt Sonderkonditionen.
+             */
+            priceListId?: string;
+            /** @description Sonderkondition Abschlag in Prozent auf den Nettogesamtbetrag einschließlich Zuschlag. */
+            discountPercent?: number;
             /** @description Interne Notizen. */
             notes?: string;
             contacts: components["schemas"]["ContactInput"][];
@@ -919,6 +927,13 @@ export interface components {
             collectiveInvoice: boolean;
             /** @description Bestellnummer verpflichtend. */
             purchaseOrderRequired: boolean;
+            /**
+             * Format: uuid
+             * @description Sonderkondition eigene Preisliste.
+             */
+            priceListId?: string;
+            /** @description Sonderkondition Abschlag in Prozent. */
+            discountPercent?: number;
             /** @description Interne Notizen. */
             notes?: string;
             contacts: components["schemas"]["Contact"][];
@@ -1615,10 +1630,11 @@ export interface components {
         };
         /**
          * @description `flat_rate` (Fixpreis), `no_success` (Kein Erfolg), `extra_quarter_hours` (weitere
-         *     Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag).
+         *     Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag),
+         *     `discount` (Abschlag als Sonderkondition, negativer Betrag).
          * @enum {string}
          */
-        LineItemKind: "flat_rate" | "no_success" | "extra_quarter_hours" | "mileage" | "custom" | "surcharge";
+        LineItemKind: "flat_rate" | "no_success" | "extra_quarter_hours" | "mileage" | "custom" | "surcharge" | "discount";
         /** @description Berechnete Position; Beträge in Cent ohne Umsatzsteuer. */
         LineItem: {
             kind: components["schemas"]["LineItemKind"];
@@ -1660,7 +1676,10 @@ export interface components {
             /** @description Kilometer der einfachen Strecke ab Moosbrunn. */
             distanceKm?: number;
             customItems: components["schemas"]["CustomLineItem"][];
-            /** @description Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt. */
+            /**
+             * @description Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt. Beim ersten Erfassen
+             *     festgehalten: die eigene Preisliste des Rechnungsempfängers, sonst die Standard-Preisliste.
+             */
             priceList?: {
                 /**
                  * Format: uuid
@@ -1679,7 +1698,12 @@ export interface components {
                 /** @description Name des Feiertags, z. B. „Christtag“. */
                 holiday?: string;
             };
-            /** @description Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, zuletzt der Zuschlag. */
+            /** @description Abschlag des Rechnungsempfängers in Prozent, beim ersten Erfassen festgehalten. */
+            discountPercent?: number;
+            /**
+             * @description Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, dann Zuschlag und
+             *     zuletzt ein Abschlag.
+             */
             lineItems: components["schemas"]["LineItem"][];
             /** @description Summe aller Positionen in Cent, ohne Umsatzsteuer. */
             netTotalCents: number;

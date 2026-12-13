@@ -50,6 +50,9 @@ export interface CustomerTable {
   payment_term_days: number | null;
   collective_invoice: boolean;
   purchase_order_required: boolean;
+  /** Special conditions: own price list or a discount, never both. */
+  price_list_id: ColumnType<string | null, string | null | undefined, string | null>;
+  discount_percent: ColumnType<number | null, number | null | undefined, number | null>;
   notes: string | null;
   /** Derived on every write: name to show and sort by */
   display_name: string;
@@ -249,6 +252,8 @@ export interface VisitTable {
   distance_km: ColumnType<number | null, number | null | undefined, number | null>;
   /** Price list the billing was first recorded with. */
   price_list_id: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Discount of the bill-to customer, kept from the first recording. */
+  discount_percent: ColumnType<number | null, number | null | undefined, number | null>;
   version: Generated<number>;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;

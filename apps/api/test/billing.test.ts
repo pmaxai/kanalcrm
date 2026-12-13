@@ -138,6 +138,27 @@ describe('Berechnung', () => {
     expect(result.netTotalCents).toBe(15130);
   });
 
+  it('zieht einen Abschlag zuletzt ab, auf alles einschließlich Zuschlag', () => {
+    // 18:00, 30 Minuten: 185,00 + 70 % = 314,50; davon 10 % = 31,45
+    const night = calculate(website, facts('2026-12-14T17:00:00Z', '2026-12-14T17:30:00Z'), 10);
+    expect(
+      night.lineItems.map((item) => [item.kind, item.description, item.amountCents]).slice(-2),
+    ).toEqual([
+      ['surcharge', 'Zuschlag 70 % (nachts)', 12950],
+      ['discount', 'Abschlag 10 %', -3145],
+    ]);
+    expect(night.netTotalCents).toBe(28305);
+    // 185,00 + 34,50 = 219,50; 15 % = 32,925 → 32,93
+    const day = calculate(website, facts('2026-12-14T07:00:00Z', '2026-12-14T07:40:00Z'), 15);
+    expect(day.lineItems.at(-1)).toMatchObject({
+      kind: 'discount',
+      quantity: 1,
+      unitPriceCents: -3293,
+      amountCents: -3293,
+    });
+    expect(day.netTotalCents).toBe(18657);
+  });
+
   it('kennt Feiertage, aber nicht den Heiligen Abend', () => {
     const christmas = calculate(website, facts('2026-12-25T09:00:00Z', '2026-12-25T09:30:00Z'));
     expect(christmas.surcharge).toEqual({
@@ -163,6 +184,7 @@ describe('Abrechnung am Einsatz', () => {
   let technician: string;
   let jobId: string;
   let visitId: string;
+  let customerId: string;
 
   beforeAll(async () => {
     signer = await createTestSigner();
@@ -199,6 +221,7 @@ describe('Abrechnung am Einsatz', () => {
         contacts: [],
       })
     ).json() as { id: string };
+    customerId = customer.id;
     const property = (
       await as('dispatcher', 'POST', '/properties', { address, units: [] })
     ).json() as { id: string };
@@ -411,5 +434,125 @@ describe('Abrechnung am Einsatz', () => {
       (await as('dispatcher', 'GET', '/visits/9c3a0000-0000-4000-8000-000000000999/billing'))
         .statusCode,
     ).toBe(404);
+  });
+
+  describe('Sonderkonditionen', () => {
+    const customerBody = {
+      type: 'private',
+      lastName: 'Mieterin',
+      billingAddress: address,
+      phones: [],
+      collectiveInvoice: false,
+      purchaseOrderRequired: false,
+      contacts: [],
+    };
+    const setConditions = async (conditions: object, version = 1) =>
+      as('dispatcher', 'PUT', `/customers/${customerId}`, {
+        ...customerBody,
+        ...conditions,
+        version,
+      });
+
+    it('nimmt entweder eine eigene, aktive Preisliste oder einen Abschlag', async () => {
+      const own = (await priceList()).json() as { id: string };
+      const saved = await setConditions({ priceListId: own.id });
+      expect(saved.statusCode).toBe(200);
+      expectMatchesContract('/customers/{customerId}', 'put', saved);
+      expect(saved.json()).toMatchObject({ priceListId: own.id });
+
+      const both = await setConditions({ priceListId: own.id, discountPercent: 10 }, 2);
+      expect(pointers(both)).toEqual(['/discountPercent']);
+      expect(pointers(await setConditions({ discountPercent: 0 }, 2))).toEqual([
+        '/discountPercent',
+      ]);
+      await as('admin', 'POST', `/price-lists/${own.id}/archive`);
+      expect(pointers(await setConditions({ priceListId: own.id }, 2))).toEqual(['/priceListId']);
+      expect(
+        pointers(await setConditions({ priceListId: '9c3a0000-0000-4000-8000-000000000999' }, 2)),
+      ).toEqual(['/priceListId']);
+
+      const audit = await database.db
+        .selectFrom('audit_log')
+        .selectAll()
+        .where('entity_id', '=', customerId)
+        .where('action', '=', 'customer.updated')
+        .executeTakeFirstOrThrow();
+      expect(Object.keys(audit.changes as object)).toContain('priceListId');
+    });
+
+    it('lässt Techniker beim Anlegen keine Sonderkondition vergeben', async () => {
+      const response = await as('technician', 'POST', '/customers', {
+        ...customerBody,
+        discountPercent: 10,
+      });
+      expect(response.statusCode).toBe(403);
+      expect((await as('technician', 'POST', '/customers', customerBody)).statusCode).toBe(201);
+    });
+
+    it('rechnet mit der eigenen Preisliste des Rechnungsempfängers', async () => {
+      await priceList();
+      const own = (
+        await as('admin', 'POST', '/price-lists', {
+          name: 'Rahmenvertrag',
+          isDefault: false,
+          periods: [{ ...website, flatRateCents: 16000 }],
+        })
+      ).json() as { id: string };
+      await setConditions({ priceListId: own.id });
+      const result = (
+        await as('dispatcher', 'PUT', `/visits/${visitId}/billing`, billing({ customItems: [] }))
+      ).json() as {
+        priceList: { name: string };
+        lineItems: { kind: string; amountCents: number }[];
+      };
+      expect(result.priceList.name).toBe('Rahmenvertrag');
+      expect(result.lineItems[0]).toMatchObject({ kind: 'flat_rate', amountCents: 16000 });
+    });
+
+    it('zieht den Abschlag ab und hält ihn beim ersten Erfassen fest', async () => {
+      await priceList();
+      await setConditions({ discountPercent: 10 });
+      const first = await as(
+        'dispatcher',
+        'PUT',
+        `/visits/${visitId}/billing`,
+        billing({ customItems: [] }),
+      );
+      expectMatchesContract('/visits/{visitId}/billing', 'put', first);
+      // 185,00 + 3 × 34,50 + 8 × 2,80 = 310,90; 10 % = 31,09
+      expect(first.json()).toMatchObject({ discountPercent: 10, netTotalCents: 27981 });
+      const items = (first.json() as { lineItems: { kind: string; amountCents: number }[] })
+        .lineItems;
+      expect(items.at(-1)).toEqual(
+        expect.objectContaining({ kind: 'discount', amountCents: -3109 }),
+      );
+
+      // Spätere Änderungen am Kunden ändern die erfasste Abrechnung nicht.
+      await setConditions({ discountPercent: 50 }, 2);
+      const again = await as(
+        'dispatcher',
+        'PUT',
+        `/visits/${visitId}/billing`,
+        billing({ version: 2, customItems: [] }),
+      );
+      expect(again.json()).toMatchObject({ discountPercent: 10, netTotalCents: 27981 });
+    });
+
+    it('nimmt die Standard-Preisliste, wenn die eigene archiviert ist', async () => {
+      await priceList();
+      const own = (
+        await as('admin', 'POST', '/price-lists', {
+          name: 'Alt',
+          isDefault: false,
+          periods: [{ ...website, flatRateCents: 10000 }],
+        })
+      ).json() as { id: string };
+      await setConditions({ priceListId: own.id });
+      await as('admin', 'POST', `/price-lists/${own.id}/archive`);
+      const result = (
+        await as('dispatcher', 'PUT', `/visits/${visitId}/billing`, billing({ customItems: [] }))
+      ).json() as { priceList: { name: string } };
+      expect(result.priceList.name).toBe('Website');
+    });
   });
 });

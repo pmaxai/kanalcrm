@@ -75,6 +75,8 @@ function columns(input: CustomerInput, number: number) {
     payment_term_days: input.paymentTermDays ?? null,
     collective_invoice: input.collectiveInvoice,
     purchase_order_required: input.purchaseOrderRequired,
+    price_list_id: input.priceListId ?? null,
+    discount_percent: input.discountPercent ?? null,
     notes: input.notes ?? null,
     display_name: displayName(input),
     search_text: searchText(input, number),
@@ -114,6 +116,8 @@ function toCustomer(row: CustomerRow, contacts: ContactRow[]): Customer {
     paymentTermDays: row.payment_term_days,
     collectiveInvoice: row.collective_invoice,
     purchaseOrderRequired: row.purchase_order_required,
+    priceListId: row.price_list_id,
+    discountPercent: row.discount_percent,
     notes: row.notes,
     contacts: contacts.map(toContact),
     version: row.version,
@@ -130,6 +134,20 @@ async function loadContacts(db: Db, customerId: string): Promise<ContactRow[]> {
     .where('customer_id', '=', customerId)
     .orderBy('position')
     .execute();
+}
+
+/** A customer's own price list must exist and be in use. */
+async function checkPricing(db: Db, input: CustomerInput) {
+  if (!input.priceListId) return [];
+  const list = await db
+    .selectFrom('price_list')
+    .select('archived_at')
+    .where('id', '=', input.priceListId)
+    .executeTakeFirst();
+  if (list && list.archived_at === null) return [];
+  return [
+    { pointer: '/priceListId', detail: 'Diese Preisliste gibt es nicht oder sie ist archiviert.' },
+  ];
 }
 
 export function registerCustomerRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
@@ -179,6 +197,13 @@ export function registerCustomerRoutes(app: FastifyInstance, deps: { db: Kysely<
     async (request, reply) => {
       const input = parseOrReject(customerInput, request.body, reply);
       if (!input) return reply;
+      // Technicians create customers on site, but special conditions are the office's call.
+      const office = request.currentUser?.roles.includes('dispatcher') ?? false;
+      if (!office && (input.priceListId || input.discountPercent)) {
+        return sendProblem(reply, 403, 'Keine Berechtigung', 'Sonderkonditionen vergibt das Büro.');
+      }
+      const pricingErrors = await checkPricing(db, input);
+      if (pricingErrors.length > 0) return sendInvalid(reply, pricingErrors);
       if (input.contacts.some((contact) => contact.id)) {
         return sendInvalid(reply, [
           { pointer: '/contacts', detail: 'Neue Kontaktpersonen haben noch keine Kennung.' },
@@ -251,6 +276,8 @@ export function registerCustomerRoutes(app: FastifyInstance, deps: { db: Kysely<
       if (!params) return reply;
       const input = parseOrReject(customerUpdate, request.body, reply);
       if (!input) return reply;
+      const pricingErrors = await checkPricing(db, input);
+      if (pricingErrors.length > 0) return sendInvalid(reply, pricingErrors);
       const actor = request.identity?.subject ?? 'unbekannt';
 
       const result = await db.transaction().execute(async (trx) => {

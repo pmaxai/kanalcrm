@@ -372,3 +372,79 @@ describe('Anzeige von Kundendaten', () => {
     ).toBe('Hauptstraße 1, 80331 München, DE');
   });
 });
+
+describe('Sonderkonditionen', () => {
+  const lists = {
+    items: [
+      {
+        id: '9c3a0000-0000-4000-8000-0000000000aa',
+        name: 'Website',
+        isDefault: true,
+        periods: [],
+        version: 1,
+        createdAt: '2026-12-13T08:00:00Z',
+        updatedAt: '2026-12-13T08:00:00Z',
+      },
+      {
+        id: '9c3a0000-0000-4000-8000-0000000000ab',
+        name: 'Rahmenvertrag',
+        isDefault: false,
+        periods: [],
+        version: 1,
+        createdAt: '2026-12-13T08:00:00Z',
+        updatedAt: '2026-12-13T08:00:00Z',
+      },
+    ],
+  };
+
+  it('vergibt eine eigene Preisliste, aber nie zugleich einen Abschlag', async () => {
+    const { requests } = api(['dispatcher'], {
+      'GET /price-lists': () => json(lists),
+      [`PUT /customers/${verwaltung.id}`]: () => json({ ...verwaltung, version: 4 }),
+    });
+    renderApp(`/kunden/${verwaltung.id}/bearbeiten`);
+    const group = await screen.findByRole('group', { name: 'Sonderkondition' });
+    await userEvent.click(within(group).getByRole('radio', { name: 'Abschlag' }));
+    await userEvent.type(within(group).getByRole('spinbutton', { name: 'Abschlag in %' }), '10');
+    await userEvent.click(within(group).getByRole('radio', { name: 'Eigene Preisliste' }));
+    const select = within(group).getByRole('combobox', { name: 'Preisliste' });
+    // Die Standard-Preisliste ist keine Sonderkondition.
+    expect(within(select).queryByRole('option', { name: 'Website' })).toBeNull();
+    await userEvent.selectOptions(select, 'Rahmenvertrag');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(requests().some((r) => r.method === 'PUT')).toBe(true));
+    const body = await requests()
+      .find((r) => r.method === 'PUT')
+      ?.json();
+    expect(body).toMatchObject({ priceListId: '9c3a0000-0000-4000-8000-0000000000ab' });
+    expect(body).not.toHaveProperty('discountPercent');
+  });
+
+  it('zeigt die Sonderkondition auf der Kundenkarte', async () => {
+    api(['accounting'], {
+      'GET /price-lists': () => json(lists),
+      [`GET /customers/${verwaltung.id}`]: () =>
+        json({ ...verwaltung, priceListId: '9c3a0000-0000-4000-8000-0000000000ab' }),
+      [`GET /customers/${erika.id}`]: () => json({ ...erika, discountPercent: 10 }),
+    });
+    renderApp(`/kunden/${verwaltung.id}`);
+    expect(await screen.findByText('Preisliste Rahmenvertrag')).toBeTruthy();
+  });
+
+  it('zeigt einen Abschlag und schickt ihn nur bei gewählter Kondition', async () => {
+    api(['accounting'], {
+      [`GET /customers/${erika.id}`]: () => json({ ...erika, discountPercent: 10 }),
+    });
+    renderApp(`/kunden/${erika.id}`);
+    expect(await screen.findByText('Abschlag 10 %')).toBeTruthy();
+    expect(
+      toInput({ ...emptyCustomer(), lastName: 'X', pricing: 'none', discountPercent: '10' }),
+    ).not.toHaveProperty('discountPercent');
+    expect(
+      toInput({ ...emptyCustomer(), lastName: 'X', pricing: 'discount', discountPercent: '10' }),
+    ).toMatchObject({
+      discountPercent: 10,
+    });
+  });
+});

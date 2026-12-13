@@ -82,8 +82,10 @@ async function visitFor(db: Db, visitId: string, user: User, lock = false) {
       'v.outcome',
       'v.distance_km',
       'v.price_list_id',
+      'v.discount_percent',
       'v.version',
       'j.status as job_status',
+      'j.bill_to_id',
       'j.created_at as job_created_at',
     ])
     .where('v.id', '=', visitId);
@@ -147,16 +149,47 @@ async function loadBilling(db: Db, visit: VisitRow): Promise<VisitBilling> {
   if (!prices) {
     return { ...base, ...recordedFacts, lineItems: [], netTotalCents: 0 };
   }
-  const result = calculate(prices.period, facts);
+  const result = calculate(prices.period, facts, visit.discount_percent ?? undefined);
   return present({
     ...base,
     ...recordedFacts,
     workMinutes: result.workMinutes,
     priceList: { ...prices.priceList, validFrom: prices.period.validFrom },
+    discountPercent: visit.discount_percent,
     surcharge: result.surcharge,
     lineItems: result.lineItems,
     netTotalCents: result.netTotalCents,
   }) as VisitBilling;
+}
+
+/**
+ * Price list and discount of a visit. Fixed when billing is first recorded: the bill-to customer's
+ * own price list (unless archived) or else the default, and the customer's discount. The period
+ * always follows the day the job was created.
+ */
+async function conditionsFor(db: Db, visit: VisitRow) {
+  const day = viennaDate(visit.job_created_at);
+  if (visit.price_list_id) {
+    const prices = await pricesOn(db, visit.price_list_id, day);
+    return prices && { priceListId: visit.price_list_id, discountPercent: visit.discount_percent };
+  }
+  const customer = await db
+    .selectFrom('customer as c')
+    .leftJoin('price_list as p', (join) =>
+      join.onRef('p.id', '=', 'c.price_list_id').on('p.archived_at', 'is', null),
+    )
+    .select(['p.id as price_list_id', 'c.discount_percent'])
+    .where('c.id', '=', visit.bill_to_id)
+    .executeTakeFirst();
+  const prices = customer?.price_list_id
+    ? await pricesOn(db, customer.price_list_id, day)
+    : await defaultPricesOn(db, day);
+  return (
+    prices && {
+      priceListId: prices.priceList.id,
+      discountPercent: customer?.discount_percent ?? null,
+    }
+  );
 }
 
 function rejectAccess(reply: FastifyReply, result: 'not-found' | 'forbidden') {
@@ -217,12 +250,8 @@ export function registerBillingRoutes(app: FastifyInstance, deps: { db: Kysely<D
         if (visit.version !== input.version) return 'stale' as const;
         if (visit.status !== 'planned') return 'cancelled' as const;
         if (LOCKED_JOB.includes(visit.job_status)) return 'locked' as const;
-        // The price list is fixed when billing is first recorded; the period follows the job's day.
-        const day = viennaDate(visit.job_created_at);
-        const prices = visit.price_list_id
-          ? await pricesOn(trx, visit.price_list_id, day)
-          : await defaultPricesOn(trx, day);
-        if (!prices) return 'no-prices' as const;
+        const conditions = await conditionsFor(trx, visit);
+        if (!conditions) return 'no-prices' as const;
 
         const before = await loadBilling(trx, visit);
         await trx
@@ -232,7 +261,8 @@ export function registerBillingRoutes(app: FastifyInstance, deps: { db: Kysely<D
             work_ended_at: input.workEndedAt,
             outcome: input.outcome,
             distance_km: input.distanceKm,
-            price_list_id: prices.priceList.id,
+            price_list_id: conditions.priceListId,
+            discount_percent: conditions.discountPercent,
             version: visit.version + 1,
             updated_at: new Date(),
           })

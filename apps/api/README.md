@@ -54,7 +54,7 @@ Umsatzsteuer-Status und Bankverbindungen eines Rechtsträgers haben nur ein „g
 
 Rechnungsnummern vergibt nur `issueInvoiceNumber` in `src/legal-entities/invoice-numbers.ts`, innerhalb der Transaktion der Rechnung: Die Zeilensperre reiht gleichzeitige Rechnungen hintereinander, und eine abgebrochene Transaktion gibt ihre Nummer zurück. So bleiben die Nummern lückenlos.
 
-Preise kommen aus dem Preisstand, der am Tag der Auftragsanlage gilt. Die Preisliste ist beim ersten Erfassen der Abrechnung die Standard-Preisliste und bleibt danach am Einsatz (`visit.price_list_id`). `calculate` in `src/billing/calculate.ts` rechnet die Positionen; den Zuschlag bestimmt allein der Arbeitsbeginn in Wiener Zeit, Feiertage kommen aus `src/holidays.ts`. Beträge sind ganze Cent, Prozente werden kaufmännisch gerundet (`percentOf`).
+Preise kommen aus dem Preisstand, der am Tag der Auftragsanlage gilt. Beim ersten Erfassen der Abrechnung hält der Einsatz die Konditionen des Rechnungsempfängers fest (`conditionsFor` in `src/billing/routes.ts`): dessen eigene Preisliste, sonst die Standard-Preisliste (`visit.price_list_id`), und einen Abschlag (`visit.discount_percent`). `calculate` in `src/billing/calculate.ts` rechnet die Positionen; den Zuschlag bestimmt allein der Arbeitsbeginn in Wiener Zeit, Feiertage kommen aus `src/holidays.ts`. Beträge sind ganze Cent, Prozente werden kaufmännisch gerundet (`percentOf`).
 
 Einsätze beginnen im 15-Minuten-Raster und dauern ein Vielfaches von 15 Minuten. Der Server rechnet in UTC; die Weboberfläche plant und zeigt in Wiener Zeit. Überschneidungen findet `conflicts` in `src/visits/routes.ts` bei jedem Lesen neu: Sie werden gemeldet, nicht verhindert.
 

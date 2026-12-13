@@ -9,7 +9,7 @@ Arbeitsplatz für Dispatcher, Buchhaltung und Geschäftsführung sowie das Admin
 - Ohne Anmeldung geht es zum Login-Dienst (Client `crm-web`, Authorization Code mit PKCE). Danach landet man wieder auf der aufgerufenen Seite.
 - Die Kopfzeile zeigt, wer laut `GET /api/me` angemeldet ist, und bietet „Abmelden“.
 - Startseite unter `/`, für alle anderen Pfade ein Hinweis mit Weg zur Startseite.
-- Bereiche je nach Rolle: „Aufträge“ (Liste, Karte mit Status, Einsätzen samt Abrechnung und Verlauf, Formular), „Disposition“ (Tag mit einer Spalte pro Techniker im 15-Minuten-Raster, Woche mit einer Zeile pro Techniker, Aufträge ohne Einsatz daneben; verschieben per Ziehen oder über „Verschieben“ ohne Maus), „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Rechtsträger“, „Preislisten“, „Teams“ und „Benutzer“.
+- Bereiche je nach Rolle: „Aufträge“ (Liste, Karte mit Status, Einsätzen samt Abrechnung und Verlauf, Formular), „Disposition“ (Tag mit einer Spalte pro Techniker im 15-Minuten-Raster, Woche mit einer Zeile pro Techniker, Aufträge ohne Einsatz daneben; verschieben per Ziehen oder über „Verschieben“ ohne Maus), „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular, bei Kunden mit Sonderkondition; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Rechtsträger“, „Preislisten“, „Teams“ und „Benutzer“.
 - Beträge sind ganze Cent; `src/money.ts` zeigt sie als „1.234,50 €“ und liest Eingaben wie „185,00“ nur, wenn sie eindeutig sind.
 - Einsätze werden in Wiener Zeit geplant und angezeigt (`src/viennaTime.ts`, auch über die Zeitumstellung); gespeichert wird in UTC.
 
