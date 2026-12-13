@@ -1,6 +1,6 @@
 # Regeln für AI-Agents im KanalMax CRM
 
-Dieses Repo enthält das selbst gehostete CRM von KanalMax, einer Kanal- und Rohrreinigung in Moosbrunn (Österreich): Weboberfläche fürs Büro, native iOS-App für Techniker, Rechnungen und Schadensberichte. Der Code wird überwiegend von AI-Agents geschrieben und per Pull Request vom Product Owner abgenommen.
+Dieses Repo enthält das selbst gehostete CRM von KanalMax, einer Kanal- und Rohrreinigung in Moosbrunn (Österreich): Weboberfläche fürs Büro, native iOS-App für Techniker, Rechnungen und Schadensberichte. Der Code wird von AI-Agents geschrieben, über automatische Prüfungen abgenommen und vom Agent selbst gemergt.
 
 Lies vor jeder Aufgabe:
 
@@ -10,8 +10,8 @@ Lies vor jeder Aufgabe:
 
 ## Rollen
 
-- **Product Owner:** Max Pinter. Er schreibt Issues mit Abnahmekriterien, prüft PRs und merged.
-- **Agents:** setzen Issues um und öffnen PRs. Agents mergen nie selbst und pushen nie direkt auf `main`.
+- **Product Owner:** Max Pinter. Er legt Ziele und Prioritäten fest und beantwortet fachliche Fragen. Er prüft und genehmigt keine Pull Requests.
+- **Coding Agent:** hält Vorgaben als Issues fest, setzt sie um, öffnet Pull Requests und merged sie selbst, sobald alle Prüfungen grün sind. Er liefert fertige Ergebnisse: Container-Images in der Registry und App-Builds in App Store Connect, sodass der Product Owner nur das Hosting neu starten muss ([ADR 0009](docs/adr/0009-auslieferung.md)).
 
 ## Sprache
 
@@ -33,23 +33,27 @@ Lies vor jeder Aufgabe:
 
 ## Arbeitsweise
 
-1. Jede Änderung gehört zu einem Issue mit Abnahmekriterien. Sind die Kriterien unklar, frag im Issue nach, statt zu raten.
+1. Jede Änderung gehört zu einem Issue mit Abnahmekriterien. Vorgaben des Product Owners aus dem Chat hält der Agent zuerst als Issue fest. Sind die Kriterien unklar, frag den Product Owner, statt zu raten.
 2. Ein PR setzt ein Issue um, klein und in sich geschlossen. Branch-Namen: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
 3. Commit-Messages folgen Conventional Commits, z. B. `feat(api): add job creation endpoint`.
 4. Die PR-Beschreibung folgt der Vorlage und geht jedes Abnahmekriterium einzeln durch.
 5. Vor jedem Push muss `pnpm check` grün sein. Prüfungen werden nie abgeschaltet, übersprungen oder abgeschwächt.
-6. Eine neue Architekturentscheidung bekommt eine neue Datei in `docs/adr/`. Bestehende Entscheidungen werden nicht umgeschrieben, sondern durch eine neue ersetzt.
-7. Weicht eine Änderung vom Konzept ab, gehört die Konzeptänderung in denselben PR und wird in der Beschreibung hervorgehoben.
-8. Neue Abhängigkeiten nur mit Begründung im PR. Verbreitete, aktiv gepflegte Pakete haben Vorrang.
-9. Annahmen, die du treffen musstest, stehen in der PR-Beschreibung.
+6. Weil kein Mensch den Code prüft, sind die Tests die Abnahme: Jedes Abnahmekriterium bekommt einen automatischen Test, wo das technisch möglich ist. Wo nicht, steht in der PR-Beschreibung, wie es geprüft wurde.
+7. Sind alle Prüfungen grün, merged der Agent den PR selbst (Squash) und löscht den Branch. Direkt auf `main` wird nie gepusht.
+8. Eine neue Architekturentscheidung bekommt eine neue Datei in `docs/adr/`. Angenommene Entscheidungen werden nicht umgeschrieben, sondern durch eine neue ersetzt.
+9. Weicht eine Änderung vom Konzept ab, gehört die Konzeptänderung in denselben PR und wird in der Beschreibung hervorgehoben.
+10. `docs/konzept.md` ist die maßgebliche Fassung des Konzepts. Jede Änderung daran wird ins Claude Doc „KanalMax CRM – Konzept“ gespiegelt, damit der Product Owner mitlesen kann. Fehlt dem Agent dafür das Werkzeug, steht das in der PR-Beschreibung.
+11. Neue Abhängigkeiten nur mit Begründung im PR. Verbreitete, aktiv gepflegte Pakete haben Vorrang.
+12. Annahmen, die du treffen musstest, stehen in der PR-Beschreibung.
 
 ## Niemals
 
-- Geheimnisse ins Repo: Passwörter, Tokens, private Schlüssel, Zertifikate, `.env`-Dateien. Erlaubt ist nur `.env.example` mit Platzhaltern.
+- Geheimnisse ins Repo: Passwörter, Tokens, private Schlüssel, Zertifikate, `.env`-Dateien. Erlaubt ist nur `.env.example` mit Platzhaltern. Geheimnisse für die CI liegen in den GitHub-Secrets.
 - Echte Kundendaten, Fotos oder Rechnungen ins Repo, auch nicht als Testdaten. Testdaten sind erfunden.
 - Produktive Hostnamen, IP-Adressen oder VPN-Konfigurationen mit echten Werten ins Repo.
 - Einen Dienst aus dem Internet erreichbar machen (offener Port, Webhook, Tunnel), solange keine Architekturentscheidung das erlaubt.
 - Personenbezogene Daten in Logs, Push-Nachrichten oder Fehlermeldungen an externe Dienste.
+- Eine Lizenzdatei hinzufügen: Der Code ist proprietär.
 
 ## Fachliche Regeln
 

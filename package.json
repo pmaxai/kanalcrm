@@ -1,6 +1,7 @@
 {
   "name": "kanalcrm",
   "private": true,
+  "license": "UNLICENSED",
   "description": "KanalMax CRM: Aufträge, Disposition, Techniker-App, Rechnungen und Schadensberichte",
   "packageManager": "pnpm@10.28.0",
   "engines": {

@@ -13,3 +13,5 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0005](0005-eigener-login-dienst.md)                 | Eigener Login-Dienst mit OpenID Connect            | Angenommen |
 | [0006](0006-sprache.md)                              | Englisch im Code, Deutsch in Oberfläche und Doku   | Angenommen |
 | [0007](0007-belege-unveraenderlich.md)               | Belege und Beweise sind unveränderlich             | Angenommen |
+| [0008](0008-abnahme-durch-pruefungen.md)             | Abnahme durch Prüfungen, der Agent merged selbst   | Angenommen |
+| [0009](0009-auslieferung.md)                         | Auslieferung als Container-Images und App-Builds   | Angenommen |

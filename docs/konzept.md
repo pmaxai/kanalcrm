@@ -2,7 +2,7 @@
 
 Stand: 13.12.2026 · Product Owner: Max Pinter
 
-> Übernommen aus dem Claude Doc „KanalMax CRM – Konzept“. Ab jetzt ist diese Datei die maßgebliche Fassung: Änderungen am Konzept laufen per Pull Request.
+> Diese Datei ist die maßgebliche Fassung des Konzepts. Änderungen laufen per Pull Request. Das Claude Doc „KanalMax CRM – Konzept“ ist eine Lesekopie, die der Coding Agent bei jeder Änderung mitzieht.
 
 ## Ziel und Grundsätze
 
@@ -14,7 +14,7 @@ KanalMax bekommt ab dem ersten Einsatz ein eigenes, selbst gehostetes CRM. Es bi
 - Kunden: Privathaushalte, Unternehmen und Hausverwaltungen.
 - Rechtsform: Einzelunternehmen als Kleinunternehmer, später GmbH.
 - Erreichbarkeit: 24/7-Bereitschaft.
-- Projekt: Der Gründer ist Product Owner. Die Umsetzung erfolgt überwiegend durch AI-Agents per Pull Request.
+- Projekt: Der Gründer ist Product Owner und legt Ziele und Prioritäten fest. Ein Coding Agent setzt um, merged nach grünen Prüfungen selbst und liefert fertige Container-Images und App-Builds.
 
 **Grundsätze**
 
@@ -24,7 +24,7 @@ KanalMax bekommt ab dem ersten Einsatz ein eigenes, selbst gehostetes CRM. Es bi
 4. Die Dokumentation ist beweissicher: Originalfotos und -videos werden nie verändert.
 5. Die Techniker-App funktioniert vollständig offline und synchronisiert später.
 6. Rechnungen sind strukturierte Daten. Das PDF ist nur eine Darstellung davon.
-7. Strenge Typen, automatische Tests und kleine PRs halten den von Agents gepflegten Code verlässlich.
+7. Strenge Typen, automatische Tests und kleine PRs halten den von Agents gepflegten Code verlässlich. Die Tests sind die Abnahme.
 
 **Nicht im Umfang:** Materialwirtschaft (keine Maschinenpauschalen, eigener Werkzeugbauer), Finanzbuchhaltung (bleibt beim Steuerberater), Zahlung vor Ort.
 
@@ -32,29 +32,34 @@ KanalMax bekommt ab dem ersten Einsatz ein eigenes, selbst gehostetes CRM. Es bi
 
 Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind getroffen. Neue Entscheidungen kommen als neue Zeile oben dazu.
 
-| Datum      | Thema               | Entscheidung                                                                                           | Begründung                                                                   |
-| ---------- | ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| 13.12.2026 | US-Anbieter         | Mosyle und Microsoft 365 bleiben, mit Schutzmaßnahmen                                                  | Bei Mosyle liegen keine Kundendaten, das CRM-Login ist unabhängig von beiden |
-| 13.12.2026 | Repo                | GitHub-Repo pmaxai/kanalcrm                                                                            | Ein Repo für API, Web, App und Infrastruktur                                 |
-| 13.12.2026 | MDM                 | Mosyle Business                                                                                        | Wahl des Product Owners, App-VPN mit IKEv2 wird vor dem Rollout getestet     |
-| 13.12.2026 | Login               | Eigener Login-Dienst statt Microsoft 365                                                               | Nicht jeder Mitarbeiter bekommt ein Microsoft-Konto                          |
-| 13.12.2026 | Nacht und Kilometer | Nachts gilt von 18 bis 7 Uhr, Kilometer zählen als einfache Strecke ab Moosbrunn                       | Eindeutig für die automatische Berechnung                                    |
-| 13.12.2026 | Zuschlag            | +70 % auf den Nettogesamtbetrag, nachts sowie an Sonn- und Feiertagen                                  | Eine Regel für alle Positionen                                               |
-| 13.12.2026 | Prüfkorb            | Das Büro gibt Rechnungen ab 400 € frei                                                                 | Größere Beträge prüft ein Mensch                                             |
-| 13.12.2026 | Netz                | App-VM ohne öffentliche Adresse, nach außen nur über das Gateway                                       | Kleinste Angriffsfläche                                                      |
-| 13.12.2026 | E-Mail              | Versand über Microsoft 365 (Graph API)                                                                 | Microsoft 365 ist vorhanden, die Verbindung geht nur nach außen              |
-| 13.12.2026 | Kanalkamera         | Die App übernimmt Videos aus der Fotomediathek, die Übertragung von der Kamera ist ein eigenes Projekt | Die App bleibt unabhängig vom Kameramodell                                   |
-| 13.12.2026 | Zahlung             | Nur Rechnung und Überweisung, Bezahl-QR-Code auf der Rechnung                                          | Keine Registrierkasse, keine eingehenden Meldungen von Zahlungsanbietern     |
-| 13.12.2026 | Rechnungsversand    | Automatisch beim Einsatzabschluss, Auffälliges gibt das Büro frei                                      | Schnell beim Kunden, Fehler werden vorher abgefangen                         |
-| 13.12.2026 | Buchhaltung         | Rechnungen, Storno und Mahnwesen im CRM, Export an den Steuerberater (vermutlich BMD)                  | Die Finanzbuchhaltung bleibt beim Steuerberater                              |
-| 13.12.2026 | Teams               | Feste Teams als Vorlage, Besetzung pro Einsatz frei änderbar                                           | Beides kommt im Alltag vor                                                   |
-| 13.12.2026 | Preise              | Pauschalen und Viertelstundentakt, Sonderkonditionen pro Kunde, Techniker sehen Preise                 | Techniker beraten den Kunden vor Ort                                         |
-| 13.12.2026 | Telefon             | Kundenkarte öffnet sich bei Anruf automatisch, 24/7-Bereitschaft                                       | Schnelle Annahme auch nachts                                                 |
-| 13.12.2026 | App-Funktionen      | Navigation per Tipp, Kanal-TV-Videos, Unterschrift am Gerät, Funk später                               | Nicht gewählt: Live-Standort, Arbeitszeiterfassung                           |
-| 13.12.2026 | Stack               | TypeScript für Backend und Web, native Swift-App                                                       | Eine Sprache für Web und Backend erleichtert AI-Agents die Arbeit            |
-| 13.12.2026 | Betrieb             | VMs mit Docker Compose auf Exoscale                                                                    | Das Team kennt Docker, schlanker Start                                       |
-| 13.12.2026 | Datenbank           | PostgreSQL auf derselben VM, Sicherung der ganzen VM                                                   | Einfacher Betrieb, eine Maschine                                             |
-| 13.12.2026 | VPN                 | Eingebautes iOS-VPN (IKEv2) als App-VPN, verteilt über MDM mit Apple Business Manager                  | Keine Zusatz-App, öffentlich ist nur der VPN-Zugang                          |
+| Datum      | Thema               | Entscheidung                                                                                                                      | Begründung                                                                      |
+| ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 13.12.2026 | Konzept             | Das Repo ist die maßgebliche Fassung, das Claude Doc eine Lesekopie                                                               | Eine Quelle für Agents und Menschen                                             |
+| 13.12.2026 | Abnahme             | Der Coding Agent merged nach grünen Prüfungen selbst, der Product Owner prüft keine PRs                                           | Die Tests sind die Abnahme                                                      |
+| 13.12.2026 | Auslieferung        | Container-Images in der GitHub Container Registry, App-Builds in App Store Connect; der Product Owner startet nur das Hosting neu | Fertige Ergebnisse ohne Handarbeit                                              |
+| 13.12.2026 | Datensicherung      | VM-Snapshot plus Restic-Sicherung der Datenbank, betreut vom Team                                                                 | Die bestehende Restic-Sicherung eines anderen PostgreSQL-Servers wird angepasst |
+| 13.12.2026 | Lizenz              | Keine Lizenzdatei, der Code ist proprietär                                                                                        | Internes Projekt                                                                |
+| 13.12.2026 | US-Anbieter         | Mosyle und Microsoft 365 bleiben, mit Schutzmaßnahmen                                                                             | Bei Mosyle liegen keine Kundendaten, das CRM-Login ist unabhängig von beiden    |
+| 13.12.2026 | Repo                | GitHub-Repo pmaxai/kanalcrm                                                                                                       | Ein Repo für API, Web, App und Infrastruktur                                    |
+| 13.12.2026 | MDM                 | Mosyle Business                                                                                                                   | Wahl des Product Owners, App-VPN mit IKEv2 wird vor dem Rollout getestet        |
+| 13.12.2026 | Login               | Eigener Login-Dienst statt Microsoft 365                                                                                          | Nicht jeder Mitarbeiter bekommt ein Microsoft-Konto                             |
+| 13.12.2026 | Nacht und Kilometer | Nachts gilt von 18 bis 7 Uhr, Kilometer zählen als einfache Strecke ab Moosbrunn                                                  | Eindeutig für die automatische Berechnung                                       |
+| 13.12.2026 | Zuschlag            | +70 % auf den Nettogesamtbetrag, nachts sowie an Sonn- und Feiertagen                                                             | Eine Regel für alle Positionen                                                  |
+| 13.12.2026 | Prüfkorb            | Das Büro gibt Rechnungen ab 400 € frei                                                                                            | Größere Beträge prüft ein Mensch                                                |
+| 13.12.2026 | Netz                | App-VM ohne öffentliche Adresse, nach außen nur über das Gateway                                                                  | Kleinste Angriffsfläche                                                         |
+| 13.12.2026 | E-Mail              | Versand über Microsoft 365 (Graph API)                                                                                            | Microsoft 365 ist vorhanden, die Verbindung geht nur nach außen                 |
+| 13.12.2026 | Kanalkamera         | Die App übernimmt Videos aus der Fotomediathek, die Übertragung von der Kamera ist ein eigenes Projekt                            | Die App bleibt unabhängig vom Kameramodell                                      |
+| 13.12.2026 | Zahlung             | Nur Rechnung und Überweisung, Bezahl-QR-Code auf der Rechnung                                                                     | Keine Registrierkasse, keine eingehenden Meldungen von Zahlungsanbietern        |
+| 13.12.2026 | Rechnungsversand    | Automatisch beim Einsatzabschluss, Auffälliges gibt das Büro frei                                                                 | Schnell beim Kunden, Fehler werden vorher abgefangen                            |
+| 13.12.2026 | Buchhaltung         | Rechnungen, Storno und Mahnwesen im CRM, Export an den Steuerberater (vermutlich BMD)                                             | Die Finanzbuchhaltung bleibt beim Steuerberater                                 |
+| 13.12.2026 | Teams               | Feste Teams als Vorlage, Besetzung pro Einsatz frei änderbar                                                                      | Beides kommt im Alltag vor                                                      |
+| 13.12.2026 | Preise              | Pauschalen und Viertelstundentakt, Sonderkonditionen pro Kunde, Techniker sehen Preise                                            | Techniker beraten den Kunden vor Ort                                            |
+| 13.12.2026 | Telefon             | Kundenkarte öffnet sich bei Anruf automatisch, 24/7-Bereitschaft                                                                  | Schnelle Annahme auch nachts                                                    |
+| 13.12.2026 | App-Funktionen      | Navigation per Tipp, Kanal-TV-Videos, Unterschrift am Gerät, Funk später                                                          | Nicht gewählt: Live-Standort, Arbeitszeiterfassung                              |
+| 13.12.2026 | Stack               | TypeScript für Backend und Web, native Swift-App                                                                                  | Eine Sprache für Web und Backend erleichtert AI-Agents die Arbeit               |
+| 13.12.2026 | Betrieb             | VMs mit Docker Compose auf Exoscale                                                                                               | Das Team kennt Docker, schlanker Start                                          |
+| 13.12.2026 | Datenbank           | PostgreSQL auf derselben VM, Sicherung der ganzen VM                                                                              | Einfacher Betrieb, eine Maschine                                                |
+| 13.12.2026 | VPN                 | Eingebautes iOS-VPN (IKEv2) als App-VPN, verteilt über MDM mit Apple Business Manager                                             | Keine Zusatz-App, öffentlich ist nur der VPN-Zugang                             |
 
 ## Rollen und Berechtigungen
 
@@ -362,15 +367,14 @@ Die App-VM nimmt keine Verbindungen aus dem Internet an, das regeln Exoscale-Sic
 - Ein Repo für alles (GitHub: pmaxai/kanalcrm): API, Weboberfläche, iOS-App, gemeinsamer Schnittstellenvertrag und Infrastruktur.
 - Die Schnittstelle ist als OpenAPI beschrieben. Daraus entstehen die TypeScript-Typen und der Swift-Code der App automatisch.
 - Die App nutzt SwiftUI, PencilKit für Markierungen, eine lokale Datenbank für den Offline-Betrieb und Hintergrund-Uploads.
-- Leitplanken für AI-Agents: Konventionen und Architekturentscheidungen stehen im Repo. Jeder PR durchläuft Typprüfung, Tests und Schnittstellentests. PRs bleiben klein und tragen Abnahmekriterien vom Product Owner.
+- Leitplanken für AI-Agents: Konventionen und Architekturentscheidungen stehen im Repo. Jeder PR durchläuft Typprüfung, Tests und Schnittstellentests. PRs bleiben klein und tragen die Abnahmekriterien ihres Issues. Sind alle Prüfungen grün, merged der Coding Agent selbst.
 - Test- und Produktionsumgebung sind getrennt, beide nur über das VPN erreichbar.
+- Auslieferung Server: Jeder Merge auf `main` legt fertige Container-Images in der privaten GitHub Container Registry ab. Die App-VM lädt sie über das Gateway; ein Neustart des Hostings bringt die neue Version. Datenbankmigrationen laufen beim Start automatisch.
+- Auslieferung App: Die CI lädt jeden Build zu App Store Connect hoch. Testversionen kommen über TestFlight, im Betrieb kommt die App als private App über Apple Business Manager, und Mosyle installiert sie als verwaltete App. Nur so greift das App-VPN.
 
 **Datensicherung**
 
-Wie entschieden wird die ganze VM regelmäßig als Snapshot gesichert. Zwei Ergänzungen empfehle ich:
-
-- **Datenbank zusätzlich laufend sichern:** Ein Snapshot einer laufenden Datenbank ist nur absturzsicher und stellt nur den Stand des Snapshots wieder her. Mit fortlaufender Sicherung des Datenbank-Logs lässt sich jeder Zeitpunkt wiederherstellen, etwa der Stand vor einem Fehler um 14:03.
-- **Kopie außerhalb der Zone:** Sicherungen verschlüsselt in die zweite Wiener Exoscale-Zone oder zu einem anderen Anbieter ([Exoscale-Zonen](https://community.exoscale.com/product/dbaas/service-specific/postgresql/overview/)).
+Die ganze VM wird regelmäßig als Snapshot gesichert. Zusätzlich sichert das Team die Datenbank mit Restic; dafür wird die bestehende Restic-Sicherung eines anderen PostgreSQL-Servers angepasst.
 
 Die Wiederherstellung wird regelmäßig getestet, nicht erst im Ernstfall.
 
@@ -460,6 +464,8 @@ Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonan
 - [ ] Zuschlag bei Einsätzen über 7 oder 18 Uhr hinweg: Zählt die Ankunftszeit, oder wird anteilig gerechnet?
 - [ ] Mosyle: Hosting-Region und Auftragsverarbeitungsvertrag (mit Standardvertragsklauseln) prüfen.
 - [ ] Login-Dienst: Keycloak oder Zitadel festlegen.
+- [ ] Apple: Mitgliedschaft im Apple Developer Program, Zugang zu App Store Connect und Apple Business Manager, API-Schlüssel für die CI.
+- [ ] GitHub: Schutz von `main` (nur PRs mit grüner CI) braucht für private Repos eines persönlichen Kontos GitHub Pro. Plan wählen und Schutz einschalten.
 
 ## Quellen
 
@@ -471,7 +477,7 @@ Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonan
 - [EY: E-Rechnungspflicht in Österreich](https://www.ey.com/de_at/insights/tax/e-rechnungspflicht)
 - [Apple: VPN und App-VPN in der Geräteverwaltung](https://support.apple.com/guide/deployment/depae3d361d0)
 - [Apple: VPN-Sicherheit](https://support.apple.com/guide/security/sec802e8ab55/web)
-- [Exoscale: Zonen in Wien](https://community.exoscale.com/product/dbaas/service-specific/postgresql/overview/)
+- [GitHub: Geschützte Branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 - [Microsoft: App-VPN für iOS in Intune](https://learn.microsoft.com/en-us/mem/intune/configuration/vpn-setting-configure-per-app)
 - [Jamf: App-Netzwerk für Mobilgeräte](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Setting_up_Per-App_Networking_for_Mobile_Devices)
 - [IKARUS: FAQ zu mobile.management](https://www.ikarussecurity.com/en/?p=18104)

@@ -6,8 +6,8 @@ info:
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
   license:
-    name: Apache-2.0
-    identifier: Apache-2.0
+    name: Proprietär, alle Rechte vorbehalten
+    identifier: LicenseRef-Proprietary
 servers:
   - url: /api
     description: Relativ zur Weboberfläche, nur über das VPN erreichbar

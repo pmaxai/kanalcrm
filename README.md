@@ -32,4 +32,6 @@ pnpm check
 
 ## Mitarbeiten
 
-Jede Änderung beginnt mit einem Issue mit Abnahmekriterien und kommt als Pull Request. Der Product Owner nimmt ab und merged.
+Jede Änderung beginnt mit einem Issue mit Abnahmekriterien und kommt als Pull Request. Sind alle Prüfungen grün, merged der Coding Agent selbst ([ADR 0008](docs/adr/0008-abnahme-durch-pruefungen.md)). Jeder Merge auf `main` liefert fertige Container-Images und App-Builds; im Betrieb genügt ein Neustart des Hostings ([ADR 0009](docs/adr/0009-auslieferung.md)).
+
+Der Code ist proprietär und nicht zur Weitergabe bestimmt.
