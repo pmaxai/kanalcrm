@@ -267,6 +267,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/legal-entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rechtsträger auflisten
+         * @description Alle Rechtsträger, der Standard zuerst. Archivierte nur auf Wunsch.
+         */
+        get: operations["listLegalEntities"];
+        put?: never;
+        /**
+         * Rechtsträger anlegen
+         * @description Nur für Admins.
+         */
+        post: operations["createLegalEntity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-entities/{legalEntityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rechtsträger abrufen
+         * @description Mit Zeiträumen, aktuellem Stand und nächster Rechnungsnummer.
+         */
+        get: operations["getLegalEntity"];
+        /**
+         * Rechtsträger ändern
+         * @description Ersetzt die Angaben samt Zeiträumen. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+         *     Eine Startnummer für ein Jahr, in dem schon Rechnungsnummern vergeben wurden, ergibt ebenfalls 409.
+         */
+        put: operations["updateLegalEntity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-entities/{legalEntityId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechtsträger archivieren
+         * @description Nimmt den Rechtsträger aus der Liste; er ist danach nicht mehr Standard. Gelöscht wird nichts.
+         */
+        post: operations["archiveLegalEntity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-entities/{legalEntityId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechtsträger wiederherstellen
+         * @description Holt einen archivierten Rechtsträger zurück in die Liste.
+         */
+        post: operations["restoreLegalEntity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -640,6 +729,141 @@ export interface components {
         PropertyList: {
             items: components["schemas"]["PropertySummary"][];
         };
+        /**
+         * @description `sole_proprietorship` (Einzelunternehmen), `registered_sole_proprietorship` (e.U.),
+         *     `limited_company` (GmbH), `general_partnership` (OG), `limited_partnership` (KG).
+         * @enum {string}
+         */
+        LegalForm: "sole_proprietorship" | "registered_sole_proprietorship" | "limited_company" | "general_partnership" | "limited_partnership";
+        /**
+         * @description `small_business` (Kleinunternehmer, umsatzsteuerbefreit) oder `standard` (Regelbesteuerung).
+         * @enum {string}
+         */
+        VatStatus: "small_business" | "standard";
+        /**
+         * Format: date
+         * @description Kalendertag in Wien, z. B. `2026-01-01`.
+         */
+        LocalDate: string;
+        /** @description Gilt ab `validFrom` bis zum Tag vor dem nächsten Zeitraum. */
+        VatPeriod: {
+            validFrom: components["schemas"]["LocalDate"];
+            status: components["schemas"]["VatStatus"];
+        };
+        /** @description Gilt ab `validFrom` bis zum Tag vor der nächsten Bankverbindung. */
+        BankAccount: {
+            validFrom: components["schemas"]["LocalDate"];
+            /** @description IBAN; beim Speichern mit oder ohne Leerzeichen, gespeichert ohne. */
+            iban: string;
+            /** @description BIC, z. B. `RLNWATWW`. */
+            bic?: string;
+            /** @description Name der Bank. */
+            bankName?: string;
+        };
+        /** @description Erste Rechnungsnummer eines Jahres, etwa im Anschluss an ein anderes Programm. */
+        InvoiceNumberStart: {
+            /** @description Kalenderjahr. */
+            year: number;
+            /** @description Laufende Nummer der nächsten Rechnung in diesem Jahr. */
+            number: number;
+        };
+        /** @description Angaben zum Rechtsträger. Leere Texte gelten als nicht angegeben. */
+        LegalEntityInput: {
+            /** @description Name wie auf der Rechnung, z. B. mit Firmenwortlaut. */
+            name: string;
+            legalForm: components["schemas"]["LegalForm"];
+            address: components["schemas"]["Address"];
+            /** @description Telefonnummer; gespeichert im internationalen Format. */
+            phone?: string;
+            /**
+             * Format: email
+             * @description E-Mail-Adresse für Rechnungen.
+             */
+            email?: string;
+            /** @description Website, z. B. `https://example.at`. */
+            website?: string;
+            /** @description UID-Nummer, z. B. `ATU12345678`. */
+            vatId?: string;
+            /** @description Firmenbuchnummer, z. B. `FN 123456a`. */
+            companyRegisterNumber?: string;
+            /** @description Firmenbuchgericht. */
+            companyRegisterCourt?: string;
+            /** @description Zahlungsziel in Tagen für Kunden ohne eigenes Zahlungsziel. */
+            defaultPaymentTermDays: number;
+            /** @description Standard für neue Aufträge; höchstens ein Rechtsträger ist Standard. */
+            isDefault: boolean;
+            /** @description Umsatzsteuer-Status als Zeiträume, jedes `validFrom` nur einmal. */
+            vatPeriods: components["schemas"]["VatPeriod"][];
+            /** @description Bankverbindungen als Zeiträume, jedes `validFrom` nur einmal. */
+            bankAccounts: components["schemas"]["BankAccount"][];
+            invoiceNumberStart?: components["schemas"]["InvoiceNumberStart"];
+        };
+        /** @description Angaben zum Rechtsträger mit der zuletzt gelesenen Version. */
+        LegalEntityUpdate: components["schemas"]["LegalEntityInput"] & {
+            /** @description Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen. */
+            version: number;
+        };
+        LegalEntity: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Name wie auf der Rechnung. */
+            name: string;
+            legalForm: components["schemas"]["LegalForm"];
+            address: components["schemas"]["Address"];
+            phone?: components["schemas"]["PhoneNumber"];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse.
+             */
+            email?: string;
+            /** @description Website. */
+            website?: string;
+            /** @description UID-Nummer. */
+            vatId?: string;
+            /** @description Firmenbuchnummer. */
+            companyRegisterNumber?: string;
+            /** @description Firmenbuchgericht. */
+            companyRegisterCourt?: string;
+            /** @description Standard-Zahlungsziel in Tagen. */
+            defaultPaymentTermDays: number;
+            /** @description Standard für neue Aufträge. */
+            isDefault: boolean;
+            /** @description Zeiträume, nach `validFrom` sortiert. */
+            vatPeriods: components["schemas"]["VatPeriod"][];
+            /** @description Bankverbindungen, nach `validFrom` sortiert. */
+            bankAccounts: components["schemas"]["BankAccount"][];
+            /**
+             * @description Umsatzsteuer-Status heute (Wiener Zeit); `none`, wenn der erste Zeitraum erst später beginnt.
+             * @enum {string}
+             */
+            currentVatStatus: "small_business" | "standard" | "none";
+            currentBankAccount?: components["schemas"]["BankAccount"];
+            /** @description Nächste Rechnungsnummer im laufenden Jahr (Wiener Zeit), z. B. `2026-0001`. */
+            nextInvoiceNumber: string;
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC).
+             */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        LegalEntityList: {
+            items: components["schemas"]["LegalEntity"][];
+        };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
             /** @description Kennung der Fehlerart. */
@@ -707,6 +931,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Kennung des Rechtsträgers im CRM. */
+        LegalEntityId: string;
         /** @description Kennung des Objekts im CRM. */
         PropertyId: string;
         /** @description Kennung des Kunden im CRM. */
@@ -1158,6 +1384,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Property"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLegalEntities: {
+        parameters: {
+            query?: {
+                /** @description Auch archivierte Rechtsträger liefern. */
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Rechtsträger. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntityList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalEntityInput"];
+            };
+        };
+        responses: {
+            /** @description Rechtsträger angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Rechtsträger. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalEntityUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    archiveLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archiviert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wiederhergestellt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
                 };
             };
             400: components["responses"]["BadRequest"];

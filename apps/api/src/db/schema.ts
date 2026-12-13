@@ -108,6 +108,56 @@ export interface UnitTable {
   notes: string | null;
 }
 
+/** Legal entity (Rechtsträger): takes jobs and issues invoices. */
+export interface LegalEntityTable {
+  id: Generated<string>;
+  name: string;
+  legal_form: string;
+  street: string;
+  postal_code: string;
+  city: string;
+  country: string;
+  /** E.164 */
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  vat_id: string | null;
+  company_register_number: string | null;
+  company_register_court: string | null;
+  default_payment_term_days: number;
+  is_default: boolean;
+  version: Generated<number>;
+  archived_at: Date | null;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** VAT status from a day on, until the next period of the same legal entity. */
+export interface VatPeriodTable {
+  legal_entity_id: string;
+  /** "YYYY-MM-DD" */
+  valid_from: string;
+  status: string;
+}
+
+/** Bank account from a day on, until the next one of the same legal entity. */
+export interface BankAccountTable {
+  legal_entity_id: string;
+  /** "YYYY-MM-DD" */
+  valid_from: string;
+  iban: string;
+  bic: string | null;
+  bank_name: string | null;
+}
+
+/** Invoice numbers per legal entity and year; `issued` locks the start number. */
+export interface InvoiceNumberCounterTable {
+  legal_entity_id: string;
+  year: number;
+  next_number: number;
+  issued: ColumnType<boolean, boolean | undefined, boolean>;
+}
+
 export interface Database {
   audit_log: AuditLogTable;
   app_user: AppUserTable;
@@ -115,4 +165,8 @@ export interface Database {
   contact: ContactTable;
   property: PropertyTable;
   unit: UnitTable;
+  legal_entity: LegalEntityTable;
+  vat_period: VatPeriodTable;
+  bank_account: BankAccountTable;
+  invoice_number_counter: InvoiceNumberCounterTable;
 }

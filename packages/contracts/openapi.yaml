@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -29,6 +29,8 @@ tags:
     description: Kunden mit Kontaktpersonen
   - name: properties
     description: Objekte (Liegenschaften) mit Einheiten
+  - name: legal-entities
+    description: Rechtsträger, für die Aufträge angenommen und Rechnungen gestellt werden
 paths:
   /health:
     get:
@@ -520,6 +522,182 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /legal-entities:
+    get:
+      tags:
+        - legal-entities
+      operationId: listLegalEntities
+      summary: Rechtsträger auflisten
+      description: Alle Rechtsträger, der Standard zuerst. Archivierte nur auf Wunsch.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: includeArchived
+          in: query
+          required: false
+          description: Auch archivierte Rechtsträger liefern.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Die Rechtsträger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntityList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - legal-entities
+      operationId: createLegalEntity
+      summary: Rechtsträger anlegen
+      description: Nur für Admins.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalEntityInput'
+      responses:
+        '201':
+          description: Rechtsträger angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /legal-entities/{legalEntityId}:
+    get:
+      tags:
+        - legal-entities
+      operationId: getLegalEntity
+      summary: Rechtsträger abrufen
+      description: Mit Zeiträumen, aktuellem Stand und nächster Rechnungsnummer.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+      responses:
+        '200':
+          description: Der Rechtsträger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - legal-entities
+      operationId: updateLegalEntity
+      summary: Rechtsträger ändern
+      description: |
+        Ersetzt die Angaben samt Zeiträumen. `version` muss der zuletzt gelesenen entsprechen, sonst 409.
+        Eine Startnummer für ein Jahr, in dem schon Rechnungsnummern vergeben wurden, ergibt ebenfalls 409.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalEntityUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /legal-entities/{legalEntityId}/archive:
+    post:
+      tags:
+        - legal-entities
+      operationId: archiveLegalEntity
+      summary: Rechtsträger archivieren
+      description: Nimmt den Rechtsträger aus der Liste; er ist danach nicht mehr Standard. Gelöscht wird nichts.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+      responses:
+        '200':
+          description: Archiviert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /legal-entities/{legalEntityId}/restore:
+    post:
+      tags:
+        - legal-entities
+      operationId: restoreLegalEntity
+      summary: Rechtsträger wiederherstellen
+      description: Holt einen archivierten Rechtsträger zurück in die Liste.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+      responses:
+        '200':
+          description: Wiederhergestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -528,6 +706,14 @@ components:
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
   parameters:
+    LegalEntityId:
+      name: legalEntityId
+      in: path
+      required: true
+      description: Kennung des Rechtsträgers im CRM.
+      schema:
+        type: string
+        format: uuid
     PropertyId:
       name: propertyId
       in: path
@@ -1218,6 +1404,262 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PropertySummary'
+    LegalForm:
+      type: string
+      description: |
+        `sole_proprietorship` (Einzelunternehmen), `registered_sole_proprietorship` (e.U.),
+        `limited_company` (GmbH), `general_partnership` (OG), `limited_partnership` (KG).
+      enum:
+        - sole_proprietorship
+        - registered_sole_proprietorship
+        - limited_company
+        - general_partnership
+        - limited_partnership
+    VatStatus:
+      type: string
+      description: |
+        `small_business` (Kleinunternehmer, umsatzsteuerbefreit) oder `standard` (Regelbesteuerung).
+      enum:
+        - small_business
+        - standard
+    LocalDate:
+      type: string
+      format: date
+      description: Kalendertag in Wien, z. B. `2026-01-01`.
+    VatPeriod:
+      type: object
+      additionalProperties: false
+      description: Gilt ab `validFrom` bis zum Tag vor dem nächsten Zeitraum.
+      required:
+        - validFrom
+        - status
+      properties:
+        validFrom:
+          $ref: '#/components/schemas/LocalDate'
+        status:
+          $ref: '#/components/schemas/VatStatus'
+    BankAccount:
+      type: object
+      additionalProperties: false
+      description: Gilt ab `validFrom` bis zum Tag vor der nächsten Bankverbindung.
+      required:
+        - validFrom
+        - iban
+      properties:
+        validFrom:
+          $ref: '#/components/schemas/LocalDate'
+        iban:
+          type: string
+          maxLength: 42
+          description: IBAN; beim Speichern mit oder ohne Leerzeichen, gespeichert ohne.
+        bic:
+          type: string
+          maxLength: 11
+          description: BIC, z. B. `RLNWATWW`.
+        bankName:
+          type: string
+          maxLength: 100
+          description: Name der Bank.
+    InvoiceNumberStart:
+      type: object
+      additionalProperties: false
+      description: Erste Rechnungsnummer eines Jahres, etwa im Anschluss an ein anderes Programm.
+      required:
+        - year
+        - number
+      properties:
+        year:
+          type: integer
+          minimum: 2020
+          maximum: 2100
+          description: Kalenderjahr.
+        number:
+          type: integer
+          minimum: 1
+          maximum: 999999
+          description: Laufende Nummer der nächsten Rechnung in diesem Jahr.
+    LegalEntityInput:
+      type: object
+      additionalProperties: false
+      description: Angaben zum Rechtsträger. Leere Texte gelten als nicht angegeben.
+      required:
+        - name
+        - legalForm
+        - address
+        - defaultPaymentTermDays
+        - isDefault
+        - vatPeriods
+        - bankAccounts
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Name wie auf der Rechnung, z. B. mit Firmenwortlaut.
+        legalForm:
+          $ref: '#/components/schemas/LegalForm'
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          maxLength: 40
+          description: Telefonnummer; gespeichert im internationalen Format.
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          description: E-Mail-Adresse für Rechnungen.
+        website:
+          type: string
+          maxLength: 200
+          description: Website, z. B. `https://example.at`.
+        vatId:
+          type: string
+          maxLength: 20
+          description: UID-Nummer, z. B. `ATU12345678`.
+        companyRegisterNumber:
+          type: string
+          maxLength: 20
+          description: Firmenbuchnummer, z. B. `FN 123456a`.
+        companyRegisterCourt:
+          type: string
+          maxLength: 100
+          description: Firmenbuchgericht.
+        defaultPaymentTermDays:
+          type: integer
+          minimum: 0
+          maximum: 120
+          description: Zahlungsziel in Tagen für Kunden ohne eigenes Zahlungsziel.
+        isDefault:
+          type: boolean
+          description: Standard für neue Aufträge; höchstens ein Rechtsträger ist Standard.
+        vatPeriods:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Umsatzsteuer-Status als Zeiträume, jedes `validFrom` nur einmal.
+          items:
+            $ref: '#/components/schemas/VatPeriod'
+        bankAccounts:
+          type: array
+          maxItems: 50
+          description: Bankverbindungen als Zeiträume, jedes `validFrom` nur einmal.
+          items:
+            $ref: '#/components/schemas/BankAccount'
+        invoiceNumberStart:
+          $ref: '#/components/schemas/InvoiceNumberStart'
+    LegalEntityUpdate:
+      description: Angaben zum Rechtsträger mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/LegalEntityInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen.
+    LegalEntity:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - legalForm
+        - address
+        - defaultPaymentTermDays
+        - isDefault
+        - vatPeriods
+        - bankAccounts
+        - currentVatStatus
+        - nextInvoiceNumber
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        name:
+          type: string
+          description: Name wie auf der Rechnung.
+        legalForm:
+          $ref: '#/components/schemas/LegalForm'
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          description: E-Mail-Adresse.
+        website:
+          type: string
+          description: Website.
+        vatId:
+          type: string
+          description: UID-Nummer.
+        companyRegisterNumber:
+          type: string
+          description: Firmenbuchnummer.
+        companyRegisterCourt:
+          type: string
+          description: Firmenbuchgericht.
+        defaultPaymentTermDays:
+          type: integer
+          description: Standard-Zahlungsziel in Tagen.
+        isDefault:
+          type: boolean
+          description: Standard für neue Aufträge.
+        vatPeriods:
+          type: array
+          description: Zeiträume, nach `validFrom` sortiert.
+          items:
+            $ref: '#/components/schemas/VatPeriod'
+        bankAccounts:
+          type: array
+          description: Bankverbindungen, nach `validFrom` sortiert.
+          items:
+            $ref: '#/components/schemas/BankAccount'
+        currentVatStatus:
+          type: string
+          description: Umsatzsteuer-Status heute (Wiener Zeit); `none`, wenn der erste Zeitraum erst später beginnt.
+          enum:
+            - small_business
+            - standard
+            - none
+        currentBankAccount:
+          $ref: '#/components/schemas/BankAccount'
+        nextInvoiceNumber:
+          type: string
+          description: Nächste Rechnungsnummer im laufenden Jahr (Wiener Zeit), z. B. `2026-0001`.
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC).
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    LegalEntityList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LegalEntity'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.

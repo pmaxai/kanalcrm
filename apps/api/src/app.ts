@@ -4,6 +4,7 @@ import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
+import { registerLegalEntityRoutes } from './legal-entities/routes.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
 import { registerPropertyRoutes } from './properties/routes.js';
@@ -42,6 +43,8 @@ export interface AppDependencies {
   verifyToken: TokenVerifier;
   /** Usernames that become admin on sign-in while there is no admin yet */
   initialAdmins?: ReadonlySet<string>;
+  /** Current time; tests pass a fixed one */
+  clock?: () => Date;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -140,6 +143,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerUserRoutes(app, { db: deps.db });
   registerCustomerRoutes(app, { db: deps.db });
   registerPropertyRoutes(app, { db: deps.db });
+  registerLegalEntityRoutes(app, { db: deps.db, clock: deps.clock ?? (() => new Date()) });
 
   return app;
 }

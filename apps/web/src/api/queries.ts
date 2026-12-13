@@ -1,6 +1,7 @@
 import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
+import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { Property, PropertyInput } from '../properties';
 import type { Role } from '../roles';
 import { useApi } from './ApiProvider';
@@ -21,6 +22,10 @@ export const queryKeys = {
   propertyList: (q: string, includeArchived: boolean, customerId?: string) =>
     ['properties', 'list', { q, includeArchived, customerId }] as const,
   property: (id: string) => ['properties', 'detail', id] as const,
+  legalEntities: ['legal-entities'] as const,
+  legalEntityList: (includeArchived: boolean) =>
+    ['legal-entities', 'list', { includeArchived }] as const,
+  legalEntity: (id: string) => ['legal-entities', 'detail', id] as const,
 };
 
 export function createQueryClient(): QueryClient {
@@ -215,6 +220,80 @@ export function useArchiveProperty(propertyId: string) {
         archive
           ? await api.POST('/properties/{propertyId}/archive', options)
           : await api.POST('/properties/{propertyId}/restore', options),
+      );
+    },
+    onSuccess: saved,
+  });
+}
+
+/** All legal entities, the default first (GET /legal-entities). */
+export function useLegalEntities(includeArchived: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.legalEntityList(includeArchived),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/legal-entities', { params: { query: { includeArchived } }, signal })),
+  });
+}
+
+export function useLegalEntity(legalEntityId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.legalEntity(legalEntityId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/legal-entities/{legalEntityId}', {
+          params: { path: { legalEntityId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+function useLegalEntitySaved() {
+  const queryClient = useQueryClient();
+  return (entity: LegalEntity) => {
+    queryClient.setQueryData(queryKeys.legalEntity(entity.id), entity);
+    // Making one the default changes the others too.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.legalEntities });
+  };
+}
+
+export function useCreateLegalEntity() {
+  const api = useApi();
+  const saved = useLegalEntitySaved();
+  return useMutation({
+    mutationFn: async (body: LegalEntityInput) =>
+      unwrap(await api.POST('/legal-entities', { body })),
+    onSuccess: saved,
+  });
+}
+
+export function useUpdateLegalEntity(legalEntityId: string) {
+  const api = useApi();
+  const saved = useLegalEntitySaved();
+  return useMutation({
+    mutationFn: async (body: LegalEntityInput & { version: number }) =>
+      unwrap(
+        await api.PUT('/legal-entities/{legalEntityId}', {
+          params: { path: { legalEntityId } },
+          body,
+        }),
+      ),
+    onSuccess: saved,
+  });
+}
+
+export function useArchiveLegalEntity(legalEntityId: string) {
+  const api = useApi();
+  const saved = useLegalEntitySaved();
+  return useMutation({
+    mutationFn: async (archive: boolean) => {
+      const options = { params: { path: { legalEntityId } } };
+      return unwrap(
+        archive
+          ? await api.POST('/legal-entities/{legalEntityId}/archive', options)
+          : await api.POST('/legal-entities/{legalEntityId}/restore', options),
       );
     },
     onSuccess: saved,

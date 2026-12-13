@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { address, email, optionalText, phones, requiredText } from '../fields.js';
+import { address, email, optionalText, phones, requiredText, vatId } from '../fields.js';
 
 export const CUSTOMER_TYPES = [
   'private',
@@ -17,17 +17,6 @@ const contact = z
     email,
   })
   .strict();
-
-const vatId = z
-  .string()
-  .optional()
-  .transform((value) => value?.replace(/\s+/g, '').toUpperCase() || undefined)
-  .pipe(
-    z
-      .string()
-      .regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Bitte eine UID-Nummer wie ATU12345678 eingeben.')
-      .optional(),
-  );
 
 const fields = {
   type: z.enum(CUSTOMER_TYPES),

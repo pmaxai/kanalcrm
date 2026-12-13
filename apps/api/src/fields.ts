@@ -18,7 +18,7 @@ export const optionalText = (max: number) =>
 export const requiredText = (max: number) =>
   z.string(REQUIRED).trim().min(1, REQUIRED).max(max, `Höchstens ${max} Zeichen.`);
 
-const phone = z
+export const phone = z
   .string()
   .max(40, 'Höchstens 40 Zeichen.')
   .transform((value, ctx) => {
@@ -64,3 +64,21 @@ export const address = z
       });
     }
   });
+
+/** UID-Nummer: spaces removed, upper case. */
+export const vatId = z
+  .string()
+  .optional()
+  .transform((value) => value?.replace(/\s+/g, '').toUpperCase() || undefined)
+  .pipe(
+    z
+      .string()
+      .regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, 'Bitte eine UID-Nummer wie ATU12345678 eingeben.')
+      .optional(),
+  );
+
+/** One optional phone number in E.164. */
+export const optionalPhone = optionalText(40).pipe(phone.optional());
+
+/** Calendar day "2026-01-01" (local to Vienna, no time). */
+export const localDate = z.iso.date('Bitte ein Datum angeben.');
