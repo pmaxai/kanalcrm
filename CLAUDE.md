@@ -39,7 +39,7 @@ Lies vor jeder Aufgabe:
 4. Die PR-Beschreibung folgt der Vorlage und geht jedes Abnahmekriterium einzeln durch.
 5. Vor jedem Push muss `pnpm check` grün sein. Prüfungen werden nie abgeschaltet, übersprungen oder abgeschwächt.
 6. Weil kein Mensch den Code prüft, sind die Tests die Abnahme: Jedes Abnahmekriterium bekommt einen automatischen Test, wo das technisch möglich ist. Wo nicht, steht in der PR-Beschreibung, wie es geprüft wurde.
-7. Sind alle Prüfungen grün, merged der Agent den PR selbst (Squash) und löscht den Branch. Direkt auf `main` wird nie gepusht.
+7. Der Agent merged den PR selbst (Squash), aber nur, wenn alle Prüfungen der CI auf dem letzten Commit grün sind. Direkt auf `main` wird nie gepusht. Kein Branch-Schutz erzwingt das, nur diese Regel ([ADR 0010](docs/adr/0010-oeffentliches-repo.md)).
 8. Eine neue Architekturentscheidung bekommt eine neue Datei in `docs/adr/`. Angenommene Entscheidungen werden nicht umgeschrieben, sondern durch eine neue ersetzt.
 9. Weicht eine Änderung vom Konzept ab, gehört die Konzeptänderung in denselben PR und wird in der Beschreibung hervorgehoben.
 10. `docs/konzept.md` ist die maßgebliche Fassung des Konzepts. Jede Änderung daran wird ins Claude Doc „KanalMax CRM – Konzept“ gespiegelt, damit der Product Owner mitlesen kann. Fehlt dem Agent dafür das Werkzeug, steht das in der PR-Beschreibung.
@@ -53,6 +53,7 @@ Lies vor jeder Aufgabe:
 - Produktive Hostnamen, IP-Adressen oder VPN-Konfigurationen mit echten Werten ins Repo.
 - Einen Dienst aus dem Internet erreichbar machen (offener Port, Webhook, Tunnel), solange keine Architekturentscheidung das erlaubt.
 - Personenbezogene Daten in Logs, Push-Nachrichten oder Fehlermeldungen an externe Dienste.
+- Echte Namen, Adressen, Telefonnummern oder E-Mail-Adressen von Kunden in Issues, Pull Requests, Commits oder Branch-Namen. Das Repo ist öffentlich.
 - Eine Lizenzdatei hinzufügen: Der Code ist proprietär.
 
 ## Fachliche Regeln
