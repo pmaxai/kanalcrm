@@ -73,9 +73,46 @@ export interface ContactTable {
   email: string | null;
 }
 
+/** Property (Objekt, Liegenschaft): where the work happens. */
+export interface PropertyTable {
+  id: Generated<string>;
+  label: string | null;
+  /** Object number of the property manager, e.g. for invoices */
+  manager_reference: string | null;
+  street: string;
+  postal_code: string;
+  city: string;
+  country: string;
+  access_notes: string | null;
+  notes: string | null;
+  manager_id: string | null;
+  owner_id: string | null;
+  /** Derived on every write: label, else the address */
+  display_name: string;
+  /** Derived on every write: lower-case text the search looks into, without manager and owner names */
+  search_text: string;
+  version: Generated<number>;
+  archived_at: Date | null;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Unit (Einheit) of a property: Stiege, Top or a label like "Geschäftslokal". */
+export interface UnitTable {
+  id: Generated<string>;
+  property_id: string;
+  position: number;
+  staircase: string | null;
+  door: string | null;
+  label: string | null;
+  notes: string | null;
+}
+
 export interface Database {
   audit_log: AuditLogTable;
   app_user: AppUserTable;
   customer: CustomerTable;
   contact: ContactTable;
+  property: PropertyTable;
+  unit: UnitTable;
 }

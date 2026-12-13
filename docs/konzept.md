@@ -464,7 +464,8 @@ Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonan
 - [ ] Anwalt: Auftrag mit Preisinfo (Rücktrittsrecht bei Aufträgen beim Kunden zuhause), Abtretungserklärung, AGB.
 - [ ] Arbeitsrecht: Status-Zeitstempel und Funk-Aufzeichnung.
 - [x] Kanalkamera: Welches Modell, und wie kommen die Videos aufs iPhone? Das Video wird in der Galerie bereitgestellt. Übertragung von Kamera aufs iPad ist ein anderes Projekt.
-- [ ] Hausverwaltungen: Welche Angaben verlangen sie auf Rechnungen, z. B. Bestell- oder Objektnummer?
+- [ ] Hausverwaltungen: Welche Angaben verlangen sie auf Rechnungen, z. B. Bestell- oder Objektnummer? Beide Felder gibt es im CRM schon (Bestellnummer verpflichtend am Kunden, Objektnummer der Hausverwaltung am Objekt).
+- [ ] Koordinaten für Objekte: Die Navigation läuft vorerst über die Adresse. Wie kommen Koordinaten dazu, ohne Adressen an einen fremden Dienst zu schicken, z. B. über das Adressregister des BEV?
 - [x] Mail-Dienst für den Versand von Rechnungen und Berichten wählen. M365 Graph API.
 - [x] Login: Soll die Anmeldung über Microsoft 365 (Entra ID) laufen statt über einen eigenen Login-Dienst? Nein, da nicht jeder Mitarbeiter ein Microsoft Konto haben wird.
 - [ ] Zuschlag bei Einsätzen über 7 oder 18 Uhr hinweg: Zählt die Ankunftszeit, oder wird anteilig gerechnet?

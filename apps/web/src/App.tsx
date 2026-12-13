@@ -8,11 +8,17 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { EditCustomerPage, NewCustomerPage } from './pages/customers/CustomerEditPages';
 import { CustomerListPage } from './pages/customers/CustomerListPage';
 import { CustomerPage } from './pages/customers/CustomerPage';
+import {
+  EditPropertyPage,
+  NewPropertyPage,
+  PropertyListPage,
+  PropertyPage,
+} from './pages/properties/PropertyPages';
 import { StartPage } from './pages/StartPage';
 import { UsersPage } from './pages/UsersPage';
 import { hasRole, type Role } from './roles';
 
-/** Wer Kunden sehen darf; bearbeiten dürfen nur Dispatcher (Vertrag: x-roles). */
+/** Wer Kunden und Objekte sehen darf; bearbeiten dürfen nur Dispatcher (Vertrag: x-roles). */
 const CUSTOMER_READERS: Role[] = ['dispatcher', 'accounting', 'management'];
 
 /** Rahmen der Weboberfläche für angemeldete Benutzer. Bereiche erscheinen nur mit passender Rolle. */
@@ -30,6 +36,7 @@ export function App() {
         {me.data && (
           <nav className="app-nav" aria-label="Bereiche">
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
+            {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
         )}
@@ -89,6 +96,38 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['dispatcher']}>
                   <EditCustomerPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/objekte"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <PropertyListPage roles={roles} />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/objekte/neu"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher']}>
+                  <NewPropertyPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/objekte/:propertyId"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <PropertyPage roles={roles} />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/objekte/:propertyId/bearbeiten"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher']}>
+                  <EditPropertyPage />
                 </RequireRole>
               }
             />

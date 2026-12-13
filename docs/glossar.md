@@ -19,6 +19,13 @@ Fachbegriffe auf Deutsch, ihre Namen im Code und was sie bedeuten. Fehlt ein Beg
 | Version                  | `version`                | Zähler je Datensatz; schützt vor dem Überschreiben fremder Änderungen          |
 | Objekt, Liegenschaft     | `Property`               | Gebäude oder Grundstück mit Adresse, Koordinaten und Zugangshinweisen          |
 | Einheit (Stiege, Top)    | `Unit`                   | Teil eines Objekts                                                             |
+| Stiege                   | `staircase`              | Stiegenhaus einer Wohnhausanlage                                               |
+| Top                      | `door`                   | Wohnungs- oder Lokalnummer, z. B. Top 5                                        |
+| Bezeichnung (Objekt)     | `Property.label`         | Name eines Objekts, z. B. Wohnhausanlage Nord                                  |
+| Objektnummer (HV)        | `managerReference`       | Nummer, unter der die Hausverwaltung das Objekt führt                          |
+| Zugangshinweise          | `accessNotes`            | Schlüssel, Lage des Schachts, Parken                                           |
+| Verwalter                | `Property.manager`       | Kunde, der ein Objekt verwaltet, meist eine Hausverwaltung                     |
+| Eigentümer               | `Property.owner`         | Kunde, dem ein Objekt gehört                                                   |
 | Auftrag                  | `Job`                    | Ein Kundenanliegen vom Anruf bis zur Rechnung                                  |
 | Auftraggeber             | `Job.client`             | Kunde, der den Auftrag erteilt                                                 |
 | Rechnungsempfänger       | `Job.billTo`             | Kunde, an den die Rechnung geht                                                |

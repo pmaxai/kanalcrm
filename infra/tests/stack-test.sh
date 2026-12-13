@@ -154,6 +154,8 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/users")
   "Ohne Rolle Admin keine Benutzerliste"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/customers")" "403" \
   "Ohne passende Rolle keine Kundenliste"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/properties")" "403" \
+  "Ohne passende Rolle keine Objektliste"
 
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"

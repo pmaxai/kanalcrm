@@ -3,6 +3,7 @@ import { Migrator, type Migration, type MigrationProvider } from 'kysely/migrati
 import * as m0001 from './migrations/0001_audit_log.js';
 import * as m0002 from './migrations/0002_users.js';
 import * as m0003 from './migrations/0003_customers.js';
+import * as m0004 from './migrations/0004_properties.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -12,6 +13,7 @@ const migrations: Record<string, Migration> = {
   '0001_audit_log': m0001,
   '0002_users': m0002,
   '0003_customers': m0003,
+  '0004_properties': m0004,
 };
 
 const provider: MigrationProvider = {

@@ -1,6 +1,7 @@
 import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
+import type { Property, PropertyInput } from '../properties';
 import type { Role } from '../roles';
 import { useApi } from './ApiProvider';
 import { retryUnlessClientError, unwrap } from './errors';
@@ -16,6 +17,10 @@ export const queryKeys = {
   customerList: (q: string, includeArchived: boolean) =>
     ['customers', 'list', { q, includeArchived }] as const,
   customer: (id: string) => ['customers', 'detail', id] as const,
+  properties: ['properties'] as const,
+  propertyList: (q: string, includeArchived: boolean, customerId?: string) =>
+    ['properties', 'list', { q, includeArchived, customerId }] as const,
+  property: (id: string) => ['properties', 'detail', id] as const,
 };
 
 export function createQueryClient(): QueryClient {
@@ -65,9 +70,10 @@ export function useSetUserRoles() {
 }
 
 /** Customer search (GET /customers). */
-export function useCustomers(q: string, includeArchived: boolean) {
+export function useCustomers(q: string, includeArchived: boolean, enabled = true) {
   const api = useApi();
   return useQuery({
+    enabled,
     queryKey: queryKeys.customerList(q, includeArchived),
     queryFn: async ({ signal }) =>
       unwrap(
@@ -135,6 +141,80 @@ export function useArchiveCustomer(customerId: string) {
         archive
           ? await api.POST('/customers/{customerId}/archive', options)
           : await api.POST('/customers/{customerId}/restore', options),
+      );
+    },
+    onSuccess: saved,
+  });
+}
+
+/** Property search (GET /properties), optionally only those of one customer. */
+export function useProperties(q: string, includeArchived: boolean, customerId?: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.propertyList(q, includeArchived, customerId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/properties', {
+          params: { query: { q: q || undefined, includeArchived, customerId } },
+          signal,
+        }),
+      ),
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** One property with units (GET /properties/{propertyId}). */
+export function useProperty(propertyId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.property(propertyId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/properties/{propertyId}', {
+          params: { path: { propertyId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+function usePropertySaved() {
+  const queryClient = useQueryClient();
+  return (property: Property) => {
+    queryClient.setQueryData(queryKeys.property(property.id), property);
+    void queryClient.invalidateQueries({ queryKey: [...queryKeys.properties, 'list'] });
+  };
+}
+
+export function useCreateProperty() {
+  const api = useApi();
+  const saved = usePropertySaved();
+  return useMutation({
+    mutationFn: async (body: PropertyInput) => unwrap(await api.POST('/properties', { body })),
+    onSuccess: saved,
+  });
+}
+
+export function useUpdateProperty(propertyId: string) {
+  const api = useApi();
+  const saved = usePropertySaved();
+  return useMutation({
+    mutationFn: async (body: PropertyInput & { version: number }) =>
+      unwrap(await api.PUT('/properties/{propertyId}', { params: { path: { propertyId } }, body })),
+    onSuccess: saved,
+  });
+}
+
+export function useArchiveProperty(propertyId: string) {
+  const api = useApi();
+  const saved = usePropertySaved();
+  return useMutation({
+    mutationFn: async (archive: boolean) => {
+      const options = { params: { path: { propertyId } } };
+      return unwrap(
+        archive
+          ? await api.POST('/properties/{propertyId}/archive', options)
+          : await api.POST('/properties/{propertyId}/restore', options),
       );
     },
     onSuccess: saved,

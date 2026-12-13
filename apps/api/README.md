@@ -4,17 +4,22 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 
 ## Endpunkte
 
-| Pfad                                                | Rollen                                    | Zweck                                                                                         |
-| --------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `GET /health`                                       | ohne Login                                | `ok`, wenn die Datenbank erreichbar ist, sonst `degraded` (503)                               |
-| `GET /me`                                           | jede Anmeldung                            | Identität und Rollen; legt den Benutzer beim ersten Aufruf an                                 |
-| `GET /users`                                        | Admin                                     | Alle Benutzer mit Rollen                                                                      |
-| `PUT /users/{userId}/roles`                         | Admin                                     | Rollen setzen; der letzte Admin bleibt Admin                                                  |
-| `GET /customers`                                    | Dispatcher, Buchhaltung, Geschäftsführung | Kunden suchen (Name, Nummer, Telefon in jeder Schreibweise, E-Mail, Adresse, Kontaktpersonen) |
-| `POST /customers`                                   | Dispatcher, Techniker                     | Kunden anlegen; Kundennummer ab 10001                                                         |
-| `GET /customers/{customerId}`                       | Dispatcher, Buchhaltung, Geschäftsführung | Kundenkarte mit Kontaktpersonen                                                               |
-| `PUT /customers/{customerId}`                       | Dispatcher                                | Kunden ändern, mit `version` gegen fremde Änderungen (409)                                    |
-| `POST /customers/{customerId}/archive`, `…/restore` | Dispatcher                                | Archivieren und wiederherstellen, nie löschen                                                 |
+| Pfad                                                 | Rollen                                    | Zweck                                                                                                                     |
+| ---------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                                        | ohne Login                                | `ok`, wenn die Datenbank erreichbar ist, sonst `degraded` (503)                                                           |
+| `GET /me`                                            | jede Anmeldung                            | Identität und Rollen; legt den Benutzer beim ersten Aufruf an                                                             |
+| `GET /users`                                         | Admin                                     | Alle Benutzer mit Rollen                                                                                                  |
+| `PUT /users/{userId}/roles`                          | Admin                                     | Rollen setzen; der letzte Admin bleibt Admin                                                                              |
+| `GET /customers`                                     | Dispatcher, Buchhaltung, Geschäftsführung | Kunden suchen (Name, Nummer, Telefon in jeder Schreibweise, E-Mail, Adresse, Kontaktpersonen)                             |
+| `POST /customers`                                    | Dispatcher, Techniker                     | Kunden anlegen; Kundennummer ab 10001                                                                                     |
+| `GET /customers/{customerId}`                        | Dispatcher, Buchhaltung, Geschäftsführung | Kundenkarte mit Kontaktpersonen                                                                                           |
+| `PUT /customers/{customerId}`                        | Dispatcher                                | Kunden ändern, mit `version` gegen fremde Änderungen (409)                                                                |
+| `POST /customers/{customerId}/archive`, `…/restore`  | Dispatcher                                | Archivieren und wiederherstellen, nie löschen                                                                             |
+| `GET /properties`                                    | Dispatcher, Buchhaltung, Geschäftsführung | Objekte suchen (Adresse, Bezeichnung, Objektnummer HV, Einheiten, Verwalter, Eigentümer); `customerId` filtert nach Kunde |
+| `POST /properties`                                   | Dispatcher, Techniker                     | Objekt mit Einheiten anlegen                                                                                              |
+| `GET /properties/{propertyId}`                       | Dispatcher, Buchhaltung, Geschäftsführung | Objektkarte mit Einheiten, Verwalter und Eigentümer                                                                       |
+| `PUT /properties/{propertyId}`                       | Dispatcher                                | Objekt und Einheiten ändern, mit `version` (409)                                                                          |
+| `POST /properties/{propertyId}/archive`, `…/restore` | Dispatcher                                | Archivieren und wiederherstellen, nie löschen                                                                             |
 
 ## Eingaben und Fehler
 
