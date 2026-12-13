@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -33,6 +33,10 @@ tags:
     description: Rechtsträger, für die Aufträge angenommen und Rechnungen gestellt werden
   - name: jobs
     description: Aufträge vom Anruf bis zur Erledigung
+  - name: visits
+    description: Einsätze mit Termin und Besetzung
+  - name: teams
+    description: Techniker und Teams als Vorlage für die Besetzung
 paths:
   /health:
     get:
@@ -931,6 +935,269 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /technicians:
+    get:
+      tags:
+        - teams
+      operationId: listTechnicians
+      summary: Techniker auflisten
+      description: Alle Benutzer mit der Rolle Techniker, nach Name sortiert.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+      responses:
+        '200':
+          description: Die Techniker.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TechnicianList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /teams:
+    get:
+      tags:
+        - teams
+      operationId: listTeams
+      summary: Teams auflisten
+      description: Teams als Vorlage für die Besetzung eines Einsatzes.
+      x-roles:
+        - admin
+        - dispatcher
+      responses:
+        '200':
+          description: Die Teams, nach Name sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - teams
+      operationId: createTeam
+      summary: Team anlegen
+      description: Nur für Admins. Mitglieder sind Techniker; der Standard-Einsatzleiter gehört zum Team.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamInput'
+      responses:
+        '201':
+          description: Team angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /teams/{teamId}:
+    put:
+      tags:
+        - teams
+      operationId: updateTeam
+      summary: Team ändern
+      description: Ersetzt Name, Mitglieder und Standard-Einsatzleiter; mit `version` gegen fremde Änderungen.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags:
+        - teams
+      operationId: deleteTeam
+      summary: Team löschen
+      description: Teams sind nur Vorlagen; geplante Einsätze behalten ihre Besetzung.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '204':
+          description: Gelöscht.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /jobs/{jobId}/visits:
+    get:
+      tags:
+        - visits
+      operationId: listJobVisits
+      summary: Einsätze eines Auftrags
+      description: Alle Einsätze, auch abgesagte, nach Beginn sortiert, mit Überschneidungen.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Die Einsätze.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - visits
+      operationId: planVisit
+      summary: Einsatz planen
+      description: |
+        Plant einen Einsatz im 15-Minuten-Raster. Überschneidungen mit anderen Einsätzen der Besetzung
+        werden in `conflicts` gemeldet, aber nicht verhindert. Ein offener Auftrag wird „Geplant“.
+        Techniker planen nur eigene Folgetermine: mit sich selbst in der Besetzung und für Aufträge,
+        die sie angelegt haben oder bei denen sie schon im Einsatz waren. Erledigte, verrechnete und
+        stornierte Aufträge ergeben 409.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitInput'
+      responses:
+        '201':
+          description: Einsatz geplant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Visit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /visits/{visitId}:
+    put:
+      tags:
+        - visits
+      operationId: updateVisit
+      summary: Einsatz ändern
+      description: Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Visit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /visits/{visitId}/cancel:
+    post:
+      tags:
+        - visits
+      operationId: cancelVisit
+      summary: Einsatz absagen
+      description: Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter Auftrag wieder „Offen“.
+      x-roles:
+        - dispatcher
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitCancel'
+      responses:
+        '200':
+          description: Abgesagt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Visit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -939,6 +1206,22 @@ components:
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
   parameters:
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      description: Kennung des Teams.
+      schema:
+        type: string
+        format: uuid
+    VisitId:
+      name: visitId
+      in: path
+      required: true
+      description: Kennung des Einsatzes.
+      schema:
+        type: string
+        format: uuid
     JobId:
       name: jobId
       in: path
@@ -2227,11 +2510,16 @@ components:
           description: Name der Person, sonst Benutzername; `System` für Änderungen des CRM selbst.
         action:
           type: string
-          description: '`created` (angelegt), `updated` (geändert) oder `status_changed` (Status geändert).'
+          description: |
+            `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
+            `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt).
           enum:
             - created
             - updated
             - status_changed
+            - visit_planned
+            - visit_changed
+            - visit_cancelled
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -2244,6 +2532,10 @@ components:
         reason:
           type: string
           description: Grund, z. B. beim Stornieren.
+        visitStart:
+          type: string
+          format: date-time
+          description: Bei Einsätzen der (neue) Beginn.
     JobHistory:
       type: object
       additionalProperties: false
@@ -2254,6 +2546,273 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JobHistoryEntry'
+    TechnicianRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Benutzers im CRM.
+        displayName:
+          type: string
+          description: Name, sonst Benutzername.
+    TechnicianList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TechnicianRef'
+    TeamInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - memberIds
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          description: Name des Teams.
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Mitglieder, nur Techniker.
+          items:
+            type: string
+            format: uuid
+        defaultLeadTechnicianId:
+          type: string
+          format: uuid
+          description: Standard-Einsatzleiter, muss Mitglied sein.
+    TeamUpdate:
+      description: Team mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/TeamInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort.
+    Team:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - members
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Teams.
+        name:
+          type: string
+          description: Name des Teams.
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/TechnicianRef'
+        defaultLeadTechnician:
+          $ref: '#/components/schemas/TechnicianRef'
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+    TeamList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Team'
+    VisitStatus:
+      type: string
+      description: '`planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der App kommen später dazu.'
+      enum:
+        - planned
+        - cancelled
+    VisitInput:
+      type: object
+      additionalProperties: false
+      required:
+        - plannedStart
+        - durationMinutes
+        - crewIds
+        - leadTechnicianId
+      properties:
+        plannedStart:
+          type: string
+          format: date-time
+          description: Beginn, im 15-Minuten-Raster.
+        durationMinutes:
+          type: integer
+          minimum: 15
+          maximum: 720
+          multipleOf: 15
+          description: Dauer in Minuten.
+        crewIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Besetzung, nur Techniker.
+          items:
+            type: string
+            format: uuid
+        leadTechnicianId:
+          type: string
+          format: uuid
+          description: Einsatzleiter, gehört zur Besetzung.
+        notes:
+          type: string
+          maxLength: 1000
+          description: Hinweis für die Techniker.
+    VisitUpdate:
+      description: Einsatz mit der zuletzt gelesenen Version.
+      allOf:
+        - $ref: '#/components/schemas/VisitInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: Version aus der letzten Antwort.
+    VisitCancel:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Grund der Absage.
+    VisitConflict:
+      type: object
+      additionalProperties: false
+      description: Ein anderer geplanter Einsatz eines Technikers der Besetzung zur selben Zeit.
+      required:
+        - visitId
+        - jobId
+        - jobNumber
+        - technician
+        - plannedStart
+        - plannedEnd
+      properties:
+        visitId:
+          type: string
+          format: uuid
+          description: Der andere Einsatz.
+        jobId:
+          type: string
+          format: uuid
+          description: Sein Auftrag.
+        jobNumber:
+          type: string
+          description: Auftragsnummer.
+        technician:
+          $ref: '#/components/schemas/TechnicianRef'
+        plannedStart:
+          type: string
+          format: date-time
+          description: Beginn des anderen Einsatzes.
+        plannedEnd:
+          type: string
+          format: date-time
+          description: Ende des anderen Einsatzes.
+    Visit:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - jobId
+        - status
+        - plannedStart
+        - plannedEnd
+        - durationMinutes
+        - crew
+        - leadTechnician
+        - conflicts
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Einsatzes.
+        jobId:
+          type: string
+          format: uuid
+          description: Auftrag des Einsatzes.
+        status:
+          $ref: '#/components/schemas/VisitStatus'
+        plannedStart:
+          type: string
+          format: date-time
+          description: Geplanter Beginn (UTC).
+        plannedEnd:
+          type: string
+          format: date-time
+          description: Geplantes Ende (UTC).
+        durationMinutes:
+          type: integer
+          description: Dauer in Minuten.
+        crew:
+          type: array
+          description: Besetzung, der Einsatzleiter zuerst.
+          items:
+            $ref: '#/components/schemas/TechnicianRef'
+        leadTechnician:
+          $ref: '#/components/schemas/TechnicianRef'
+        notes:
+          type: string
+          description: Hinweis für die Techniker.
+        cancellationReason:
+          type: string
+          description: Grund der Absage.
+        conflicts:
+          type: array
+          description: Überschneidungen; leer bei abgesagten Einsätzen.
+          items:
+            $ref: '#/components/schemas/VisitConflict'
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung.
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    VisitList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Visit'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.

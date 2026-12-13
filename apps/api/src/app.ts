@@ -9,6 +9,8 @@ import { registerLegalEntityRoutes } from './legal-entities/routes.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
 import { registerPropertyRoutes } from './properties/routes.js';
+import { registerTeamRoutes } from './teams/routes.js';
+import { registerVisitRoutes } from './visits/routes.js';
 import { hasAnyRole, normalizeRoles, type Access, type Role } from './roles.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerUserRoutes } from './routes/users.js';
@@ -147,6 +149,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   const clock = deps.clock ?? (() => new Date());
   registerLegalEntityRoutes(app, { db: deps.db, clock });
   registerJobRoutes(app, { db: deps.db, clock });
+  registerTeamRoutes(app, { db: deps.db });
+  registerVisitRoutes(app, { db: deps.db });
 
   return app;
 }

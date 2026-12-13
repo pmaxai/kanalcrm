@@ -179,6 +179,8 @@ export interface JobTable {
   channel: string;
   purchase_order_number: string | null;
   notes: string | null;
+  /** Subject of the user who created the job; null for jobs before this column existed */
+  created_by: string | null;
   version: Generated<number>;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
@@ -187,6 +189,42 @@ export interface JobTable {
 export interface JobNumberCounterTable {
   year: number;
   next_number: number;
+}
+
+/** Team: template for the crew of a visit. */
+export interface TeamTable {
+  id: Generated<string>;
+  name: string;
+  default_lead_technician_id: string | null;
+  version: Generated<number>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+export interface TeamMemberTable {
+  team_id: string;
+  user_id: string;
+}
+
+/** Visit (Einsatz): one appointment on site for a job. */
+export interface VisitTable {
+  id: Generated<string>;
+  job_id: string;
+  status: string;
+  planned_start: Date;
+  duration_minutes: number;
+  notes: string | null;
+  cancellation_reason: string | null;
+  version: Generated<number>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Crew of a visit; exactly one member is the lead technician. */
+export interface VisitCrewTable {
+  visit_id: string;
+  user_id: string;
+  is_lead_technician: boolean;
 }
 
 export interface Database {
@@ -202,4 +240,8 @@ export interface Database {
   invoice_number_counter: InvoiceNumberCounterTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
+  team: TeamTable;
+  team_member: TeamMemberTable;
+  visit: VisitTable;
+  visit_crew: VisitCrewTable;
 }

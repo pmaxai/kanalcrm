@@ -9,22 +9,24 @@ Arbeitsplatz für Dispatcher, Buchhaltung und Geschäftsführung sowie das Admin
 - Ohne Anmeldung geht es zum Login-Dienst (Client `crm-web`, Authorization Code mit PKCE). Danach landet man wieder auf der aufgerufenen Seite.
 - Die Kopfzeile zeigt, wer laut `GET /api/me` angemeldet ist, und bietet „Abmelden“.
 - Startseite unter `/`, für alle anderen Pfade ein Hinweis mit Weg zur Startseite.
-- Bereiche je nach Rolle: „Aufträge“ (Liste, Karte mit Status und Verlauf, Formular), „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Rechtsträger“ und „Benutzer“.
+- Bereiche je nach Rolle: „Aufträge“ (Liste, Karte mit Status, Einsätzen und Verlauf, Formular), „Kunden“ und „Objekte“ (Liste mit Suche, Karte, Formular; Verwalter und Eigentümer über die Kundensuche) und im Admin-Portal „Rechtsträger“, „Teams“ und „Benutzer“.
+- Einsätze werden in Wiener Zeit geplant und angezeigt (`src/viennaTime.ts`, auch über die Zeitumstellung); gespeichert wird in UTC.
 
 ## Aufbau
 
-| Datei                      | Inhalt                                                            |
-| -------------------------- | ----------------------------------------------------------------- |
-| `src/main.tsx`             | Start der App                                                     |
-| `src/Root.tsx`             | Anmeldung, Router und API-Zugriff, von außen nach innen           |
-| `src/App.tsx`              | Rahmen mit Kopfzeile und Seiten                                   |
-| `src/auth/settings.ts`     | Einstellungen für den Login-Dienst, Tokens nur im Arbeitsspeicher |
-| `src/auth/RequireAuth.tsx` | Anmeldepflicht, Weiterleitung und Fehlermeldung                   |
-| `src/auth/session.ts`      | Rücksprung nach der Anmeldung, nur auf eigene Pfade               |
-| `src/api/`                 | Typisierter API-Client mit Token, `useMe`                         |
-| `src/pages/`               | Seiten                                                            |
-| `e2e/`                     | Browser-Test gegen den laufenden Stack                            |
-| `Caddyfile`, `Dockerfile`  | Image mit den gebauten Dateien und der Content-Security-Policy    |
+| Datei                      | Inhalt                                                                    |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `src/main.tsx`             | Start der App                                                             |
+| `src/Root.tsx`             | Anmeldung, Router und API-Zugriff, von außen nach innen                   |
+| `src/App.tsx`              | Rahmen mit Kopfzeile und Seiten                                           |
+| `src/auth/settings.ts`     | Einstellungen für den Login-Dienst, Tokens nur im Arbeitsspeicher         |
+| `src/auth/RequireAuth.tsx` | Anmeldepflicht, Weiterleitung und Fehlermeldung                           |
+| `src/auth/session.ts`      | Rücksprung nach der Anmeldung, nur auf eigene Pfade                       |
+| `src/api/`                 | Typisierter API-Client mit Token, `useMe`                                 |
+| `src/pages/`               | Seiten                                                                    |
+| `src/viennaTime.ts`        | Umrechnung zwischen UTC und Wiener Zeit, Raster und Anzeige von Einsätzen |
+| `e2e/`                     | Browser-Test gegen den laufenden Stack                                    |
+| `Caddyfile`, `Dockerfile`  | Image mit den gebauten Dateien und der Content-Security-Policy            |
 
 ## API aufrufen
 
