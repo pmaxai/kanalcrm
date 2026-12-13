@@ -48,7 +48,12 @@ crm_curl "$base/" | grep -q "KanalMax CRM" || fail "Startseite antwortet nicht Ã
 ok "HTTPS-Zertifikat der internen Zertifizierungsstelle wird akzeptiert"
 
 # --- Keycloak hinter /auth -----------------------------------------------------
-issuer="$(crm_curl "$base/auth/realms/kanalcrm/.well-known/openid-configuration" | jq -r .issuer)"
+discovery="$base/auth/realms/kanalcrm/.well-known/openid-configuration"
+for _ in $(seq 1 30); do
+  crm_curl -o /dev/null "$discovery" 2>/dev/null && break
+  sleep 2
+done
+issuer="$(crm_curl "$discovery" | jq -r .issuer)"
 expect_eq "$issuer" "$base/auth/realms/kanalcrm" "Realm kanalcrm ist unter /auth erreichbar"
 
 token="$(crm_curl -X POST "$base/auth/realms/master/protocol/openid-connect/token" \

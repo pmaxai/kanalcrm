@@ -54,6 +54,7 @@ services:
         condition: service_healthy
     healthcheck:
       # Das Keycloak-Image hat kein curl, daher eine HTTP-Anfrage per Bash an den Management-Port.
+      # Geprüft wird der HTTP-Status: Der Text enthält auch Teilprüfungen, die schon früher „UP“ melden.
       test:
         - CMD
         - bash
@@ -61,7 +62,8 @@ services:
         - >-
           exec 3<>/dev/tcp/127.0.0.1/9000 &&
           printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
-          grep -q UP <&3
+          IFS= read -r status <&3 &&
+          [[ $$status == *' 200 '* ]]
       interval: 10s
       timeout: 5s
       retries: 30
