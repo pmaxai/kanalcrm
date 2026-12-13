@@ -22,6 +22,12 @@ import {
   PropertyListPage,
   PropertyPage,
 } from './pages/properties/PropertyPages';
+import {
+  EditPriceListPage,
+  NewPriceListPage,
+  PriceListListPage,
+  PriceListPage,
+} from './pages/price-lists/PriceListPages';
 import { StartPage } from './pages/StartPage';
 import { TeamsPage } from './pages/TeamsPage';
 import { UsersPage } from './pages/UsersPage';
@@ -51,6 +57,7 @@ export function App() {
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/preislisten">Preislisten</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/teams">Teams</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
@@ -215,6 +222,38 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <EditLegalEntityPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/preislisten"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <PriceListListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/preislisten/neu"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <NewPriceListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/preislisten/:priceListId"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <PriceListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/preislisten/:priceListId/bearbeiten"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <EditPriceListPage />
                 </RequireRole>
               }
             />

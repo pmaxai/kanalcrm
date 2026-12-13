@@ -150,6 +150,33 @@ export interface BankAccountTable {
   bank_name: string | null;
 }
 
+export interface PriceListTable {
+  id: Generated<string>;
+  name: string;
+  is_default: boolean;
+  version: Generated<number>;
+  archived_at: Date | null;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Prices from a day on, until the next period of the same list. Amounts in cents. */
+export interface PriceListPeriodTable {
+  price_list_id: string;
+  /** "YYYY-MM-DD" */
+  valid_from: string;
+  flat_rate_cents: number;
+  included_minutes: number;
+  included_kilometers: number;
+  no_success_cents: number;
+  extra_quarter_hour_cents: number;
+  per_kilometer_cents: number;
+  surcharge_percent: number;
+  /** "HH:MM" in Vienna */
+  night_start: string;
+  night_end: string;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -236,6 +263,8 @@ export interface Database {
   unit: UnitTable;
   legal_entity: LegalEntityTable;
   vat_period: VatPeriodTable;
+  price_list: PriceListTable;
+  price_list_period: PriceListPeriodTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
   job: JobTable;
