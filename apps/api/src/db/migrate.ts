@@ -1,0 +1,28 @@
+import type { Kysely } from 'kysely';
+import { Migrator, type Migration, type MigrationProvider } from 'kysely/migration';
+import * as m0001 from './migrations/0001_audit_log.js';
+
+/**
+ * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
+ * New migrations: next number, never change or reorder existing ones.
+ */
+const migrations: Record<string, Migration> = {
+  '0001_audit_log': m0001,
+};
+
+const provider: MigrationProvider = {
+  getMigrations: () => Promise.resolve(migrations),
+};
+
+/** Applies all pending migrations and returns the names of those applied in this run. */
+// Migrations work on any schema state, so the database is typed loosely here.
+export async function migrateToLatest(db: Kysely<any>): Promise<string[]> {
+  const migrator = new Migrator({ db, provider });
+  const { error, results } = await migrator.migrateToLatest();
+  if (error) {
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+  return (results ?? [])
+    .filter((result) => result.status === 'Success')
+    .map((result) => result.migrationName);
+}

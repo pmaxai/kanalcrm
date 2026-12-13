@@ -8,13 +8,22 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "pnpm run format:check && pnpm run lint:openapi",
+    "check": "pnpm run format:check && pnpm run lint:openapi && pnpm run contracts:check && pnpm run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint:openapi": "redocly lint packages/contracts/openapi.yaml"
+    "lint:openapi": "redocly lint packages/contracts/openapi.yaml",
+    "contracts:generate": "pnpm --filter @kanalcrm/contracts generate",
+    "contracts:check": "pnpm run contracts:generate && git diff --exit-code -- packages/contracts/src",
+    "typecheck": "pnpm --recursive --if-present typecheck",
+    "test": "pnpm --recursive --if-present test"
   },
   "devDependencies": {
     "@redocly/cli": "2.91.0",
     "prettier": "3.10.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@embedded-postgres/linux-x64"
+    ]
   }
 }

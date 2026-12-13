@@ -69,6 +69,34 @@ services:
       retries: 30
       start_period: 30s
 
+  api:
+    image: ghcr.io/pmaxai/kanalcrm-api:${CRM_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      CRM_HOST: ${CRM_HOST}
+      PGHOST: postgres
+      PGDATABASE: crm
+      PGUSER: crm
+      PGPASSWORD: ${CRM_DB_PASSWORD}
+      # Signaturschlüssel direkt bei Keycloak im privaten Netz, ohne Umweg über den Reverse Proxy.
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/kanalcrm/protocol/openid-connect/certs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
 volumes:
   caddy-data:
   caddy-config:

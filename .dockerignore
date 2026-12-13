@@ -1,0 +1,11 @@
+# Build-Kontext für Images aus apps/*: nur was der Build braucht, nie Geheimnisse.
+.git
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+infra
+docs
+apps/ios

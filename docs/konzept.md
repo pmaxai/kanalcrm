@@ -34,6 +34,7 @@ Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind get
 
 | Datum      | Thema               | Entscheidung                                                                                                                      | Begründung                                                                                                |
 | ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 13.12.2026 | API                 | Fastify und Kysely, Login-Pflicht für jede Route, Vertragstests, Migrationen beim Start                                           | Schlicht und gut prüfbar, ohne versteckte Magie                                                           |
 | 13.12.2026 | Basisdienste        | Keycloak als Login-Dienst, Caddy mit interner Zertifizierungsstelle, PostgreSQL 18 mit Sortierung de-AT                           | Ausgereift und gut dokumentiert; HTTPS ohne öffentliche Adresse; deutsche Namen richtig sortiert          |
 | 13.12.2026 | Repo                | Öffentlich, ohne Branch-Schutz und ohne automatisches Löschen von Branches                                                        | Kostenlose CI-Runner und Schutz vor eingecheckten Zugangsdaten; Merge nur nach grüner CI per Vereinbarung |
 | 13.12.2026 | Konzept             | Das Repo ist die maßgebliche Fassung, das Claude Doc eine Lesekopie                                                               | Eine Quelle für Agents und Menschen                                                                       |
@@ -350,7 +351,7 @@ iPhones, Büro und Laptops kommen nur über das VPN-Gateway ins private Netz. Vo
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | VPN-Gateway (strongSwan, eigene kleine VM)       | IKEv2 für iPhones und iPads, Standortverbindung zum Büro                                             |
 | Reverse Proxy (Caddy)                            | Verschlüsselte Verbindungen mit interner Zertifizierungsstelle, verteilt Anfragen                    |
-| API (TypeScript)                                 | Geschäftslogik, eine Schnittstelle für Web und App                                                   |
+| API (TypeScript, Fastify, Kysely)                | Geschäftslogik, eine Schnittstelle für Web und App                                                   |
 | Worker (TypeScript)                              | PDFs, E-Mails über Microsoft 365 (Graph API), Push-Nachrichten, Exporte, Warteschlange in PostgreSQL |
 | Weboberfläche (TypeScript, React)                | Büro und Admin-Portal                                                                                |
 | Login-Dienst (Keycloak)                          | Firmenkonten, Zwei-Faktor-Anmeldung                                                                  |

@@ -1,0 +1,20 @@
+{
+  "name": "@kanalcrm/contracts",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "OpenAPI-Vertrag des KanalMax CRM und daraus erzeugte TypeScript-Typen",
+  "exports": {
+    ".": {
+      "types": "./src/api.ts"
+    },
+    "./openapi.yaml": "./openapi.yaml"
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml --output src/api.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

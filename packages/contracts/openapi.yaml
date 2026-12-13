@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
+    Fehler kommen als `application/problem+json` (RFC 9457).
   license:
     name: Proprietär, alle Rechte vorbehalten
     identifier: LicenseRef-Proprietary
@@ -16,6 +17,8 @@ security:
 tags:
   - name: system
     description: Betriebszustand des Dienstes
+  - name: identity
+    description: Angemeldeter Benutzer
 paths:
   /health:
     get:
@@ -38,16 +41,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+  /me:
+    get:
+      tags:
+        - identity
+      operationId: getMe
+      summary: Angemeldeten Benutzer abfragen
+      description: Liefert die Identität aus dem Zugriffstoken. Dient Weboberfläche und App als Login-Prüfung.
+      responses:
+        '200':
+          description: Der Benutzer ist angemeldet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Zugriffstoken des Login-Dienstes (OpenID Connect).
+      description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
+  responses:
+    Unauthorized:
+      description: Kein oder kein gültiges Zugriffstoken.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     Health:
       type: object
+      additionalProperties: false
       required:
         - status
       properties:
@@ -57,3 +84,43 @@ components:
             - ok
             - degraded
           description: Gesamtzustand des Dienstes.
+    Me:
+      type: object
+      additionalProperties: false
+      required:
+        - subject
+        - username
+      properties:
+        subject:
+          type: string
+          description: Eindeutige Kennung des Benutzers im Login-Dienst.
+        username:
+          type: string
+          description: Benutzername im Login-Dienst.
+        name:
+          type: string
+          description: Vollständiger Name, falls hinterlegt.
+        email:
+          type: string
+          format: email
+          description: E-Mail-Adresse, falls hinterlegt.
+    Problem:
+      type: object
+      description: Fehlerbeschreibung nach RFC 9457.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: Kennung der Fehlerart.
+        title:
+          type: string
+          description: Kurze Beschreibung der Fehlerart.
+        status:
+          type: integer
+          description: HTTP-Status.
+        detail:
+          type: string
+          description: Erklärung für diesen Einzelfall.
