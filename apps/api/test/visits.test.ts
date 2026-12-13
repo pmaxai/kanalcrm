@@ -387,4 +387,97 @@ describe('teams and visits', () => {
       );
     });
   });
+
+  describe('Dispositionsplan', () => {
+    const schedule = (from: string, to: string, who: 'dispatcher' | 'accounting' = 'dispatcher') =>
+      as(who, 'GET', `/visits?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    type Entry = {
+      visit: { id: string; plannedStart: string; conflicts: unknown[] };
+      job: { id: string; number: string; urgency: string; property: { displayName: string } };
+    };
+
+    it('zeigt geplante Einsätze im Zeitraum mit Auftrag und Überschneidungen', async () => {
+      const first = await newJob();
+      const second = await newJob();
+      // Reicht von der Nacht davor in den Tag hinein.
+      await plan(
+        first,
+        visit({
+          plannedStart: '2026-12-13T21:00:00Z',
+          durationMinutes: 240,
+          crewIds: [tech.ben],
+          leadTechnicianId: tech.ben,
+        }),
+      );
+      const a = (await plan(first, visit({ plannedStart: '2026-12-14T08:00:00Z' }))).json() as {
+        id: string;
+      };
+      await plan(
+        second,
+        visit({
+          plannedStart: '2026-12-14T08:30:00Z',
+          crewIds: [tech.anna],
+          leadTechnicianId: tech.anna,
+        }),
+      );
+      const cancelled = (
+        await plan(second, visit({ plannedStart: '2026-12-14T12:00:00Z' }))
+      ).json() as { id: string };
+      await as('dispatcher', 'POST', `/visits/${cancelled.id}/cancel`, {});
+      await plan(second, visit({ plannedStart: '2026-12-15T08:00:00Z' }));
+
+      const response = await schedule('2026-12-13T23:00:00Z', '2026-12-14T23:00:00Z');
+      expect(response.statusCode).toBe(200);
+      expectMatchesContract('/visits', 'get', response);
+      const items = (response.json() as { items: Entry[] }).items;
+      expect(items.map((item) => item.visit.plannedStart)).toEqual([
+        '2026-12-13T21:00:00.000Z',
+        '2026-12-14T08:00:00.000Z',
+        '2026-12-14T08:30:00.000Z',
+      ]);
+      const own = items.find((item) => item.visit.id === a.id);
+      expect(own?.job).toMatchObject({ id: first, urgency: 'normal' });
+      expect(own?.job.property.displayName).toContain('Testgasse 12');
+      expect(own?.visit.conflicts).toHaveLength(1);
+    });
+
+    it('ist für Buchhaltung lesbar, für Techniker nicht', async () => {
+      expect(
+        (await schedule('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'accounting')).statusCode,
+      ).toBe(200);
+      expect(
+        (await as('technician', 'GET', '/visits?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z'))
+          .statusCode,
+      ).toBe(403);
+    });
+
+    it('verlangt einen gültigen Zeitraum von höchstens 15 Tagen', async () => {
+      const reversed = await schedule('2026-12-15T00:00:00Z', '2026-12-14T00:00:00Z');
+      expect(reversed.statusCode).toBe(400);
+      expect(pointers(reversed)).toEqual(['/to']);
+      expect((await schedule('2026-12-01T00:00:00Z', '2026-12-17T00:00:00Z')).statusCode).toBe(400);
+      expect((await schedule('2026-12-01T00:00:00Z', '2026-12-16T00:00:00Z')).statusCode).toBe(200);
+      expect((await as('dispatcher', 'GET', '/visits')).statusCode).toBe(400);
+    });
+
+    it('findet Aufträge ohne geplanten Einsatz', async () => {
+      const planned = await newJob();
+      const cancelledOnly = await newJob();
+      const untouched = await newJob();
+      await plan(planned);
+      const gone = (await plan(cancelledOnly)).json() as { id: string };
+      await as('dispatcher', 'POST', `/visits/${gone.id}/cancel`, {});
+
+      const response = await as('dispatcher', 'GET', '/jobs?unplanned=true');
+      expect(response.statusCode).toBe(200);
+      expectMatchesContract('/jobs', 'get', response);
+      const ids = (response.json() as { items: { id: string }[] }).items.map((item) => item.id);
+      expect(ids).toEqual(expect.arrayContaining([cancelledOnly, untouched]));
+      expect(ids).not.toContain(planned);
+      const all = (await as('dispatcher', 'GET', '/jobs?unplanned=false')).json() as {
+        items: unknown[];
+      };
+      expect(all.items).toHaveLength(3);
+    });
+  });
 });

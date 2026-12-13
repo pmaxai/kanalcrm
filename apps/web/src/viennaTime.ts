@@ -72,3 +72,58 @@ export const QUARTER_TIMES = Array.from({ length: 96 }, (_, index) => {
 export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`;
 }
+
+function utcDate(date: string): Date {
+  const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 12));
+}
+
+/** Kalendertage weiterzählen: "2026-12-14", 1 → "2026-12-15". */
+export function addDays(date: string, days: number): string {
+  const result = utcDate(date);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+/** Montag der Woche, in der der Tag liegt. */
+export function mondayOf(date: string): string {
+  return addDays(date, -((utcDate(date).getUTCDay() + 6) % 7));
+}
+
+const shortDay = new Intl.DateTimeFormat('de-AT', {
+  weekday: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+});
+const longDay = new Intl.DateTimeFormat('de-AT', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** "2026-12-14" → "Mo., 14.12." */
+export function formatDay(date: string): string {
+  return shortDay.format(utcDate(date));
+}
+
+/** "2026-12-14" → "Montag, 14. Dezember 2026" */
+export function formatDayLong(date: string): string {
+  return longDay.format(utcDate(date));
+}
+
+/** Minuten seit Mitternacht in Wien an diesem Tag; was davor oder danach liegt, wird begrenzt. */
+export function minutesInDay(iso: string, date: string): number {
+  const vienna = isoToVienna(iso);
+  if (vienna.date < date) return 0;
+  if (vienna.date > date) return 24 * 60;
+  const [hours = 0, minutes = 0] = vienna.time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+/** 510 → "08:30" */
+export function minutesToTime(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}

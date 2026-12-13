@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -755,6 +755,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: unplanned
+          in: query
+          required: false
+          description: Mit `true` nur Aufträge ohne geplanten Einsatz, etwa für den Dispositionsplan.
+          schema:
+            type: boolean
         - name: limit
           in: query
           required: false
@@ -1132,6 +1138,47 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /visits:
+    get:
+      tags:
+        - visits
+      operationId: getSchedule
+      summary: Dispositionsplan
+      description: |
+        Geplante Einsätze, die in den Zeitraum fallen oder hineinreichen, jeweils mit Auftrag und
+        Überschneidungen. Abgesagte Einsätze fehlen. Höchstens 15 Tage auf einmal.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Beginn des Zeitraums (einschließlich).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Ende des Zeitraums (ausschließlich).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Einsätze nach Beginn sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /visits/{visitId}:
     put:
       tags:
@@ -2803,6 +2850,27 @@ components:
           type: string
           format: date-time
           description: Zuletzt geändert (UTC).
+    ScheduleEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - visit
+        - job
+      properties:
+        visit:
+          $ref: '#/components/schemas/Visit'
+        job:
+          $ref: '#/components/schemas/JobSummary'
+    Schedule:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleEntry'
     VisitList:
       type: object
       additionalProperties: false
