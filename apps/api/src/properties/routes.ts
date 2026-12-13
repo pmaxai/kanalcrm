@@ -32,7 +32,7 @@ const listQuery = z.object({
 });
 
 /** "Stiege 2, Top 5", or the label. */
-function unitName(unit: {
+export function unitName(unit: {
   staircase?: string | null;
   door?: string | null;
   label?: string | null;
@@ -338,6 +338,27 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: { db: Kysely<
         }
         const unknown = await unknownCustomers(trx, input);
         if (unknown.length > 0) return { invalid: unknown };
+
+        // Units with jobs stay; removing them would cut the job from its place of work.
+        const kept = new Set(input.units.map((unit) => unit.id).filter(Boolean));
+        const removed = [...known].filter((id) => !kept.has(id));
+        if (removed.length > 0) {
+          const used = await trx
+            .selectFrom('job')
+            .select('unit_id')
+            .where('unit_id', 'in', removed)
+            .executeTakeFirst();
+          if (used) {
+            return {
+              invalid: [
+                {
+                  pointer: '/units',
+                  detail: 'Eine Einheit mit Aufträgen lässt sich nicht entfernen.',
+                },
+              ],
+            };
+          }
+        }
 
         const before = await loadProperty(trx, row);
         const updated = await trx

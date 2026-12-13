@@ -13,6 +13,7 @@ import { formatDateTime } from '../../format';
 import { formatCustomerRef, type Property } from '../../properties';
 import { hasRole, type Role } from '../../roles';
 import { useDebounced } from '../../useDebounced';
+import { RelatedJobs } from '../jobs/JobPages';
 import { PropertyForm, emptyProperty, fromProperty } from './PropertyForm';
 
 /** Objektliste mit Suche. Suchbegriff und Filter stehen in der Adresse. */
@@ -236,6 +237,9 @@ function PropertyCard({ property, roles }: { property: Property; roles: readonly
           <p className="notes">{property.notes}</p>
         </>
       )}
+
+      <h2>Einsatzhistorie</h2>
+      <RelatedJobs propertyId={property.id} />
     </section>
   );
 }

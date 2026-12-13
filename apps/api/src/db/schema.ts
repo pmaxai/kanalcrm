@@ -158,6 +158,37 @@ export interface InvoiceNumberCounterTable {
   issued: ColumnType<boolean, boolean | undefined, boolean>;
 }
 
+/** Job (Auftrag): one customer concern from the call to the invoice. */
+export interface JobTable {
+  id: Generated<string>;
+  /** "A-2026-0001" */
+  number: string;
+  status: string;
+  cancellation_reason: string | null;
+  legal_entity_id: string;
+  client_id: string;
+  bill_to_id: string;
+  property_id: string;
+  unit_id: string | null;
+  site_contact_name: string | null;
+  /** E.164 */
+  site_contact_phone: string | null;
+  problem_area: string;
+  description: string;
+  urgency: string;
+  channel: string;
+  purchase_order_number: string | null;
+  notes: string | null;
+  version: Generated<number>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+export interface JobNumberCounterTable {
+  year: number;
+  next_number: number;
+}
+
 export interface Database {
   audit_log: AuditLogTable;
   app_user: AppUserTable;
@@ -169,4 +200,6 @@ export interface Database {
   vat_period: VatPeriodTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
+  job: JobTable;
+  job_number_counter: JobNumberCounterTable;
 }

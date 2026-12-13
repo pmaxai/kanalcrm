@@ -47,3 +47,29 @@ export async function ensureRole(page: Page, role: string): Promise<void> {
   await row.getByRole('button', { name: 'Speichern' }).click();
   await expect(row.getByRole('status')).toHaveText('Gespeichert');
 }
+
+/** Legt einen Standard-Rechtsträger an, falls es noch keinen gibt (neue Aufträge brauchen einen). */
+export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Rechtsträger' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Rechtsträger', level: 1 })).toBeVisible();
+  // Fertig geladen: entweder die Liste oder der Hinweis, dass es noch keinen gibt.
+  await expect(
+    page.getByRole('table').or(page.getByText('Noch kein Rechtsträger angelegt.')),
+  ).toBeVisible();
+  if ((await page.getByText('Standard', { exact: true }).count()) > 0) return;
+
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true });
+  await page.getByRole('link', { name: 'Neuer Rechtsträger' }).click();
+  await field('Name').fill('Testbetrieb Standard e.U.');
+  await field('Straße und Hausnummer').fill('Testgasse 1');
+  await field('PLZ').fill('2485');
+  await field('Ort').fill('Testdorf');
+  await page.getByLabel(/^Gültig ab/).fill('2026-01-01');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('small_business');
+  await page.getByRole('checkbox', { name: 'Standard für neue Aufträge' }).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Standard für neue Aufträge')).toBeVisible();
+}

@@ -356,6 +356,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Aufträge suchen
+         * @description Neueste zuerst. Suche in Auftragsnummer, Namen von Auftraggeber und Rechnungsempfänger sowie
+         *     Objekt und Adresse; jedes Wort muss vorkommen.
+         */
+        get: operations["listJobs"];
+        put?: never;
+        /**
+         * Auftrag anlegen
+         * @description Die Auftragsnummer vergibt der Server. Ohne `legalEntityId` gilt der Standard-Rechtsträger.
+         *     Techniker dürfen anlegen, etwa für einen spontanen Auftrag beim Nachbarn.
+         */
+        post: operations["createJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Auftrag abrufen
+         * @description Auftragskarte mit allen Rollen.
+         */
+        get: operations["getJob"];
+        /**
+         * Auftrag ändern
+         * @description Ersetzt die Angaben. `version` muss der zuletzt gelesenen entsprechen, sonst 409. Verrechnete
+         *     und stornierte Aufträge lassen sich nicht ändern (409).
+         */
+        put: operations["updateJob"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{jobId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Status ändern
+         * @description Erlaubte Wechsel: Offen ↔ Geplant, Offen/Geplant → In Arbeit, In Arbeit → Geplant,
+         *     Offen/Geplant/In Arbeit → Erledigt, Erledigt → In Arbeit, jeder außer Verrechnet → Storniert
+         *     (mit Grund), Storniert → Offen. „Verrechnet“ setzt nur die Rechnung. Andere Wechsel ergeben 409.
+         */
+        post: operations["changeJobStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{jobId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verlauf eines Auftrags
+         * @description Jede Änderung mit Person und Zeitpunkt, älteste zuerst, aus dem Audit-Log.
+         */
+        get: operations["getJobHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -864,6 +957,207 @@ export interface components {
         LegalEntityList: {
             items: components["schemas"]["LegalEntity"][];
         };
+        /**
+         * @description `open` (Offen), `scheduled` (Geplant), `in_progress` (In Arbeit), `done` (Erledigt),
+         *     `invoiced` (Verrechnet), `cancelled` (Storniert).
+         * @enum {string}
+         */
+        JobStatus: "open" | "scheduled" | "in_progress" | "done" | "invoiced" | "cancelled";
+        /**
+         * @description `emergency` (Notfall), `today` (Heute), `normal` (Normal).
+         * @enum {string}
+         */
+        Urgency: "emergency" | "today" | "normal";
+        /**
+         * @description `kitchen` (Küche), `bathroom` (Bad), `toilet` (WC), `garden` (Garten), `other` (Sonstiges).
+         * @enum {string}
+         */
+        ProblemArea: "kitchen" | "bathroom" | "toilet" | "garden" | "other";
+        /**
+         * @description Herkunft: `phone` (Telefon), `email` (E-Mail), `website` (Website), `on_site` (vor Ort).
+         * @enum {string}
+         */
+        JobChannel: "phone" | "email" | "website" | "on_site";
+        /** @description Ansprechpartner vor Ort, z. B. Mieter oder Hausbesorger. */
+        SiteContactInput: {
+            /** @description Name. */
+            name: string;
+            /** @description Telefonnummer; gespeichert im internationalen Format. */
+            phone?: string;
+        };
+        SiteContact: {
+            /** @description Name. */
+            name: string;
+            phone?: components["schemas"]["PhoneNumber"];
+        };
+        LegalEntityRef: {
+            /**
+             * Format: uuid
+             * @description Kennung des Rechtsträgers.
+             */
+            id: string;
+            /** @description Name des Rechtsträgers. */
+            name: string;
+        };
+        PropertyRef: {
+            /**
+             * Format: uuid
+             * @description Kennung des Objekts.
+             */
+            id: string;
+            /** @description Bezeichnung, sonst die Adresse. */
+            displayName: string;
+            address: components["schemas"]["Address"];
+        };
+        UnitRef: {
+            /**
+             * Format: uuid
+             * @description Kennung der Einheit.
+             */
+            id: string;
+            /** @description Z. B. `Stiege 2, Top 5`. */
+            displayName: string;
+        };
+        /**
+         * @description Angaben zum Auftrag. Die Rollen sind getrennte Felder (CLAUDE.md, fachliche Regel 5).
+         *     Leere Texte gelten als nicht angegeben.
+         */
+        JobInput: {
+            /**
+             * Format: uuid
+             * @description Rechtsträger; ohne Angabe der Standard.
+             */
+            legalEntityId?: string;
+            /**
+             * Format: uuid
+             * @description Auftraggeber.
+             */
+            clientId: string;
+            /**
+             * Format: uuid
+             * @description Rechnungsempfänger.
+             */
+            billToId: string;
+            /**
+             * Format: uuid
+             * @description Objekt, an dem gearbeitet wird (Leistungsort).
+             */
+            propertyId: string;
+            /**
+             * Format: uuid
+             * @description Einheit des Objekts, falls bekannt.
+             */
+            unitId?: string;
+            siteContact?: components["schemas"]["SiteContactInput"];
+            problemArea: components["schemas"]["ProblemArea"];
+            /** @description Was ist los? So, wie der Kunde es schildert. */
+            description: string;
+            urgency: components["schemas"]["Urgency"];
+            channel: components["schemas"]["JobChannel"];
+            /** @description Bestellnummer des Rechnungsempfängers; Pflicht, wenn er sie verlangt. */
+            purchaseOrderNumber?: string;
+            /** @description Interne Notizen. */
+            notes?: string;
+        };
+        /** @description Angaben zum Auftrag mit der zuletzt gelesenen Version. */
+        JobUpdate: components["schemas"]["JobInput"] & {
+            /** @description Version aus der letzten Antwort; schützt vor dem Überschreiben fremder Änderungen. */
+            version: number;
+        };
+        JobStatusChange: {
+            /**
+             * @description Neuer Status; `invoiced` setzt nur die Rechnung.
+             * @enum {string}
+             */
+            status: "open" | "scheduled" | "in_progress" | "done" | "cancelled";
+            /** @description Grund; Pflicht beim Stornieren. */
+            reason?: string;
+        };
+        Job: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Auftragsnummer, z. B. `A-2026-0001`. */
+            number: string;
+            status: components["schemas"]["JobStatus"];
+            /** @description Grund der Stornierung. */
+            cancellationReason?: string;
+            legalEntity: components["schemas"]["LegalEntityRef"];
+            client: components["schemas"]["CustomerRef"];
+            billTo: components["schemas"]["CustomerRef"];
+            property: components["schemas"]["PropertyRef"];
+            unit?: components["schemas"]["UnitRef"];
+            siteContact?: components["schemas"]["SiteContact"];
+            problemArea: components["schemas"]["ProblemArea"];
+            /** @description Beschreibung des Problems. */
+            description: string;
+            urgency: components["schemas"]["Urgency"];
+            channel: components["schemas"]["JobChannel"];
+            /** @description Bestellnummer. */
+            purchaseOrderNumber?: string;
+            /** @description Interne Notizen. */
+            notes?: string;
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        JobSummary: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Auftragsnummer. */
+            number: string;
+            status: components["schemas"]["JobStatus"];
+            urgency: components["schemas"]["Urgency"];
+            problemArea: components["schemas"]["ProblemArea"];
+            client: components["schemas"]["CustomerRef"];
+            property: components["schemas"]["PropertyRef"];
+            unit?: components["schemas"]["UnitRef"];
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+        };
+        JobList: {
+            items: components["schemas"]["JobSummary"][];
+        };
+        JobHistoryEntry: {
+            /**
+             * Format: date-time
+             * @description Zeitpunkt (UTC).
+             */
+            occurredAt: string;
+            /** @description Name der Person, sonst Benutzername; `System` für Änderungen des CRM selbst. */
+            actor: string;
+            /**
+             * @description `created` (angelegt), `updated` (geändert) oder `status_changed` (Status geändert).
+             * @enum {string}
+             */
+            action: "created" | "updated" | "status_changed";
+            /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
+            fields?: string[];
+            fromStatus?: components["schemas"]["JobStatus"];
+            toStatus?: components["schemas"]["JobStatus"];
+            /** @description Grund, z. B. beim Stornieren. */
+            reason?: string;
+        };
+        JobHistory: {
+            items: components["schemas"]["JobHistoryEntry"][];
+        };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
             /** @description Kennung der Fehlerart. */
@@ -931,6 +1225,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Kennung des Auftrags im CRM. */
+        JobId: string;
         /** @description Kennung des Rechtsträgers im CRM. */
         LegalEntityId: string;
         /** @description Kennung des Objekts im CRM. */
@@ -1550,6 +1846,187 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /** @description Suchbegriffe, durch Leerzeichen getrennt. */
+                q?: string;
+                /** @description Nur diese Status; ohne Angabe alle. */
+                status?: components["schemas"]["JobStatus"][];
+                /** @description Nur diese Dringlichkeit. */
+                urgency?: components["schemas"]["Urgency"];
+                /** @description Nur Aufträge, bei denen dieser Kunde Auftraggeber oder Rechnungsempfänger ist. */
+                customerId?: string;
+                /** @description Nur Aufträge an diesem Objekt. */
+                propertyId?: string;
+                /** @description Höchstzahl der Treffer. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Treffer, neueste zuerst. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobInput"];
+            };
+        };
+        responses: {
+            /** @description Auftrag angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Auftrag. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    changeJobStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Status geändert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getJobHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Verlauf. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobHistory"];
                 };
             };
             400: components["responses"]["BadRequest"];

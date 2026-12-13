@@ -1,6 +1,7 @@
 import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
+import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { Property, PropertyInput } from '../properties';
 import type { Role } from '../roles';
@@ -26,7 +27,19 @@ export const queryKeys = {
   legalEntityList: (includeArchived: boolean) =>
     ['legal-entities', 'list', { includeArchived }] as const,
   legalEntity: (id: string) => ['legal-entities', 'detail', id] as const,
+  jobs: ['jobs'] as const,
+  jobList: (filters: JobFilters) => ['jobs', 'list', filters] as const,
+  job: (id: string) => ['jobs', 'detail', id] as const,
+  jobHistory: (id: string) => ['jobs', 'history', id] as const,
 };
+
+export interface JobFilters {
+  q?: string;
+  status?: JobStatus[];
+  urgency?: Urgency;
+  customerId?: string;
+  propertyId?: string;
+}
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -95,6 +108,7 @@ export function useCustomers(q: string, includeArchived: boolean, enabled = true
 export function useCustomer(customerId: string) {
   const api = useApi();
   return useQuery({
+    enabled: customerId !== '',
     queryKey: queryKeys.customer(customerId),
     queryFn: async ({ signal }) =>
       unwrap(
@@ -153,9 +167,15 @@ export function useArchiveCustomer(customerId: string) {
 }
 
 /** Property search (GET /properties), optionally only those of one customer. */
-export function useProperties(q: string, includeArchived: boolean, customerId?: string) {
+export function useProperties(
+  q: string,
+  includeArchived: boolean,
+  customerId?: string,
+  enabled = true,
+) {
   const api = useApi();
   return useQuery({
+    enabled,
     queryKey: queryKeys.propertyList(q, includeArchived, customerId),
     queryFn: async ({ signal }) =>
       unwrap(
@@ -172,6 +192,7 @@ export function useProperties(q: string, includeArchived: boolean, customerId?: 
 export function useProperty(propertyId: string) {
   const api = useApi();
   return useQuery({
+    enabled: propertyId !== '',
     queryKey: queryKeys.property(propertyId),
     queryFn: async ({ signal }) =>
       unwrap(
@@ -296,6 +317,78 @@ export function useArchiveLegalEntity(legalEntityId: string) {
           : await api.POST('/legal-entities/{legalEntityId}/restore', options),
       );
     },
+    onSuccess: saved,
+  });
+}
+
+/** Job search (GET /jobs). */
+export function useJobs(filters: JobFilters) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.jobList(filters),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/jobs', {
+          params: { query: { ...filters, q: filters.q || undefined } },
+          signal,
+        }),
+      ),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useJob(jobId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.job(jobId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/jobs/{jobId}', { params: { path: { jobId } }, signal })),
+  });
+}
+
+export function useJobHistory(jobId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.jobHistory(jobId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/jobs/{jobId}/history', { params: { path: { jobId } }, signal })),
+  });
+}
+
+function useJobSaved() {
+  const queryClient = useQueryClient();
+  return (job: Job) => {
+    queryClient.setQueryData(queryKeys.job(job.id), job);
+    void queryClient.invalidateQueries({ queryKey: [...queryKeys.jobs, 'list'] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(job.id) });
+  };
+}
+
+export function useCreateJob() {
+  const api = useApi();
+  const saved = useJobSaved();
+  return useMutation({
+    mutationFn: async (body: JobInput) => unwrap(await api.POST('/jobs', { body })),
+    onSuccess: saved,
+  });
+}
+
+export function useUpdateJob(jobId: string) {
+  const api = useApi();
+  const saved = useJobSaved();
+  return useMutation({
+    mutationFn: async (body: JobInput & { version: number }) =>
+      unwrap(await api.PUT('/jobs/{jobId}', { params: { path: { jobId } }, body })),
+    onSuccess: saved,
+  });
+}
+
+export function useChangeJobStatus(jobId: string) {
+  const api = useApi();
+  const saved = useJobSaved();
+  return useMutation({
+    mutationFn: async (body: { status: Exclude<JobStatus, 'invoiced'>; reason?: string }) =>
+      unwrap(await api.POST('/jobs/{jobId}/status', { params: { path: { jobId } }, body })),
     onSuccess: saved,
   });
 }

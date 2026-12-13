@@ -4,6 +4,7 @@ import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
+import { registerJobRoutes } from './jobs/routes.js';
 import { registerLegalEntityRoutes } from './legal-entities/routes.js';
 import type { Database } from './db/schema.js';
 import { sendProblem } from './problem.js';
@@ -143,7 +144,9 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerUserRoutes(app, { db: deps.db });
   registerCustomerRoutes(app, { db: deps.db });
   registerPropertyRoutes(app, { db: deps.db });
-  registerLegalEntityRoutes(app, { db: deps.db, clock: deps.clock ?? (() => new Date()) });
+  const clock = deps.clock ?? (() => new Date());
+  registerLegalEntityRoutes(app, { db: deps.db, clock });
+  registerJobRoutes(app, { db: deps.db, clock });
 
   return app;
 }
