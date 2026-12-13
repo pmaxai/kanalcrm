@@ -22,6 +22,7 @@ import {
   PropertyPage,
 } from './pages/properties/PropertyPages';
 import { StartPage } from './pages/StartPage';
+import { TeamsPage } from './pages/TeamsPage';
 import { UsersPage } from './pages/UsersPage';
 import { hasRole, type Role } from './roles';
 
@@ -46,6 +47,7 @@ export function App() {
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/teams">Teams</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
         )}
@@ -201,6 +203,14 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <EditLegalEntityPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/teams"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <TeamsPage />
                 </RequireRole>
               }
             />

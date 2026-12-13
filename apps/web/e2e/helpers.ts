@@ -73,3 +73,32 @@ export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Standard für neue Aufträge')).toBeVisible();
 }
+
+/** Legt eine erfundene Kundin und einen Auftrag an ihrer Adresse an und bleibt auf der Auftragskarte. */
+export async function createJobForNewCustomer(page: Page, lastName: string): Promise<string> {
+  const nav = page.getByRole('navigation', { name: 'Bereiche' });
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true });
+  await nav.getByRole('link', { name: 'Kunden' }).click();
+  await page.getByRole('link', { name: 'Neuer Kunde' }).click();
+  await field('Nachname').fill(lastName);
+  await field('Straße und Hausnummer').fill('Einsatzgasse 5');
+  await field('PLZ').fill('2485');
+  await field('Ort').fill('Testdorf');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { name: lastName, level: 1 })).toBeVisible();
+
+  await nav.getByRole('link', { name: 'Aufträge' }).click();
+  await page.getByRole('link', { name: 'Neuer Auftrag' }).click();
+  await page.getByRole('searchbox', { name: 'Auftraggeber' }).fill(lastName);
+  await page
+    .getByRole('button', { name: new RegExp(`^${lastName} \\(1\\d{4}, Testdorf\\)$`) })
+    .click();
+  await page.getByRole('button', { name: /Neues Objekt an der Adresse des Auftraggebers/ }).click();
+  await expect(page.getByRole('button', { name: 'Objekt ändern' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Problem' }).selectOption('kitchen');
+  await field('Beschreibung').fill('Küchenabfluss rinnt langsam ab');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const heading = page.getByRole('heading', { name: /^Auftrag A-\d{4}-\d{4}$/, level: 1 });
+  await expect(heading).toBeVisible();
+  return ((await heading.textContent()) ?? '').replace('Auftrag ', '');
+}

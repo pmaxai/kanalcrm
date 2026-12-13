@@ -80,6 +80,7 @@ function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
     'GET /jobs': () => json({ items: [summary] }),
     [`GET /jobs/${job.id}`]: () => json(job),
     [`GET /jobs/${job.id}/history`]: () => json(history),
+    [`GET /jobs/${job.id}/visits`]: () => json({ items: [] }),
     'GET /legal-entities': () =>
       json({ items: [{ id: job.legalEntity.id, name: job.legalEntity.name, isDefault: true }] }),
     ...routes,

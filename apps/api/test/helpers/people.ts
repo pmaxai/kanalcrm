@@ -34,7 +34,7 @@ export async function addStaff(db: Kysely<Database>): Promise<void> {
 export function requestAs(app: FastifyInstance, signer: TestSigner) {
   return async (
     who: StaffMember,
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     payload?: unknown,
   ) => {

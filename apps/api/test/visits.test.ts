@@ -1,0 +1,390 @@
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { expectMatchesContract } from './helpers/contract.js';
+import { createMigratedDatabase, type TestDatabase } from './helpers/database.js';
+import { addStaff, requestAs } from './helpers/people.js';
+import { createTestSigner, type TestSigner } from './helpers/tokens.js';
+
+/** Invented data only. */
+const address = { street: 'Testgasse 12', postalCode: '2485', city: 'Testdorf', country: 'AT' };
+
+describe('teams and visits', () => {
+  let database: TestDatabase;
+  let signer: TestSigner;
+  let app: FastifyInstance;
+  let as: ReturnType<typeof requestAs>;
+  let tech: { technician: string; anna: string; ben: string; dispatcher: string };
+  let jobBody: Record<string, unknown>;
+
+  beforeAll(async () => {
+    signer = await createTestSigner();
+  });
+  beforeEach(async () => {
+    database = await createMigratedDatabase();
+    await addStaff(database.db);
+    await database.db
+      .insertInto('app_user')
+      .values([
+        { subject: 'sub-anna', username: 'anna', name: 'Anna Technikerin', roles: ['technician'] },
+        { subject: 'sub-ben', username: 'ben', name: 'Ben Techniker', roles: ['technician'] },
+      ])
+      .execute();
+    const users = await database.db.selectFrom('app_user').select(['id', 'username']).execute();
+    const id = (username: string) => users.find((user) => user.username === username)?.id ?? '';
+    tech = {
+      technician: id('techniker'),
+      anna: id('anna'),
+      ben: id('ben'),
+      dispatcher: id('disponentin'),
+    };
+
+    app = buildApp({ db: database.db, verifyToken: signer.verifier });
+    as = requestAs(app, signer);
+    await as('admin', 'POST', '/legal-entities', {
+      name: 'Beispiel Kanalservice e.U.',
+      legalForm: 'sole_proprietorship',
+      address,
+      defaultPaymentTermDays: 14,
+      isDefault: true,
+      vatPeriods: [{ validFrom: '2026-01-01', status: 'small_business' }],
+      bankAccounts: [],
+    });
+    const customer = (
+      await as('dispatcher', 'POST', '/customers', {
+        type: 'private',
+        lastName: 'Mieterin',
+        billingAddress: address,
+        phones: [],
+        collectiveInvoice: false,
+        purchaseOrderRequired: false,
+        contacts: [],
+      })
+    ).json() as { id: string };
+    const property = (
+      await as('dispatcher', 'POST', '/properties', { address, units: [] })
+    ).json() as {
+      id: string;
+    };
+    jobBody = {
+      clientId: customer.id,
+      billToId: customer.id,
+      propertyId: property.id,
+      problemArea: 'kitchen',
+      description: 'Abfluss verstopft',
+      urgency: 'normal',
+      channel: 'phone',
+    };
+  });
+  afterEach(async () => {
+    await app.close();
+    await database.drop();
+  });
+
+  const newJob = async (who: 'dispatcher' | 'technician' = 'dispatcher') =>
+    ((await as(who, 'POST', '/jobs', jobBody)).json() as { id: string }).id;
+  const visit = (patch: object = {}) => ({
+    plannedStart: '2026-12-14T07:00:00Z',
+    durationMinutes: 90,
+    crewIds: [tech.anna, tech.ben],
+    leadTechnicianId: tech.ben,
+    notes: 'Schlüssel beim Hausbesorger',
+    ...patch,
+  });
+  const plan = (
+    jobId: string,
+    body: object = visit(),
+    who: 'dispatcher' | 'technician' = 'dispatcher',
+  ) => as(who, 'POST', `/jobs/${jobId}/visits`, body);
+  const pointers = (response: { json: () => unknown }) =>
+    (response.json() as { errors: { pointer: string }[] }).errors.map((error) => error.pointer);
+  const jobStatus = async (jobId: string) =>
+    ((await as('dispatcher', 'GET', `/jobs/${jobId}`)).json() as { status: string }).status;
+
+  describe('Teams', () => {
+    it('listet Techniker und legt ein Team mit Standard-Einsatzleiter an', async () => {
+      const technicians = await as('dispatcher', 'GET', '/technicians');
+      expectMatchesContract('/technicians', 'get', technicians);
+      expect(
+        (technicians.json() as { items: { displayName: string }[] }).items.map(
+          (t) => t.displayName,
+        ),
+      ).toEqual(['Anna Technikerin', 'Ben Techniker', 'techniker']);
+
+      const response = await as('admin', 'POST', '/teams', {
+        name: 'Team Nord',
+        memberIds: [tech.ben, tech.anna],
+        defaultLeadTechnicianId: tech.ben,
+      });
+      expect(response.statusCode).toBe(201);
+      expectMatchesContract('/teams', 'post', response);
+      expect(response.json()).toMatchObject({
+        name: 'Team Nord',
+        members: [{ displayName: 'Anna Technikerin' }, { displayName: 'Ben Techniker' }],
+        defaultLeadTechnician: { id: tech.ben },
+      });
+
+      const list = await as('dispatcher', 'GET', '/teams');
+      expectMatchesContract('/teams', 'get', list);
+      expect((list.json() as { items: unknown[] }).items).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'Mitglied ohne Rolle Techniker',
+        () => ({ name: 'X', memberIds: [tech.anna, tech.dispatcher] }),
+        '/memberIds/1',
+      ],
+      [
+        'Einsatzleiter außerhalb des Teams',
+        () => ({ name: 'X', memberIds: [tech.anna], defaultLeadTechnicianId: tech.ben }),
+        '/defaultLeadTechnicianId',
+      ],
+      ['kein Mitglied', () => ({ name: 'X', memberIds: [] }), '/memberIds'],
+    ])('lehnt %s ab', async (_, body, pointer) => {
+      const response = await as('admin', 'POST', '/teams', body());
+      expect(response.statusCode).toBe(400);
+      expect(pointers(response)).toContain(pointer);
+    });
+
+    it('ändert mit Version, löscht und lässt nur Admins schreiben', async () => {
+      const team = (
+        await as('admin', 'POST', '/teams', { name: 'Team Nord', memberIds: [tech.anna] })
+      ).json() as {
+        id: string;
+      };
+      expect(
+        (await as('dispatcher', 'POST', '/teams', { name: 'Y', memberIds: [tech.anna] }))
+          .statusCode,
+      ).toBe(403);
+
+      const updated = await as('admin', 'PUT', `/teams/${team.id}`, {
+        name: 'Team Süd',
+        memberIds: [tech.anna, tech.ben],
+        version: 1,
+      });
+      expectMatchesContract('/teams/{teamId}', 'put', updated);
+      expect(updated.json()).toMatchObject({ name: 'Team Süd', version: 2 });
+      expect(
+        (
+          await as('admin', 'PUT', `/teams/${team.id}`, {
+            name: 'Alt',
+            memberIds: [tech.anna],
+            version: 1,
+          })
+        ).statusCode,
+      ).toBe(409);
+
+      expect((await as('dispatcher', 'DELETE', `/teams/${team.id}`)).statusCode).toBe(403);
+      expect((await as('admin', 'DELETE', `/teams/${team.id}`)).statusCode).toBe(204);
+      expect((await as('admin', 'DELETE', `/teams/${team.id}`)).statusCode).toBe(404);
+    });
+  });
+
+  describe('Einsätze planen', () => {
+    it('plant einen Einsatz mit Besetzung und setzt den Auftrag auf „Geplant“', async () => {
+      const jobId = await newJob();
+
+      const response = await plan(jobId);
+
+      expect(response.statusCode).toBe(201);
+      expectMatchesContract('/jobs/{jobId}/visits', 'post', response);
+      expect(response.json()).toMatchObject({
+        jobId,
+        status: 'planned',
+        plannedStart: '2026-12-14T07:00:00.000Z',
+        plannedEnd: '2026-12-14T08:30:00.000Z',
+        durationMinutes: 90,
+        leadTechnician: { id: tech.ben },
+        crew: [{ id: tech.ben }, { id: tech.anna }],
+        conflicts: [],
+      });
+      expect(await jobStatus(jobId)).toBe('scheduled');
+    });
+
+    it.each([
+      ['Beginn außerhalb des Rasters', { plannedStart: '2026-12-14T07:10:00Z' }, '/plannedStart'],
+      ['Dauer außerhalb des Rasters', { durationMinutes: 20 }, '/durationMinutes'],
+      [
+        'Einsatzleiter außerhalb der Besetzung',
+        { crewIds: [() => tech.anna], leadTechnicianId: () => tech.ben },
+        '/leadTechnicianId',
+      ],
+      [
+        'Besetzung ohne Rolle Techniker',
+        { crewIds: [() => tech.dispatcher], leadTechnicianId: () => tech.dispatcher },
+        '/crewIds/0',
+      ],
+    ])('lehnt %s ab', async (_, patch, pointer) => {
+      const resolved = JSON.parse(
+        JSON.stringify(patch, (_key, value: unknown) =>
+          typeof value === 'function' ? (value as () => string)() : value,
+        ),
+      ) as object;
+      const response = await plan(await newJob(), visit(resolved));
+      expect(response.statusCode).toBe(400);
+      expectMatchesContract('/jobs/{jobId}/visits', 'post', response);
+      expect(pointers(response)).toContain(pointer);
+    });
+
+    it('warnt bei Überschneidungen, speichert aber trotzdem', async () => {
+      const first = (await plan(await newJob())).json() as { id: string };
+      const secondJob = await newJob();
+
+      const overlap = await plan(
+        secondJob,
+        visit({
+          plannedStart: '2026-12-14T08:00:00Z',
+          crewIds: [tech.anna],
+          leadTechnicianId: tech.anna,
+        }),
+      );
+      const adjacent = await plan(
+        await newJob(),
+        visit({
+          plannedStart: '2026-12-14T08:30:00Z',
+          crewIds: [tech.ben],
+          leadTechnicianId: tech.ben,
+        }),
+      );
+
+      expect(overlap.statusCode).toBe(201);
+      expect(overlap.json()).toMatchObject({
+        conflicts: [
+          {
+            visitId: first.id,
+            technician: { id: tech.anna },
+            plannedStart: '2026-12-14T07:00:00.000Z',
+          },
+        ],
+      });
+      expect(adjacent.json()).toMatchObject({ conflicts: [] });
+      const list = await as('accounting', 'GET', `/jobs/${secondJob}/visits`);
+      expectMatchesContract('/jobs/{jobId}/visits', 'get', list);
+    });
+
+    it('verschiebt mit Version und meldet danach keine Überschneidung mehr', async () => {
+      const a = (await plan(await newJob())).json() as { id: string };
+      const b = (await plan(await newJob())).json() as { id: string; version: number };
+
+      const moved = await as('dispatcher', 'PUT', `/visits/${b.id}`, {
+        ...visit({ plannedStart: '2026-12-14T09:00:00Z' }),
+        version: b.version,
+      });
+      expect(moved.statusCode).toBe(200);
+      expectMatchesContract('/visits/{visitId}', 'put', moved);
+      expect(moved.json()).toMatchObject({ conflicts: [], version: 2 });
+      expect(
+        (await as('dispatcher', 'PUT', `/visits/${b.id}`, { ...visit(), version: 1 })).statusCode,
+      ).toBe(409);
+      expect(a.id).not.toBe(b.id);
+    });
+
+    it('sagt ab, ohne zu löschen, und setzt den Auftrag zurück, wenn nichts mehr geplant ist', async () => {
+      const jobId = await newJob();
+      const first = (await plan(jobId)).json() as { id: string };
+      const second = (
+        await plan(jobId, visit({ plannedStart: '2026-12-15T07:00:00Z' }))
+      ).json() as { id: string };
+
+      const cancelled = await as('dispatcher', 'POST', `/visits/${first.id}/cancel`, {
+        reason: 'Kunde nicht da',
+      });
+      expectMatchesContract('/visits/{visitId}/cancel', 'post', cancelled);
+      expect(cancelled.json()).toMatchObject({
+        status: 'cancelled',
+        cancellationReason: 'Kunde nicht da',
+        conflicts: [],
+      });
+      expect(await jobStatus(jobId)).toBe('scheduled');
+
+      await as('dispatcher', 'POST', `/visits/${second.id}/cancel`, {});
+      expect(await jobStatus(jobId)).toBe('open');
+      expect(
+        (await as('dispatcher', 'PUT', `/visits/${first.id}`, { ...visit(), version: 2 }))
+          .statusCode,
+      ).toBe(409);
+
+      const visits = (await as('dispatcher', 'GET', `/jobs/${jobId}/visits`)).json() as {
+        items: { status: string }[];
+      };
+      expect(visits.items.map((v) => v.status)).toEqual(['cancelled', 'cancelled']);
+    });
+
+    it('plant keine Einsätze für erledigte Aufträge', async () => {
+      const jobId = await newJob();
+      await as('dispatcher', 'POST', `/jobs/${jobId}/status`, { status: 'done' });
+      const response = await plan(jobId);
+      expect(response.statusCode).toBe(409);
+      expectMatchesContract('/jobs/{jobId}/visits', 'post', response);
+    });
+
+    it('zeigt Planung und Absage im Verlauf des Auftrags', async () => {
+      const jobId = await newJob();
+      const planned = (await plan(jobId)).json() as { id: string; version: number };
+      await as('dispatcher', 'PUT', `/visits/${planned.id}`, {
+        ...visit({ plannedStart: '2026-12-14T08:00:00Z' }),
+        version: planned.version,
+      });
+      await as('dispatcher', 'POST', `/visits/${planned.id}/cancel`, { reason: 'Verschoben' });
+
+      const history = await as('management', 'GET', `/jobs/${jobId}/history`);
+      expectMatchesContract('/jobs/{jobId}/history', 'get', history);
+      expect((history.json() as { items: unknown[] }).items).toMatchObject([
+        { action: 'created' },
+        { action: 'status_changed', toStatus: 'scheduled', reason: 'Einsatz geplant' },
+        { action: 'visit_planned', visitStart: '2026-12-14T07:00:00.000Z' },
+        {
+          action: 'visit_changed',
+          visitStart: '2026-12-14T08:00:00.000Z',
+          fields: ['plannedStart'],
+        },
+        { action: 'visit_cancelled', reason: 'Verschoben' },
+        { action: 'status_changed', toStatus: 'open' },
+      ]);
+    });
+  });
+
+  describe('Folgetermine von Technikern', () => {
+    const own = () => visit({ crewIds: [tech.technician], leadTechnicianId: tech.technician });
+
+    it('erlaubt einen Einsatz für einen selbst angelegten Auftrag', async () => {
+      const jobId = await newJob('technician');
+      expect((await plan(jobId, own(), 'technician')).statusCode).toBe(201);
+    });
+
+    it('erlaubt einen Folgetermin nach einem eigenen Einsatz', async () => {
+      const jobId = await newJob();
+      expect((await plan(jobId, own(), 'technician')).statusCode).toBe(403);
+      await plan(jobId, own());
+      expect(
+        (await plan(jobId, visit({ ...own(), plannedStart: '2026-12-16T07:00:00Z' }), 'technician'))
+          .statusCode,
+      ).toBe(201);
+    });
+
+    it('verlangt, dass der Techniker selbst dabei ist', async () => {
+      const jobId = await newJob('technician');
+      const response = await plan(
+        jobId,
+        visit({ crewIds: [tech.anna], leadTechnicianId: tech.anna }),
+        'technician',
+      );
+      expect(response.statusCode).toBe(403);
+      expectMatchesContract('/jobs/{jobId}/visits', 'post', response);
+    });
+
+    it('lässt Techniker Einsätze weder ansehen noch ändern oder absagen', async () => {
+      const jobId = await newJob('technician');
+      const created = (await plan(jobId, own(), 'technician')).json() as { id: string };
+      expect((await as('technician', 'GET', `/jobs/${jobId}/visits`)).statusCode).toBe(403);
+      expect(
+        (await as('technician', 'PUT', `/visits/${created.id}`, { ...own(), version: 1 }))
+          .statusCode,
+      ).toBe(403);
+      expect((await as('technician', 'POST', `/visits/${created.id}/cancel`, {})).statusCode).toBe(
+        403,
+      );
+    });
+  });
+});

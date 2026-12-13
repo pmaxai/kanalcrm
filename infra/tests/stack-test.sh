@@ -160,6 +160,10 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/legal-e
   "Ohne passende Rolle keine Rechtsträger"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/jobs")" "403" \
   "Ohne passende Rolle keine Aufträge"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/technicians")" "403" \
+  "Ohne passende Rolle keine Technikerliste"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/teams")" "403" \
+  "Ohne passende Rolle keine Teams"
 
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"

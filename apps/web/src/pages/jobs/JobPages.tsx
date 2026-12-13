@@ -31,7 +31,10 @@ import {
 import { formatCustomerRef } from '../../properties';
 import { hasRole, type Role } from '../../roles';
 import { useDebounced } from '../../useDebounced';
+import { VISIT_FIELD_LABELS } from '../../visits';
+import { formatVisitStart } from '../../viennaTime';
 import { JobForm, emptyJob, fromJob } from './JobForm';
+import { Visits } from './Visits';
 
 const STATUS_FILTERS: Record<string, { label: string; statuses?: JobStatus[] }> = {
   aktiv: { label: 'Aktive', statuses: ACTIVE_STATUSES },
@@ -269,8 +272,20 @@ function StatusActions({ job }: { job: Job }) {
   );
 }
 
+function visitTime(entry: JobHistoryEntry): string {
+  return entry.visitStart ? formatVisitStart(entry.visitStart) : '';
+}
+
 function historyText(entry: JobHistoryEntry): string {
   if (entry.action === 'created') return 'angelegt';
+  if (entry.action === 'visit_planned') return `Einsatz geplant für ${visitTime(entry)}`;
+  if (entry.action === 'visit_changed') {
+    const fields = (entry.fields ?? []).map((field) => VISIT_FIELD_LABELS[field] ?? field);
+    return `Einsatz geändert (${fields.join(', ')}), jetzt ${visitTime(entry)}`;
+  }
+  if (entry.action === 'visit_cancelled') {
+    return `Einsatz am ${visitTime(entry)} abgesagt${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
+  }
   if (entry.action === 'updated') {
     const fields = (entry.fields ?? []).map((field) => JOB_FIELD_LABELS[field] ?? field);
     return `geändert: ${fields.join(', ')}`;
@@ -373,6 +388,13 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
           <dd>{formatDateTime(job.createdAt)}</dd>
         </dl>
       </div>
+
+      <h2>Einsätze</h2>
+      <Visits
+        jobId={job.id}
+        canEdit={canEdit}
+        canPlan={['open', 'scheduled', 'in_progress'].includes(job.status)}
+      />
 
       <h2>Beschreibung</h2>
       <p className="notes">{job.description}</p>

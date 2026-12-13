@@ -2,11 +2,12 @@ import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
+import type { TeamInput, VisitInput } from '../visits';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { Property, PropertyInput } from '../properties';
 import type { Role } from '../roles';
 import { useApi } from './ApiProvider';
-import { retryUnlessClientError, unwrap } from './errors';
+import { ApiError, retryUnlessClientError, unwrap } from './errors';
 
 export type Me = components['schemas']['Me'];
 export type User = components['schemas']['User'];
@@ -31,6 +32,9 @@ export const queryKeys = {
   jobList: (filters: JobFilters) => ['jobs', 'list', filters] as const,
   job: (id: string) => ['jobs', 'detail', id] as const,
   jobHistory: (id: string) => ['jobs', 'history', id] as const,
+  jobVisits: (id: string) => ['jobs', 'visits', id] as const,
+  technicians: ['technicians'] as const,
+  teams: ['teams'] as const,
 };
 
 export interface JobFilters {
@@ -390,5 +394,112 @@ export function useChangeJobStatus(jobId: string) {
     mutationFn: async (body: { status: Exclude<JobStatus, 'invoiced'>; reason?: string }) =>
       unwrap(await api.POST('/jobs/{jobId}/status', { params: { path: { jobId } }, body })),
     onSuccess: saved,
+  });
+}
+
+export function useTechnicians() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.technicians,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/technicians', { signal })),
+  });
+}
+
+export function useTeams(enabled = true) {
+  const api = useApi();
+  return useQuery({
+    enabled,
+    queryKey: queryKeys.teams,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/teams', { signal })),
+  });
+}
+
+function useTeamsChanged() {
+  const queryClient = useQueryClient();
+  return () => void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
+}
+
+export function useSaveTeam(teamId?: string) {
+  const api = useApi();
+  const changed = useTeamsChanged();
+  return useMutation({
+    mutationFn: async (body: TeamInput & { version?: number }) =>
+      teamId
+        ? unwrap(
+            await api.PUT('/teams/{teamId}', {
+              params: { path: { teamId } },
+              body: { ...body, version: body.version ?? 1 },
+            }),
+          )
+        : unwrap(await api.POST('/teams', { body })),
+    onSuccess: changed,
+  });
+}
+
+export function useDeleteTeam(teamId: string) {
+  const api = useApi();
+  const changed = useTeamsChanged();
+  return useMutation({
+    mutationFn: async () => {
+      const { response } = await api.DELETE('/teams/{teamId}', { params: { path: { teamId } } });
+      if (!response.ok) throw new ApiError(response.status);
+    },
+    onSuccess: changed,
+  });
+}
+
+export function useJobVisits(jobId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.jobVisits(jobId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/jobs/{jobId}/visits', { params: { path: { jobId } }, signal })),
+  });
+}
+
+/** Planning changes the visits, often the job status, the history and other visits' conflicts. */
+function useVisitsChanged(jobId: string) {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs', 'visits'] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+    void queryClient.invalidateQueries({ queryKey: [...queryKeys.jobs, 'list'] });
+    void queryClient.invalidateQueries({ queryKey: ['visits'] });
+  };
+}
+
+export function usePlanVisit(jobId: string) {
+  const api = useApi();
+  const changed = useVisitsChanged(jobId);
+  return useMutation({
+    mutationFn: async (body: VisitInput) =>
+      unwrap(await api.POST('/jobs/{jobId}/visits', { params: { path: { jobId } }, body })),
+    onSuccess: changed,
+  });
+}
+
+export function useUpdateVisit(jobId: string) {
+  const api = useApi();
+  const changed = useVisitsChanged(jobId);
+  return useMutation({
+    mutationFn: async ({ visitId, ...body }: VisitInput & { version: number; visitId: string }) =>
+      unwrap(await api.PUT('/visits/{visitId}', { params: { path: { visitId } }, body })),
+    onSuccess: changed,
+  });
+}
+
+export function useCancelVisit(jobId: string) {
+  const api = useApi();
+  const changed = useVisitsChanged(jobId);
+  return useMutation({
+    mutationFn: async ({ visitId, reason }: { visitId: string; reason?: string }) =>
+      unwrap(
+        await api.POST('/visits/{visitId}/cancel', {
+          params: { path: { visitId } },
+          body: reason ? { reason } : {},
+        }),
+      ),
+    onSuccess: changed,
   });
 }

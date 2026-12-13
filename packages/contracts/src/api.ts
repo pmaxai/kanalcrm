@@ -449,6 +449,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/technicians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Techniker auflisten
+         * @description Alle Benutzer mit der Rolle Techniker, nach Name sortiert.
+         */
+        get: operations["listTechnicians"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Teams auflisten
+         * @description Teams als Vorlage für die Besetzung eines Einsatzes.
+         */
+        get: operations["listTeams"];
+        put?: never;
+        /**
+         * Team anlegen
+         * @description Nur für Admins. Mitglieder sind Techniker; der Standard-Einsatzleiter gehört zum Team.
+         */
+        post: operations["createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{teamId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Team ändern
+         * @description Ersetzt Name, Mitglieder und Standard-Einsatzleiter; mit `version` gegen fremde Änderungen.
+         */
+        put: operations["updateTeam"];
+        post?: never;
+        /**
+         * Team löschen
+         * @description Teams sind nur Vorlagen; geplante Einsätze behalten ihre Besetzung.
+         */
+        delete: operations["deleteTeam"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{jobId}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Einsätze eines Auftrags
+         * @description Alle Einsätze, auch abgesagte, nach Beginn sortiert, mit Überschneidungen.
+         */
+        get: operations["listJobVisits"];
+        put?: never;
+        /**
+         * Einsatz planen
+         * @description Plant einen Einsatz im 15-Minuten-Raster. Überschneidungen mit anderen Einsätzen der Besetzung
+         *     werden in `conflicts` gemeldet, aber nicht verhindert. Ein offener Auftrag wird „Geplant“.
+         *     Techniker planen nur eigene Folgetermine: mit sich selbst in der Besetzung und für Aufträge,
+         *     die sie angelegt haben oder bei denen sie schon im Einsatz waren. Erledigte, verrechnete und
+         *     stornierte Aufträge ergeben 409.
+         */
+        post: operations["planVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/visits/{visitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Einsatz ändern
+         * @description Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409.
+         */
+        put: operations["updateVisit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/visits/{visitId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Einsatz absagen
+         * @description Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter Auftrag wieder „Offen“.
+         */
+        post: operations["cancelVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1144,19 +1280,176 @@ export interface components {
             /** @description Name der Person, sonst Benutzername; `System` für Änderungen des CRM selbst. */
             actor: string;
             /**
-             * @description `created` (angelegt), `updated` (geändert) oder `status_changed` (Status geändert).
+             * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
+             *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
             toStatus?: components["schemas"]["JobStatus"];
             /** @description Grund, z. B. beim Stornieren. */
             reason?: string;
+            /**
+             * Format: date-time
+             * @description Bei Einsätzen der (neue) Beginn.
+             */
+            visitStart?: string;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
+        };
+        TechnicianRef: {
+            /**
+             * Format: uuid
+             * @description Kennung des Benutzers im CRM.
+             */
+            id: string;
+            /** @description Name, sonst Benutzername. */
+            displayName: string;
+        };
+        TechnicianList: {
+            items: components["schemas"]["TechnicianRef"][];
+        };
+        TeamInput: {
+            /** @description Name des Teams. */
+            name: string;
+            /** @description Mitglieder, nur Techniker. */
+            memberIds: string[];
+            /**
+             * Format: uuid
+             * @description Standard-Einsatzleiter, muss Mitglied sein.
+             */
+            defaultLeadTechnicianId?: string;
+        };
+        /** @description Team mit der zuletzt gelesenen Version. */
+        TeamUpdate: components["schemas"]["TeamInput"] & {
+            /** @description Version aus der letzten Antwort. */
+            version: number;
+        };
+        Team: {
+            /**
+             * Format: uuid
+             * @description Kennung des Teams.
+             */
+            id: string;
+            /** @description Name des Teams. */
+            name: string;
+            members: components["schemas"]["TechnicianRef"][];
+            defaultLeadTechnician?: components["schemas"]["TechnicianRef"];
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+        };
+        TeamList: {
+            items: components["schemas"]["Team"][];
+        };
+        /**
+         * @description `planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der App kommen später dazu.
+         * @enum {string}
+         */
+        VisitStatus: "planned" | "cancelled";
+        VisitInput: {
+            /**
+             * Format: date-time
+             * @description Beginn, im 15-Minuten-Raster.
+             */
+            plannedStart: string;
+            /** @description Dauer in Minuten. */
+            durationMinutes: number;
+            /** @description Besetzung, nur Techniker. */
+            crewIds: string[];
+            /**
+             * Format: uuid
+             * @description Einsatzleiter, gehört zur Besetzung.
+             */
+            leadTechnicianId: string;
+            /** @description Hinweis für die Techniker. */
+            notes?: string;
+        };
+        /** @description Einsatz mit der zuletzt gelesenen Version. */
+        VisitUpdate: components["schemas"]["VisitInput"] & {
+            /** @description Version aus der letzten Antwort. */
+            version: number;
+        };
+        VisitCancel: {
+            /** @description Grund der Absage. */
+            reason?: string;
+        };
+        /** @description Ein anderer geplanter Einsatz eines Technikers der Besetzung zur selben Zeit. */
+        VisitConflict: {
+            /**
+             * Format: uuid
+             * @description Der andere Einsatz.
+             */
+            visitId: string;
+            /**
+             * Format: uuid
+             * @description Sein Auftrag.
+             */
+            jobId: string;
+            /** @description Auftragsnummer. */
+            jobNumber: string;
+            technician: components["schemas"]["TechnicianRef"];
+            /**
+             * Format: date-time
+             * @description Beginn des anderen Einsatzes.
+             */
+            plannedStart: string;
+            /**
+             * Format: date-time
+             * @description Ende des anderen Einsatzes.
+             */
+            plannedEnd: string;
+        };
+        Visit: {
+            /**
+             * Format: uuid
+             * @description Kennung des Einsatzes.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Auftrag des Einsatzes.
+             */
+            jobId: string;
+            status: components["schemas"]["VisitStatus"];
+            /**
+             * Format: date-time
+             * @description Geplanter Beginn (UTC).
+             */
+            plannedStart: string;
+            /**
+             * Format: date-time
+             * @description Geplantes Ende (UTC).
+             */
+            plannedEnd: string;
+            /** @description Dauer in Minuten. */
+            durationMinutes: number;
+            /** @description Besetzung, der Einsatzleiter zuerst. */
+            crew: components["schemas"]["TechnicianRef"][];
+            leadTechnician: components["schemas"]["TechnicianRef"];
+            /** @description Hinweis für die Techniker. */
+            notes?: string;
+            /** @description Grund der Absage. */
+            cancellationReason?: string;
+            /** @description Überschneidungen; leer bei abgesagten Einsätzen. */
+            conflicts: components["schemas"]["VisitConflict"][];
+            /** @description Steigt mit jeder Änderung. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt: string;
+        };
+        VisitList: {
+            items: components["schemas"]["Visit"][];
         };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
@@ -1225,6 +1518,10 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Kennung des Teams. */
+        TeamId: string;
+        /** @description Kennung des Einsatzes. */
+        VisitId: string;
         /** @description Kennung des Auftrags im CRM. */
         JobId: string;
         /** @description Kennung des Rechtsträgers im CRM. */
@@ -2027,6 +2324,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listTechnicians: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Techniker. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicianList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Teams, nach Name sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamInput"];
+            };
+        };
+        responses: {
+            /** @description Team angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Teams. */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Teams. */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gelöscht. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJobVisits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Einsätze. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    planVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitInput"];
+            };
+        };
+        responses: {
+            /** @description Einsatz geplant. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cancelVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitCancel"];
+            };
+        };
+        responses: {
+            /** @description Abgesagt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
                 };
             };
             400: components["responses"]["BadRequest"];

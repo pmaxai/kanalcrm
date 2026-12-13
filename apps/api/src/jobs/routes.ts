@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Kysely, Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { SYSTEM_ACTOR, writeAudit } from '../audit.js';
@@ -307,7 +307,7 @@ export function registerJobRoutes(
         const number = await issueJobNumber(trx, clock());
         const { id } = await trx
           .insertInto('job')
-          .values({ ...columns(input, legalEntityId), number, status: 'open' })
+          .values({ ...columns(input, legalEntityId), number, status: 'open', created_by: actor })
           .returning('id')
           .executeTakeFirstOrThrow();
         const job = (await loadJob(trx, id)) as Job;
@@ -489,8 +489,15 @@ export function registerJobRoutes(
           'u.name',
           'u.username',
         ])
-        .where('a.entity_type', '=', 'job')
-        .where('a.entity_id', '=', params.jobId)
+        .where((eb) =>
+          eb.or([
+            eb.and([eb('a.entity_type', '=', 'job'), eb('a.entity_id', '=', params.jobId)]),
+            eb.and([
+              eb('a.entity_type', '=', 'visit'),
+              eb(sql<string>`a.changes->>'jobId'`, '=', params.jobId),
+            ]),
+          ]),
+        )
         .orderBy('a.id')
         .execute();
 
@@ -506,6 +513,29 @@ export function registerJobRoutes(
             action: 'status_changed' as const,
             fromStatus: status.before,
             toStatus: status.after,
+            reason: changes.reason as string | undefined,
+          });
+        }
+        if (row.action === 'visit.planned') {
+          const after = changes.after as { plannedStart: string };
+          return { ...base, action: 'visit_planned', visitStart: after.plannedStart };
+        }
+        if (row.action === 'visit.updated') {
+          const fields = Object.keys(changes)
+            .filter((key) => key !== 'jobId' && key !== 'plannedStartAfter')
+            .sort();
+          return {
+            ...base,
+            action: 'visit_changed',
+            visitStart: changes.plannedStartAfter as string,
+            fields,
+          };
+        }
+        if (row.action === 'visit.cancelled') {
+          return present({
+            ...base,
+            action: 'visit_cancelled' as const,
+            visitStart: changes.plannedStart as string,
             reason: changes.reason as string | undefined,
           });
         }
