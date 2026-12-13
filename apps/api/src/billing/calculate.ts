@@ -59,7 +59,11 @@ export function percentOf(cents: number, percent: number): number {
  * Line items of a visit, in the order they appear on the invoice. Only the start of work on site
  * decides the surcharge (PO decision, 13.12.2026).
  */
-export function calculate(period: PriceListPeriod, facts: BillingFacts): Calculation {
+export function calculate(
+  period: PriceListPeriod,
+  facts: BillingFacts,
+  discountPercent?: number,
+): Calculation {
   const workMinutes = Math.max(
     0,
     Math.ceil((facts.workEndedAt.getTime() - facts.workStartedAt.getTime()) / MINUTE),
@@ -112,18 +116,27 @@ export function calculate(period: PriceListPeriod, facts: BillingFacts): Calcula
   if (start.sunday) reasons.push('sunday');
   if (holiday) reasons.push('public_holiday');
 
-  if (reasons.length === 0 || period.surchargePercent === 0) {
-    return { workMinutes, lineItems: items, netTotalCents: net };
+  let total = net;
+  let surcharge: Calculation['surcharge'];
+  if (reasons.length > 0 && period.surchargePercent > 0) {
+    const labels = reasons.map((reason) =>
+      reason === 'night' ? 'nachts' : reason === 'sunday' ? 'Sonntag' : `Feiertag ${holiday}`,
+    );
+    const amount = percentOf(net, period.surchargePercent);
+    add('surcharge', `Zuschlag ${period.surchargePercent} % (${labels.join(', ')})`, 1, amount);
+    total += amount;
+    surcharge = { percent: period.surchargePercent, reasons, ...(holiday ? { holiday } : {}) };
   }
-  const labels = reasons.map((reason) =>
-    reason === 'night' ? 'nachts' : reason === 'sunday' ? 'Sonntag' : `Feiertag ${holiday}`,
-  );
-  const amount = percentOf(net, period.surchargePercent);
-  add('surcharge', `Zuschlag ${period.surchargePercent} % (${labels.join(', ')})`, 1, amount);
+  // A customer's discount applies last, on everything including the surcharge.
+  if (discountPercent) {
+    const amount = percentOf(total, discountPercent);
+    add('discount', `Abschlag ${discountPercent} %`, 1, -amount);
+    total -= amount;
+  }
   return {
     workMinutes,
     lineItems: items,
-    netTotalCents: net + amount,
-    surcharge: { percent: period.surchargePercent, reasons, ...(holiday ? { holiday } : {}) },
+    netTotalCents: total,
+    ...(surcharge ? { surcharge } : {}),
   };
 }

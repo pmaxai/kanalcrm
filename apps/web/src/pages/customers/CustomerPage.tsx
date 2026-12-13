@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/errors';
-import { useArchiveCustomer, useCustomer } from '../../api/queries';
+import { useArchiveCustomer, useCustomer, usePriceLists } from '../../api/queries';
 import {
   CUSTOMER_TYPE_LABELS,
   SALUTATION_LABELS,
@@ -138,6 +138,13 @@ function CustomerCard({ customer, canEdit }: { customer: Customer; canEdit: bool
           <dd>{yesNo(customer.collectiveInvoice)}</dd>
           <dt>Bestellnummer verpflichtend</dt>
           <dd>{yesNo(customer.purchaseOrderRequired)}</dd>
+          <dt>Sonderkondition</dt>
+          <dd>
+            <PricingText
+              priceListId={customer.priceListId}
+              discountPercent={customer.discountPercent}
+            />
+          </dd>
         </dl>
       </div>
 
@@ -185,4 +192,18 @@ function CustomerCard({ customer, canEdit }: { customer: Customer; canEdit: bool
       )}
     </section>
   );
+}
+
+function PricingText({
+  priceListId,
+  discountPercent,
+}: {
+  priceListId?: string;
+  discountPercent?: number;
+}) {
+  const lists = usePriceLists(true);
+  if (discountPercent) return <>Abschlag {discountPercent} %</>;
+  if (!priceListId) return <>Keine</>;
+  const list = lists.data?.items.find((item) => item.id === priceListId);
+  return <>Preisliste {list?.name ?? '…'}</>;
 }

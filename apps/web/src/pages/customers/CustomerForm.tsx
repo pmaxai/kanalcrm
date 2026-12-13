@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../api/errors';
+import { usePriceLists } from '../../api/queries';
 import { CheckboxField, Fieldset, TextField, type FieldErrors } from '../../components/fields';
 import {
   CUSTOMER_TYPES,
@@ -38,6 +39,10 @@ export interface CustomerFormValues {
   paymentTermDays: string;
   collectiveInvoice: boolean;
   purchaseOrderRequired: boolean;
+  /** Sonderkondition: keine, eigene Preisliste oder Abschlag in Prozent. */
+  pricing: 'none' | 'price_list' | 'discount';
+  priceListId: string;
+  discountPercent: string;
   notes: string;
   contacts: ContactValues[];
 }
@@ -62,6 +67,9 @@ export const emptyCustomer = (): CustomerFormValues => ({
   paymentTermDays: '',
   collectiveInvoice: false,
   purchaseOrderRequired: false,
+  pricing: 'none',
+  priceListId: '',
+  discountPercent: '',
   notes: '',
   contacts: [],
 });
@@ -84,6 +92,9 @@ export function fromCustomer(customer: Customer): CustomerFormValues {
     paymentTermDays: customer.paymentTermDays === undefined ? '' : String(customer.paymentTermDays),
     collectiveInvoice: customer.collectiveInvoice,
     purchaseOrderRequired: customer.purchaseOrderRequired,
+    pricing: customer.priceListId ? 'price_list' : customer.discountPercent ? 'discount' : 'none',
+    priceListId: customer.priceListId ?? '',
+    discountPercent: customer.discountPercent === undefined ? '' : String(customer.discountPercent),
     notes: customer.notes ?? '',
     contacts: customer.contacts.map((contact) => ({
       key: contact.id,
@@ -139,6 +150,11 @@ export function toInput(values: CustomerFormValues): CustomerInput {
       }
     : { companyName: given(values.companyName), vatId: given(values.vatId) };
   Object.assign(input, optional, {
+    priceListId: values.pricing === 'price_list' ? values.priceListId || undefined : undefined,
+    discountPercent:
+      values.pricing === 'discount' && values.discountPercent.trim()
+        ? Number(values.discountPercent)
+        : undefined,
     email: given(values.email),
     notes: given(values.notes),
     paymentTermDays: values.paymentTermDays.trim() ? Number(values.paymentTermDays) : undefined,
@@ -401,6 +417,8 @@ export function CustomerForm({
         />
       </Fieldset>
 
+      <PricingFields values={values} setValues={setValues} errors={errors} />
+
       <Fieldset legend="Kontaktpersonen">
         {values.contacts.length === 0 && <p className="hint">Noch keine Kontaktpersonen.</p>}
         {values.contacts.map((contact, index) => (
@@ -480,5 +498,83 @@ export function CustomerForm({
         <Link to={cancelTo}>Abbrechen</Link>
       </div>
     </form>
+  );
+}
+
+const PRICING_LABELS = {
+  none: 'Keine',
+  price_list: 'Eigene Preisliste',
+  discount: 'Abschlag',
+} as const;
+
+/** Sonderkondition: eigene Preisliste oder Abschlag, gilt für Aufträge mit diesem Rechnungsempfänger. */
+function PricingFields({
+  values,
+  setValues,
+  errors,
+}: {
+  values: CustomerFormValues;
+  setValues: (update: (current: CustomerFormValues) => CustomerFormValues) => void;
+  errors: FieldErrors;
+}) {
+  const lists = usePriceLists(false);
+  const name = useId();
+  const listSelect = useId();
+  const own = (lists.data?.items ?? []).filter((list) => !list.isDefault);
+  return (
+    <Fieldset legend="Sonderkondition">
+      <p className="hint">
+        Gilt, wenn der Kunde Rechnungsempfänger ist, und wird beim ersten Erfassen der Abrechnung am
+        Einsatz festgehalten.
+      </p>
+      <div className="radio-group">
+        {(['none', 'price_list', 'discount'] as const).map((pricing) => (
+          <label key={pricing} className="checkbox-field">
+            <input
+              type="radio"
+              name={name}
+              checked={values.pricing === pricing}
+              onChange={() => setValues((current) => ({ ...current, pricing }))}
+            />
+            {PRICING_LABELS[pricing]}
+          </label>
+        ))}
+      </div>
+      {values.pricing === 'price_list' && (
+        <div className="field">
+          <label htmlFor={listSelect}>Preisliste</label>
+          <select
+            id={listSelect}
+            value={values.priceListId}
+            onChange={(event) =>
+              setValues((current) => ({ ...current, priceListId: event.target.value }))
+            }
+          >
+            <option value="">– bitte wählen –</option>
+            {own.map((list) => (
+              <option key={list.id} value={list.id}>
+                {list.name}
+              </option>
+            ))}
+          </select>
+          {errors['/priceListId'] && <p className="field-error">{errors['/priceListId']}</p>}
+          {lists.data && own.length === 0 && (
+            <p className="hint">
+              Noch keine eigene Preisliste; Admins legen sie im Admin-Portal an.
+            </p>
+          )}
+        </div>
+      )}
+      {values.pricing === 'discount' && (
+        <TextField
+          className="field-narrow"
+          label="Abschlag in %"
+          type="number"
+          value={values.discountPercent}
+          onChange={(discountPercent) => setValues((current) => ({ ...current, discountPercent }))}
+          error={errors['/discountPercent']}
+        />
+      )}
+    </Fieldset>
   );
 }

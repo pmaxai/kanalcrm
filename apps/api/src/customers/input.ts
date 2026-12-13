@@ -37,6 +37,13 @@ const fields = {
     .optional(),
   collectiveInvoice: z.boolean(),
   purchaseOrderRequired: z.boolean(),
+  priceListId: z.uuid('Bitte eine Preisliste wählen.').optional(),
+  discountPercent: z
+    .number()
+    .int('Bitte ganze Prozent angeben.')
+    .min(1, 'Mindestens 1 %.')
+    .max(100, 'Höchstens 100 %.')
+    .optional(),
   notes: optionalText(2000),
   contacts: z.array(contact).max(50, 'Höchstens 50 Kontaktpersonen.'),
 };
@@ -48,6 +55,13 @@ type Fields = z.infer<z.ZodObject<typeof fields>>;
  * dropped, so switching the type in a form leaves no hidden leftovers.
  */
 function byType<T extends Fields>(value: T, ctx: z.RefinementCtx): T {
+  if (value.priceListId && value.discountPercent) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['discountPercent'],
+      message: 'Entweder eine eigene Preisliste oder ein Abschlag, nicht beides.',
+    });
+  }
   if (value.type === 'private') {
     if (!value.lastName) {
       ctx.addIssue({

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.11.0
+  version: 0.12.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -1858,6 +1858,17 @@ components:
         purchaseOrderRequired:
           type: boolean
           description: Aufträge brauchen eine Bestellnummer des Kunden.
+        priceListId:
+          type: string
+          format: uuid
+          description: |
+            Sonderkondition eigene Preisliste; nicht zusammen mit `discountPercent`. Nur das Büro
+            vergibt Sonderkonditionen.
+        discountPercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Sonderkondition Abschlag in Prozent auf den Nettogesamtbetrag einschließlich Zuschlag.
         notes:
           type: string
           maxLength: 2000
@@ -1946,6 +1957,13 @@ components:
         purchaseOrderRequired:
           type: boolean
           description: Bestellnummer verpflichtend.
+        priceListId:
+          type: string
+          format: uuid
+          description: Sonderkondition eigene Preisliste.
+        discountPercent:
+          type: integer
+          description: Sonderkondition Abschlag in Prozent.
         notes:
           type: string
           description: Interne Notizen.
@@ -3218,7 +3236,8 @@ components:
       type: string
       description: |
         `flat_rate` (Fixpreis), `no_success` (Kein Erfolg), `extra_quarter_hours` (weitere
-        Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag).
+        Viertelstunden), `mileage` (Kilometergeld), `custom` (freie Position), `surcharge` (Zuschlag),
+        `discount` (Abschlag als Sonderkondition, negativer Betrag).
       enum:
         - flat_rate
         - no_success
@@ -3226,6 +3245,7 @@ components:
         - mileage
         - custom
         - surcharge
+        - discount
     LineItem:
       type: object
       additionalProperties: false
@@ -3299,7 +3319,9 @@ components:
         priceList:
           type: object
           additionalProperties: false
-          description: Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt.
+          description: |
+            Preisliste und Preisstand der Berechnung; fehlt, wenn keine gilt. Beim ersten Erfassen
+            festgehalten: die eigene Preisliste des Rechnungsempfängers, sonst die Standard-Preisliste.
           required:
             - id
             - name
@@ -3332,9 +3354,14 @@ components:
             holiday:
               type: string
               description: Name des Feiertags, z. B. „Christtag“.
+        discountPercent:
+          type: integer
+          description: Abschlag des Rechnungsempfängers in Prozent, beim ersten Erfassen festgehalten.
         lineItems:
           type: array
-          description: Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, zuletzt der Zuschlag.
+          description: |
+            Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, dann Zuschlag und
+            zuletzt ein Abschlag.
           items:
             $ref: '#/components/schemas/LineItem'
         netTotalCents:
