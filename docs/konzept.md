@@ -137,7 +137,7 @@ Die Weboberfläche ist der Arbeitsplatz der Dispatcher: Anruf annehmen, Auftrag 
 
 - **Anrufannahme:** Bei einem Anruf öffnet sich die Kundenkarte. Bei unbekannter Nummer öffnet sich ein neuer Kunde mit vorbefüllter Nummer. Aus der Karte entsteht der Auftrag mit allen bekannten Daten.
 - **Aufträge:** Liste mit Filtern nach Status, Dringlichkeit, Techniker und Objekt. Die Detailansicht zeigt alle Rollen, Einsätze, Fotos, Dokumente, Rechnungen und den Verlauf.
-- **Disposition:** Tages- und Wochenplan pro Techniker. Einsätze werden per Ziehen zugewiesen, Teams als Vorlage übernommen und die Besetzung angepasst. Statusmeldungen aus der App erscheinen sofort.
+- **Disposition:** Tages- und Wochenplan aller Techniker, daneben die Aufträge ohne Einsatz. Einsätze werden per Ziehen oder ohne Maus über ein Formular eingeplant und verschoben, Überschneidungen sind markiert. Teams als Vorlage und die genaue Besetzung stellt der Dispatcher am Auftrag ein. Statusmeldungen aus der App erscheinen im Plan, sobald es die App gibt.
 - **Prüfkorb:** Rechnungen, die eine Prüfregel ausgelöst haben, warten hier auf Freigabe.
 - **Kunden und Objekte:** Stammdaten, Sonderkonditionen und die Einsatzhistorie jedes Objekts.
 - **Bereitschaftsplan:** Kalender, wer wann Bereitschaft hat.

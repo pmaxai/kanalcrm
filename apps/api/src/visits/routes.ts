@@ -6,12 +6,14 @@ import { writeAudit } from '../audit.js';
 import type { Database } from '../db/schema.js';
 import { optionalText } from '../fields.js';
 import { sendProblem, type Problem } from '../problem.js';
+import { loadJobSummaries } from '../jobs/routes.js';
 import { differences, present } from '../records.js';
 import { loadTechnicians, notTechnicians, technicianRef } from '../technicians.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
 
 type Visit = components['schemas']['Visit'];
 type VisitList = components['schemas']['VisitList'];
+type Schedule = components['schemas']['Schedule'];
 type VisitConflict = components['schemas']['VisitConflict'];
 type Db = Kysely<Database> | Transaction<Database>;
 
@@ -47,6 +49,21 @@ const visitInput = z.object(fields).strict();
 const visitUpdate = z.object({ ...fields, version: z.number().int().min(1) }).strict();
 const visitCancel = z.object({ reason: optionalText(500) }).strict();
 type VisitInput = z.infer<typeof visitInput>;
+
+const DAY = 24 * 60 * MINUTE;
+const instant = z.iso
+  .datetime({ offset: true, error: 'Bitte einen Zeitpunkt angeben.' })
+  .transform((value) => new Date(value));
+const scheduleQuery = z
+  .object({ from: instant, to: instant })
+  .refine((range) => range.to > range.from, {
+    path: ['to'],
+    message: 'Das Ende muss nach dem Beginn liegen.',
+  })
+  .refine((range) => range.to.getTime() - range.from.getTime() <= 15 * DAY, {
+    path: ['to'],
+    message: 'Höchstens 15 Tage auf einmal.',
+  });
 
 const jobParams = z.object({ jobId: z.uuid() });
 const visitParams = z.object({ visitId: z.uuid() });
@@ -91,10 +108,20 @@ async function conflicts(
   }));
 }
 
-async function loadVisits(db: Db, where: { jobId?: string; visitId?: string }): Promise<Visit[]> {
+async function loadVisits(
+  db: Db,
+  where: { jobId?: string; visitId?: string; plannedBetween?: { from: Date; to: Date } },
+): Promise<Visit[]> {
   let select = db.selectFrom('visit').selectAll().orderBy('planned_start').orderBy('created_at');
   if (where.jobId) select = select.where('job_id', '=', where.jobId);
   if (where.visitId) select = select.where('id', '=', where.visitId);
+  if (where.plannedBetween) {
+    const { from, to } = where.plannedBetween;
+    select = select
+      .where('status', '=', 'planned')
+      .where('planned_start', '<', to)
+      .where(sql<Date>`planned_start + duration_minutes * interval '1 minute'`, '>', from);
+  }
   const visits = await select.execute();
   if (visits.length === 0) return [];
   const crew = await db
@@ -220,6 +247,26 @@ function auditView(visit: Visit) {
 
 export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
   const { db } = deps;
+
+  app.get<{ Reply: Schedule | Problem }>(
+    '/visits',
+    { config: { roles: ['dispatcher', 'accounting', 'management'] } },
+    async (request, reply) => {
+      const query = parseOrReject(scheduleQuery, request.query, reply);
+      if (!query) return reply;
+      const visits = await loadVisits(db, { plannedBetween: query });
+      const jobs = await loadJobSummaries(
+        db,
+        visits.map((visit) => visit.jobId),
+      );
+      return {
+        items: visits.flatMap((visit) => {
+          const job = jobs.get(visit.jobId);
+          return job ? [{ visit, job }] : [];
+        }),
+      };
+    },
+  );
 
   app.get<{ Reply: VisitList | Problem }>(
     '/jobs/:jobId/visits',

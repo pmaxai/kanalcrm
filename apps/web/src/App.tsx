@@ -5,6 +5,7 @@ import { useMe } from './api/queries';
 import { RequireRole } from './auth/RequireRole';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { DispatchPage } from './pages/dispatch/DispatchPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
   EditLegalEntityPage,
@@ -44,6 +45,9 @@ export function App() {
         {me.data && (
           <nav className="app-nav" aria-label="Bereiche">
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/auftraege">Aufträge</NavLink>}
+            {hasRole(roles, ...CUSTOMER_READERS) && (
+              <NavLink to="/disposition">Disposition</NavLink>
+            )}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
@@ -78,6 +82,14 @@ export function App() {
         {me.data && (
           <Routes>
             <Route path="/" element={<StartPage roles={roles} />} />
+            <Route
+              path="/disposition"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <DispatchPage roles={roles} />
+                </RequireRole>
+              }
+            />
             <Route
               path="/auftraege"
               element={

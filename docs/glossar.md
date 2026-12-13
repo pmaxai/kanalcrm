@@ -62,6 +62,8 @@ Fachbegriffe auf Deutsch, ihre Namen im Code und was sie bedeuten. Fehlt ein Beg
 | Team                      | `Team`                       | Vorlage für eine Besetzung, mit Mitgliedern (`members`)                                                                                          |
 | Standard-Einsatzleiter    | `Team.defaultLeadTechnician` | Einsatzleiter, den die Team-Vorlage vorschlägt                                                                                                   |
 | Angelegt von              | `Job.created_by`             | Wer einen Auftrag angelegt hat; entscheidet, ob ein Techniker Folgetermine planen darf                                                           |
+| Dispositionsplan          | `Schedule`                   | Geplante Einsätze eines Zeitraums mit ihren Aufträgen (`GET /visits`); in der Oberfläche „Disposition“ mit Tag und Woche                         |
+| Ohne Einsatz              | `unplanned`                  | Auftrag ohne geplanten Einsatz; Filter in `GET /jobs`                                                                                            |
 | Techniker                 | `Technician`                 | Mitarbeiter im Außendienst                                                                                                                       |
 | Dispatcher                | `Dispatcher`                 | Mitarbeiter im Büro, der Aufträge annimmt und Einsätze zuweist                                                                                   |
 | Bereitschaft              | `OnCallShift`                | Zeitraum, in dem eine Person nachts oder am Wochenende Anrufe übernimmt                                                                          |

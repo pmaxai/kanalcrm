@@ -35,6 +35,8 @@ export const queryKeys = {
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   technicians: ['technicians'] as const,
   teams: ['teams'] as const,
+  schedule: (from: string, to: string) => ['visits', 'schedule', from, to] as const,
+  unplannedJobs: ['jobs', 'list', 'unplanned'] as const,
 };
 
 export interface JobFilters {
@@ -501,5 +503,60 @@ export function useCancelVisit(jobId: string) {
         }),
       ),
     onSuccess: changed,
+  });
+}
+
+/** Dispositionsplan (GET /visits): geplante Einsätze im Zeitraum mit Auftrag. */
+export function useSchedule(from: string, to: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.schedule(from, to),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/visits', { params: { query: { from, to } }, signal })),
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Offene und geplante Aufträge ohne geplanten Einsatz, neueste zuerst. */
+export function useUnplannedJobs() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.unplannedJobs,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/jobs', {
+          params: { query: { status: ['open', 'scheduled'], unplanned: true, limit: 100 } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Im Plan betrifft jede Änderung beliebige Aufträge: alles zu Aufträgen und Einsätzen neu laden. */
+function useScheduleChanged() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ['visits'] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+  };
+}
+
+export function useMoveVisit() {
+  const api = useApi();
+  const changed = useScheduleChanged();
+  return useMutation({
+    mutationFn: async ({ visitId, ...body }: VisitInput & { version: number; visitId: string }) =>
+      unwrap(await api.PUT('/visits/{visitId}', { params: { path: { visitId } }, body })),
+    onSettled: changed,
+  });
+}
+
+export function usePlanJob() {
+  const api = useApi();
+  const changed = useScheduleChanged();
+  return useMutation({
+    mutationFn: async ({ jobId, ...body }: VisitInput & { jobId: string }) =>
+      unwrap(await api.POST('/jobs/{jobId}/visits', { params: { path: { jobId } }, body })),
+    onSettled: changed,
   });
 }

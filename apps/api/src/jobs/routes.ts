@@ -22,6 +22,7 @@ import {
 
 type Job = components['schemas']['Job'];
 type JobList = components['schemas']['JobList'];
+type JobSummary = components['schemas']['JobSummary'];
 type JobHistory = components['schemas']['JobHistory'];
 type JobHistoryEntry = components['schemas']['JobHistoryEntry'];
 type Db = Kysely<Database> | Transaction<Database>;
@@ -47,6 +48,10 @@ const listQuery = z.object({
   urgency: z.enum(['emergency', 'today', 'normal']).optional(),
   customerId: z.uuid().optional(),
   propertyId: z.uuid().optional(),
+  unplanned: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
@@ -238,6 +243,29 @@ function contentView(job: Job) {
   return content;
 }
 
+function jobSummary(row: JobRow): JobSummary {
+  return present({
+    id: row.id,
+    number: row.number,
+    status: row.status,
+    urgency: row.urgency,
+    problemArea: row.problem_area,
+    client: { id: row.client_id, number: row.client_number, displayName: row.client_name },
+    property: propertyRef(row),
+    unit: unitRef(row),
+    createdAt: row.created_at.toISOString(),
+  }) as JobSummary;
+}
+
+/** Job summaries by id, e.g. for the dispatch board. */
+export async function loadJobSummaries(db: Db, ids: string[]): Promise<Map<string, JobSummary>> {
+  if (ids.length === 0) return new Map();
+  const rows = await selectJobs(db)
+    .where('j.id', 'in', [...new Set(ids)])
+    .execute();
+  return new Map(rows.map((row) => [row.id, jobSummary(row)]));
+}
+
 export function registerJobRoutes(
   app: FastifyInstance,
   deps: { db: Kysely<Database>; clock: () => Date },
@@ -273,23 +301,21 @@ export function registerJobRoutes(
           ]),
         );
       }
+      if (query.unplanned) {
+        select = select.where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('visit as v')
+                .select('v.id')
+                .whereRef('v.job_id', '=', 'j.id')
+                .where('v.status', '=', 'planned'),
+            ),
+          ),
+        );
+      }
       const rows = await select.orderBy('j.created_at', 'desc').limit(query.limit).execute();
 
-      return {
-        items: rows.map((row) =>
-          present({
-            id: row.id,
-            number: row.number,
-            status: row.status,
-            urgency: row.urgency,
-            problemArea: row.problem_area,
-            client: { id: row.client_id, number: row.client_number, displayName: row.client_name },
-            property: propertyRef(row),
-            unit: unitRef(row),
-            createdAt: row.created_at.toISOString(),
-          }),
-        ),
-      } as JobList;
+      return { items: rows.map(jobSummary) } as JobList;
     },
   );
 

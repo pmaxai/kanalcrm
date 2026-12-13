@@ -545,6 +545,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dispositionsplan
+         * @description Geplante Einsätze, die in den Zeitraum fallen oder hineinreichen, jeweils mit Auftrag und
+         *     Überschneidungen. Abgesagte Einsätze fehlen. Höchstens 15 Tage auf einmal.
+         */
+        get: operations["getSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}": {
         parameters: {
             query?: never;
@@ -1448,6 +1469,13 @@ export interface components {
              */
             updatedAt: string;
         };
+        ScheduleEntry: {
+            visit: components["schemas"]["Visit"];
+            job: components["schemas"]["JobSummary"];
+        };
+        Schedule: {
+            items: components["schemas"]["ScheduleEntry"][];
+        };
         VisitList: {
             items: components["schemas"]["Visit"][];
         };
@@ -2164,6 +2192,8 @@ export interface operations {
                 customerId?: string;
                 /** @description Nur Aufträge an diesem Objekt. */
                 propertyId?: string;
+                /** @description Mit `true` nur Aufträge ohne geplanten Einsatz, etwa für den Dispositionsplan. */
+                unplanned?: boolean;
                 /** @description Höchstzahl der Treffer. */
                 limit?: number;
             };
@@ -2519,6 +2549,34 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getSchedule: {
+        parameters: {
+            query: {
+                /** @description Beginn des Zeitraums (einschließlich). */
+                from: string;
+                /** @description Ende des Zeitraums (ausschließlich). */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einsätze nach Beginn sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     updateVisit: {
