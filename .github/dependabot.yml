@@ -9,3 +9,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: docker
+    directory: /infra/images/keycloak
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /infra
+    schedule:
+      interval: weekly

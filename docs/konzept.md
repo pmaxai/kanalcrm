@@ -34,6 +34,7 @@ Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind get
 
 | Datum      | Thema               | Entscheidung                                                                                                                      | Begründung                                                                                                |
 | ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 13.12.2026 | Basisdienste        | Keycloak als Login-Dienst, Caddy mit interner Zertifizierungsstelle, PostgreSQL 18 mit Sortierung de-AT                           | Ausgereift und gut dokumentiert; HTTPS ohne öffentliche Adresse; deutsche Namen richtig sortiert          |
 | 13.12.2026 | Repo                | Öffentlich, ohne Branch-Schutz und ohne automatisches Löschen von Branches                                                        | Kostenlose CI-Runner und Schutz vor eingecheckten Zugangsdaten; Merge nur nach grüner CI per Vereinbarung |
 | 13.12.2026 | Konzept             | Das Repo ist die maßgebliche Fassung, das Claude Doc eine Lesekopie                                                               | Eine Quelle für Agents und Menschen                                                                       |
 | 13.12.2026 | Abnahme             | Der Coding Agent merged nach grünen Prüfungen selbst, der Product Owner prüft keine PRs                                           | Die Tests sind die Abnahme                                                                                |
@@ -352,7 +353,7 @@ iPhones, Büro und Laptops kommen nur über das VPN-Gateway ins private Netz. Vo
 | API (TypeScript)                                 | Geschäftslogik, eine Schnittstelle für Web und App                                                   |
 | Worker (TypeScript)                              | PDFs, E-Mails über Microsoft 365 (Graph API), Push-Nachrichten, Exporte, Warteschlange in PostgreSQL |
 | Weboberfläche (TypeScript, React)                | Büro und Admin-Portal                                                                                |
-| Login-Dienst (Keycloak oder Zitadel)             | Firmenkonten, Zwei-Faktor-Anmeldung                                                                  |
+| Login-Dienst (Keycloak)                          | Firmenkonten, Zwei-Faktor-Anmeldung                                                                  |
 | PostgreSQL                                       | Alle Geschäftsdaten                                                                                  |
 | Dateispeicher                                    | Fotos, Videos und PDFs auf einem eigenen Volume der VM                                               |
 | PDF-Dienst (z. B. Gotenberg)                     | Rechnungen und Berichte als PDF/A aus HTML-Vorlagen                                                  |
@@ -464,7 +465,7 @@ Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonan
 - [x] Login: Soll die Anmeldung über Microsoft 365 (Entra ID) laufen statt über einen eigenen Login-Dienst? Nein, da nicht jeder Mitarbeiter ein Microsoft Konto haben wird.
 - [ ] Zuschlag bei Einsätzen über 7 oder 18 Uhr hinweg: Zählt die Ankunftszeit, oder wird anteilig gerechnet?
 - [ ] Mosyle: Hosting-Region und Auftragsverarbeitungsvertrag (mit Standardvertragsklauseln) prüfen.
-- [ ] Login-Dienst: Keycloak oder Zitadel festlegen.
+- [x] Login-Dienst: Keycloak (ADR 0011).
 - [ ] Apple: Mitgliedschaft im Apple Developer Program, Zugang zu App Store Connect und Apple Business Manager, API-Schlüssel für die CI.
 - [x] GitHub: Das Repo ist öffentlich, Branch-Schutz und automatisches Löschen von Branches sind bewusst weggelassen (ADR 0010).
 

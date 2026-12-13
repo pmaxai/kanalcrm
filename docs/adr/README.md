@@ -16,3 +16,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0008](0008-abnahme-durch-pruefungen.md)             | Abnahme durch Prüfungen, der Agent merged selbst   | Angenommen, teilweise ersetzt durch 0010 |
 | [0009](0009-auslieferung.md)                         | Auslieferung als Container-Images und App-Builds   | Angenommen                               |
 | [0010](0010-oeffentliches-repo.md)                   | Öffentliches Repo ohne Branch-Schutz               | Angenommen                               |
+| [0011](0011-basisdienste.md)                         | Basisdienste Keycloak, Caddy und PostgreSQL 18     | Angenommen                               |
