@@ -1,11 +1,15 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
     Fehler kommen als `application/problem+json` (RFC 9457).
+
+    Rechte: Jede Operation mit Login nennt in `x-roles`, wer sie aufrufen darf. `any` heißt jeder
+    angemeldete Benutzer, sonst braucht es mindestens eine der genannten Rollen. Alle anderen
+    bekommen 403.
   license:
     name: Proprietär, alle Rechte vorbehalten
     identifier: LicenseRef-Proprietary
@@ -19,6 +23,8 @@ tags:
     description: Betriebszustand des Dienstes
   - name: identity
     description: Angemeldeter Benutzer
+  - name: users
+    description: Benutzer und Rollen, nur für Admins
 paths:
   /health:
     get:
@@ -47,7 +53,11 @@ paths:
         - identity
       operationId: getMe
       summary: Angemeldeten Benutzer abfragen
-      description: Liefert die Identität aus dem Zugriffstoken. Dient Weboberfläche und App als Login-Prüfung.
+      description: |
+        Liefert die Identität aus dem Zugriffstoken und die Rollen im CRM. Dient Weboberfläche und App
+        als Login-Prüfung. Beim ersten Aufruf legt das CRM den Benutzer ohne Rolle an; Name und E-Mail
+        übernimmt es bei jedem Aufruf aus dem Token.
+      x-roles: any
       responses:
         '200':
           description: Der Benutzer ist angemeldet.
@@ -57,6 +67,60 @@ paths:
                 $ref: '#/components/schemas/Me'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /users:
+    get:
+      tags:
+        - users
+      operationId: listUsers
+      summary: Benutzer auflisten
+      description: Alle Benutzer, die sich schon einmal angemeldet haben, mit ihren Rollen.
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Liste der Benutzer, nach Name sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /users/{userId}/roles:
+    put:
+      tags:
+        - users
+      operationId: setUserRoles
+      summary: Rollen eines Benutzers setzen
+      description: Ersetzt die Rollen eines Benutzers. Der letzte Admin kann die Rolle Admin nicht abgeben.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRoles'
+      responses:
+        '200':
+          description: Rollen gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     bearerAuth:
@@ -64,9 +128,42 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Zugriffstoken des Login-Dienstes (Keycloak, Realm kanalcrm, Zielgruppe crm-api).
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Kennung des Benutzers im CRM.
+      schema:
+        type: string
+        format: uuid
   responses:
+    BadRequest:
+      description: Die Anfrage ist unvollständig oder ungültig.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unauthorized:
       description: Kein oder kein gültiges Zugriffstoken.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Angemeldet, aber ohne passende Rolle.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Nicht gefunden.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Widerspricht dem aktuellen Stand, z. B. einer fachlichen Regel.
       content:
         application/problem+json:
           schema:
@@ -90,6 +187,7 @@ components:
       required:
         - subject
         - username
+        - roles
       properties:
         subject:
           type: string
@@ -104,6 +202,72 @@ components:
           type: string
           format: email
           description: E-Mail-Adresse, falls hinterlegt.
+        roles:
+          $ref: '#/components/schemas/RoleList'
+    Role:
+      type: string
+      description: |
+        Rolle im CRM: `admin` (Admin), `dispatcher` (Dispatcher), `technician` (Techniker),
+        `accounting` (Buchhaltung), `management` (Geschäftsführung).
+      enum:
+        - admin
+        - dispatcher
+        - technician
+        - accounting
+        - management
+    RoleList:
+      type: array
+      description: Rollen ohne Wiederholung, in der Reihenfolge der Aufzählung `Role`.
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/Role'
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - roles
+        - lastSignInAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        username:
+          type: string
+          description: Benutzername im Login-Dienst.
+        name:
+          type: string
+          description: Vollständiger Name, falls hinterlegt.
+        email:
+          type: string
+          format: email
+          description: E-Mail-Adresse, falls hinterlegt.
+        roles:
+          $ref: '#/components/schemas/RoleList'
+        lastSignInAt:
+          type: string
+          format: date-time
+          description: Letzte Anmeldung (UTC).
+    UserList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+    UserRoles:
+      type: object
+      additionalProperties: false
+      required:
+        - roles
+      properties:
+        roles:
+          $ref: '#/components/schemas/RoleList'
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.

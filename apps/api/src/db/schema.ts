@@ -14,6 +14,21 @@ export interface AuditLogTable {
   changes: ColumnType<unknown, string, never>;
 }
 
+/** A person who signed in at least once. Roles live in the CRM, accounts in the login service. */
+export interface AppUserTable {
+  id: Generated<string>;
+  /** Subject in the login service, stable across renames */
+  subject: string;
+  username: string;
+  name: string | null;
+  email: string | null;
+  /** Subset of ROLES, stored in their canonical order */
+  roles: ColumnType<string[], string[] | undefined, string[]>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  last_sign_in_at: ColumnType<Date, Date | undefined, Date>;
+}
+
 export interface Database {
   audit_log: AuditLogTable;
+  app_user: AppUserTable;
 }

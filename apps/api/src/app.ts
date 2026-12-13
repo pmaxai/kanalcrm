@@ -4,24 +4,42 @@ import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
 import { isDatabaseReachable } from './db/database.js';
 import type { Database } from './db/schema.js';
-import { sendProblem, type Problem } from './problem.js';
+import { sendProblem } from './problem.js';
+import { hasAnyRole, normalizeRoles, type Access, type Role } from './roles.js';
+import { registerMeRoutes } from './routes/me.js';
+import { registerUserRoutes } from './routes/users.js';
 
 type Health = components['schemas']['Health'];
-type Me = components['schemas']['Me'];
+
+/** The signed-in user as stored in the CRM, loaded for every route that needs a role. */
+export interface CurrentUser {
+  id: string;
+  subject: string;
+  roles: Role[];
+}
 
 declare module 'fastify' {
   interface FastifyContextConfig {
-    /** Routes are protected by default; only routes marked public skip the token check. */
+    /** Routes need a token by default; only routes marked public skip the check. */
     public?: boolean;
+    /** Who may call the route. Every non-public route must declare it (contract: x-roles). */
+    roles?: Access;
   }
   interface FastifyRequest {
     identity: Identity | null;
+    currentUser: CurrentUser | null;
+  }
+  interface FastifyInstance {
+    /** Declared access per route, "GET /users" → ['admin'], to compare with the contract. */
+    routeAccess: Map<string, Access | 'public'>;
   }
 }
 
 export interface AppDependencies {
   db: Kysely<Database>;
   verifyToken: TokenVerifier;
+  /** Usernames that become admin on sign-in while there is no admin yet */
+  initialAdmins?: ReadonlySet<string>;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -41,10 +59,24 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   });
 
   app.decorateRequest('identity', null);
+  app.decorateRequest('currentUser', null);
+  app.decorate('routeAccess', new Map());
 
-  // Default deny: every request needs a valid access token unless the route is public.
+  // Every route states who may call it; a forgotten declaration stops the API from starting.
+  app.addHook('onRoute', (route) => {
+    const config = route.config ?? {};
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    const access = config.public === true ? 'public' : config.roles;
+    if (access === undefined) {
+      throw new Error(`Route ${methods.join(',')} ${route.url} legt keine Rollen fest.`);
+    }
+    for (const method of methods) app.routeAccess.set(`${method} ${route.url}`, access);
+  });
+
+  // Default deny: a valid access token, and for most routes one of the declared roles.
   app.addHook('onRequest', async (request, reply) => {
-    if (request.routeOptions.config.public === true) return;
+    const config = request.routeOptions.config;
+    if (config.public === true) return;
 
     const header = request.headers.authorization;
     const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : undefined;
@@ -60,13 +92,40 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       }
       throw error;
     }
+
+    // Unknown paths have no declaration and end in the not-found handler.
+    const access = config.roles;
+    if (access === undefined || access === 'any') return;
+
+    const user = await deps.db
+      .selectFrom('app_user')
+      .select(['id', 'subject', 'roles'])
+      .where('subject', '=', request.identity.subject)
+      .executeTakeFirst();
+    if (!user || !hasAnyRole(user.roles, access)) {
+      return sendProblem(
+        reply,
+        403,
+        'Keine Berechtigung',
+        'Für diese Aktion fehlt die passende Rolle.',
+      );
+    }
+    request.currentUser = { ...user, roles: normalizeRoles(user.roles) };
     return undefined;
   });
 
   app.setNotFoundHandler((_request, reply) => sendProblem(reply, 404, 'Nicht gefunden'));
 
   app.setErrorHandler((error, request, reply) => {
-    request.log.error({ err: error }, 'request failed');
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status !== undefined && status >= 400 && status < 500) {
+      // Malformed JSON, wrong content type and the like: the client's mistake, not ours.
+      return sendProblem(reply, status, 'Ungültige Anfrage');
+    }
+    // Only name, code and message: database errors carry values in other fields (e.g. detail).
+    const { name, message } = error as Error;
+    const code = (error as { code?: unknown }).code;
+    request.log.error({ error: { name, code, message } }, 'request failed');
     return sendProblem(reply, 500, 'Interner Fehler');
   });
 
@@ -75,14 +134,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     return reply.code(reachable ? 200 : 503).send({ status: reachable ? 'ok' : 'degraded' });
   });
 
-  app.get<{ Reply: Me | Problem }>('/me', async (request, reply) => {
-    const identity = request.identity;
-    if (!identity) return sendProblem(reply, 401, 'Nicht angemeldet');
-    const me: Me = { subject: identity.subject, username: identity.username };
-    if (identity.name !== undefined) me.name = identity.name;
-    if (identity.email !== undefined) me.email = identity.email;
-    return reply.send(me);
-  });
+  registerMeRoutes(app, { db: deps.db, initialAdmins: deps.initialAdmins ?? new Set() });
+  registerUserRoutes(app, { db: deps.db });
 
   return app;
 }

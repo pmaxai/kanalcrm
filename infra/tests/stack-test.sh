@@ -149,6 +149,9 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/me")" "
   "API akzeptiert ein echtes Keycloak-Token"
 expect_eq "$(jq -r '"\(.username) \(.subject)"' "$body_file")" "ci-techniker $user_id" \
   "API erkennt den angemeldeten Benutzer"
+expect_eq "$(jq -c .roles "$body_file")" "[]" "Neuer Benutzer hat im CRM noch keine Rolle"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/users")" "403" \
+  "Ohne Rolle Admin keine Benutzerliste"
 
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"

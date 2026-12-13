@@ -78,6 +78,24 @@ a:focus-visible {
   text-decoration: none;
 }
 
+.app-nav {
+  display: flex;
+  gap: 1.25rem;
+  margin-right: auto;
+  margin-left: 2rem;
+}
+
+.app-nav a {
+  color: inherit;
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.app-nav a.active {
+  border-bottom-color: var(--color-brand-contrast);
+}
+
 .account {
   display: flex;
   align-items: center;
@@ -119,4 +137,57 @@ a:focus-visible {
   border-radius: var(--radius);
   background: var(--color-surface);
   text-align: center;
+}
+
+.lead {
+  color: var(--color-muted);
+  max-width: 48rem;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.data-table thead th {
+  font-weight: 600;
+  background: var(--color-background);
+}
+
+.data-table tbody th {
+  font-weight: 500;
+}
+
+.data-table .center {
+  text-align: center;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.error-text {
+  color: var(--color-alert);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -13,6 +13,8 @@ const envSchema = z.object({
   OIDC_ISSUER: z.url().optional(),
   OIDC_JWKS_URL: z.url(),
   OIDC_AUDIENCE: z.string().min(1).default('crm-api'),
+  /** Comma-separated usernames that become admin on sign-in while there is no admin yet */
+  CRM_INITIAL_ADMINS: z.string().default(''),
 });
 
 export interface DatabaseConfig {
@@ -35,6 +37,7 @@ export interface Config {
   logLevel: z.infer<typeof envSchema>['LOG_LEVEL'];
   database: DatabaseConfig;
   oidc: OidcConfig;
+  initialAdmins: ReadonlySet<string>;
 }
 
 export class ConfigError extends Error {
@@ -70,5 +73,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       jwksUrl: e.OIDC_JWKS_URL,
       audience: e.OIDC_AUDIENCE,
     },
+    initialAdmins: new Set(
+      e.CRM_INITIAL_ADMINS.split(',')
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0),
+    ),
   };
 }

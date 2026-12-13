@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { expectMatchesContract } from './helpers/contract.js';
-import { createTestDatabase, type TestDatabase } from './helpers/database.js';
+import { createMigratedDatabase, type TestDatabase } from './helpers/database.js';
 import { createForeignSigner, createTestSigner, type TestSigner } from './helpers/tokens.js';
 
 describe('GET /me and token checks', () => {
@@ -11,7 +11,7 @@ describe('GET /me and token checks', () => {
   let app: FastifyInstance;
 
   beforeAll(async () => {
-    database = await createTestDatabase();
+    database = await createMigratedDatabase();
     signer = await createTestSigner();
     app = buildApp({ db: database.db, verifyToken: signer.verifier });
   });
@@ -45,6 +45,7 @@ describe('GET /me and token checks', () => {
       username: 'max.muster',
       name: 'Test Technikerin',
       email: 'technikerin@example.test',
+      roles: [],
     });
     expectMatchesContract('/me', 'get', response);
   });
@@ -53,7 +54,7 @@ describe('GET /me and token checks', () => {
     const token = await signer.sign({ name: undefined, email: undefined });
     const response = await getMe(`Bearer ${token}`);
     expect(response.statusCode).toBe(200);
-    expect(Object.keys(response.json() as object).sort()).toEqual(['subject', 'username']);
+    expect(Object.keys(response.json() as object).sort()).toEqual(['roles', 'subject', 'username']);
   });
 
   it('rejects a request without token', async () => {

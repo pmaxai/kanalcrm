@@ -79,4 +79,4 @@ Diese Regeln gelten immer. Tests sichern sie ab.
 - `pnpm test`: Tests aller Apps; die API testet mit einem eingebetteten PostgreSQL, ohne Docker
 - CI zusätzlich: Suche nach Geheimnissen (Gitleaks), der ganze Server-Stack mit echten Containern (`infra/tests/stack-test.sh`) und ein Browser-Test der Anmeldung mit Playwright (`infra/tests/browser-test.sh`)
 - Mit jeder neuen App kommen deren Typprüfung und Tests in `pnpm check`, `pnpm test` und in die CI.
-- Neue API-Endpunkte: erst Vertrag, dann `pnpm contracts:generate`, dann Umsetzung mit Vertragstest ([ADR 0012](docs/adr/0012-api-fastify-kysely.md)).
+- Neue API-Endpunkte: erst Vertrag mit Rollen in `x-roles`, dann `pnpm contracts:generate`, dann Umsetzung mit Vertragstest ([ADR 0012](docs/adr/0012-api-fastify-kysely.md), [ADR 0014](docs/adr/0014-rollen-im-crm.md)).

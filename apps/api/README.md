@@ -4,10 +4,18 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 
 ## Endpunkte
 
-| Pfad          | Login | Zweck                                                           |
-| ------------- | ----- | --------------------------------------------------------------- |
-| `GET /health` | nein  | `ok`, wenn die Datenbank erreichbar ist, sonst `degraded` (503) |
-| `GET /me`     | ja    | Identität des angemeldeten Benutzers aus dem Zugriffstoken      |
+| Pfad                        | Rollen         | Zweck                                                           |
+| --------------------------- | -------------- | --------------------------------------------------------------- |
+| `GET /health`               | ohne Login     | `ok`, wenn die Datenbank erreichbar ist, sonst `degraded` (503) |
+| `GET /me`                   | jede Anmeldung | Identität und Rollen; legt den Benutzer beim ersten Aufruf an   |
+| `GET /users`                | Admin          | Alle Benutzer mit Rollen                                        |
+| `PUT /users/{userId}/roles` | Admin          | Rollen setzen; der letzte Admin bleibt Admin                    |
+
+## Rechte
+
+Jede Route nennt in `config.roles`, wer sie aufrufen darf: `'any'` für jede Anmeldung oder eine Liste von Rollen. Fehlt die Angabe, startet die API nicht. Der Vertrag nennt dieselben Rollen in `x-roles`; ein Test gleicht beides ab ([ADR 0014](../../docs/adr/0014-rollen-im-crm.md)). Ohne passende Rolle antwortet die API mit 403.
+
+Den ersten Admin legt `CRM_INITIAL_ADMINS` fest (Benutzernamen, durch Komma getrennt), aber nur, solange es noch keinen Admin gibt.
 
 Die vollständige Beschreibung steht im [Vertrag](../../packages/contracts/openapi.yaml).
 
@@ -19,6 +27,9 @@ Die vollständige Beschreibung steht im [Vertrag](../../packages/contracts/opena
 | `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
 | `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
 | `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |
+| `src/routes/`   | Endpunkte, je Bereich eine Datei                       |
+| `src/roles.ts`  | Rollen und Rechteprüfung                               |
+| `src/audit.ts`  | Einträge ins Audit-Log                                 |
 | `src/db/`       | Datenbankzugang, Tabellentypen, Migrationen            |
 | `test/`         | Tests mit eingebettetem PostgreSQL und Vertragsprüfung |
 
@@ -26,7 +37,8 @@ Die vollständige Beschreibung steht im [Vertrag](../../packages/contracts/opena
 
 1. Endpunkt im Vertrag `packages/contracts/openapi.yaml` beschreiben.
 2. `pnpm contracts:generate` erzeugt die Typen.
-3. Route in `src/app.ts` (oder einem eigenen Modul) umsetzen. Ohne `config: { public: true }` verlangt sie ein Login.
+3. Route in einem Modul unter `src/routes/` umsetzen und in `src/app.ts` eintragen. Rollen in `config.roles` wie im Vertrag (`x-roles`); `config: { public: true }` nur für Routen ohne Login.
+   Änderungen an Aufträgen, Rechnungen, Dokumenten und Stammdaten in derselben Transaktion mit `writeAudit` protokollieren.
 4. Tests schreiben, jede Antwort mit `expectMatchesContract` gegen den Vertrag prüfen.
 5. Neue Tabellen nur über eine neue Migration in `src/db/migrations/`, eingetragen in `src/db/migrate.ts`.
 

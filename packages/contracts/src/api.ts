@@ -33,10 +33,52 @@ export interface paths {
         };
         /**
          * Angemeldeten Benutzer abfragen
-         * @description Liefert die Identität aus dem Zugriffstoken. Dient Weboberfläche und App als Login-Prüfung.
+         * @description Liefert die Identität aus dem Zugriffstoken und die Rollen im CRM. Dient Weboberfläche und App
+         *     als Login-Prüfung. Beim ersten Aufruf legt das CRM den Benutzer ohne Rolle an; Name und E-Mail
+         *     übernimmt es bei jedem Aufruf aus dem Token.
          */
         get: operations["getMe"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Benutzer auflisten
+         * @description Alle Benutzer, die sich schon einmal angemeldet haben, mit ihren Rollen.
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{userId}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rollen eines Benutzers setzen
+         * @description Ersetzt die Rollen eines Benutzers. Der letzte Admin kann die Rolle Admin nicht abgeben.
+         */
+        put: operations["setUserRoles"];
         post?: never;
         delete?: never;
         options?: never;
@@ -67,6 +109,43 @@ export interface components {
              * @description E-Mail-Adresse, falls hinterlegt.
              */
             email?: string;
+            roles: components["schemas"]["RoleList"];
+        };
+        /**
+         * @description Rolle im CRM: `admin` (Admin), `dispatcher` (Dispatcher), `technician` (Techniker),
+         *     `accounting` (Buchhaltung), `management` (Geschäftsführung).
+         * @enum {string}
+         */
+        Role: "admin" | "dispatcher" | "technician" | "accounting" | "management";
+        /** @description Rollen ohne Wiederholung, in der Reihenfolge der Aufzählung `Role`. */
+        RoleList: components["schemas"]["Role"][];
+        User: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            /** @description Benutzername im Login-Dienst. */
+            username: string;
+            /** @description Vollständiger Name, falls hinterlegt. */
+            name?: string;
+            /**
+             * Format: email
+             * @description E-Mail-Adresse, falls hinterlegt.
+             */
+            email?: string;
+            roles: components["schemas"]["RoleList"];
+            /**
+             * Format: date-time
+             * @description Letzte Anmeldung (UTC).
+             */
+            lastSignInAt: string;
+        };
+        UserList: {
+            items: components["schemas"]["User"][];
+        };
+        UserRoles: {
+            roles: components["schemas"]["RoleList"];
         };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
@@ -81,6 +160,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Die Anfrage ist unvollständig oder ungültig. */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Kein oder kein gültiges Zugriffstoken. */
         Unauthorized: {
             headers: {
@@ -90,8 +178,38 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Angemeldet, aber ohne passende Rolle. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Nicht gefunden. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Widerspricht dem aktuellen Stand, z. B. einer fachlichen Regel. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
-    parameters: never;
+    parameters: {
+        /** @description Kennung des Benutzers im CRM. */
+        UserId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -146,6 +264,60 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Liste der Benutzer, nach Name sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setUserRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Benutzers im CRM. */
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserRoles"];
+            };
+        };
+        responses: {
+            /** @description Rollen gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

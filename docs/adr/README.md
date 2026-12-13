@@ -19,3 +19,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0011](0011-basisdienste.md)                         | Basisdienste Keycloak, Caddy und PostgreSQL 18     | Angenommen                               |
 | [0012](0012-api-fastify-kysely.md)                   | API mit Fastify, Kysely und Vertragstests          | Angenommen                               |
 | [0013](0013-weboberflaeche-react-vite.md)            | Weboberfläche mit React, Vite und Anmeldung        | Angenommen                               |
+| [0014](0014-rollen-im-crm.md)                        | Rollen im CRM, Rechte im Vertrag                   | Angenommen                               |
