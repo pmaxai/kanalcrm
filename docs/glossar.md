@@ -1,0 +1,53 @@
+# Glossar
+
+Fachbegriffe auf Deutsch, ihre Namen im Code und was sie bedeuten. Fehlt ein Begriff, kommt er im selben PR dazu, der ihn einführt.
+
+| Fachbegriff              | Im Code                  | Bedeutung                                                                      |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------ |
+| Rechtsträger             | `LegalEntity`            | Firma, die Aufträge annimmt und Rechnungen stellt (Einzelunternehmen, GmbH)    |
+| Kunde                    | `Customer`               | Privatperson, Unternehmen, Hausverwaltung oder Eigentümergemeinschaft          |
+| Kontaktperson            | `Contact`                | Person bei einem Kunden, z. B. Sachbearbeiterin der Hausverwaltung oder Mieter |
+| Objekt, Liegenschaft     | `Property`               | Gebäude oder Grundstück mit Adresse, Koordinaten und Zugangshinweisen          |
+| Einheit (Stiege, Top)    | `Unit`                   | Teil eines Objekts                                                             |
+| Auftrag                  | `Job`                    | Ein Kundenanliegen vom Anruf bis zur Rechnung                                  |
+| Auftraggeber             | `Job.client`             | Kunde, der den Auftrag erteilt                                                 |
+| Rechnungsempfänger       | `Job.billTo`             | Kunde, an den die Rechnung geht                                                |
+| Ansprechpartner vor Ort  | `Job.siteContact`        | Person, die vor Ort aufsperrt oder Auskunft gibt                               |
+| Kostenträger             | `Payer`                  | Wer zahlt: Kunde oder Versicherung                                             |
+| Einsatz                  | `Visit`                  | Ein Termin vor Ort; ein Auftrag hat einen oder mehrere                         |
+| Besetzung                | `VisitCrew`              | Techniker, die einen Einsatz durchführen                                       |
+| Einsatzleiter            | `leadTechnician`         | Techniker, der den Einsatz abschließt                                          |
+| Team                     | `Team`                   | Vorlage für eine Besetzung                                                     |
+| Techniker                | `Technician`             | Mitarbeiter im Außendienst                                                     |
+| Dispatcher               | `Dispatcher`             | Mitarbeiter im Büro, der Aufträge annimmt und Einsätze zuweist                 |
+| Bereitschaft             | `OnCallShift`            | Zeitraum, in dem eine Person nachts oder am Wochenende Anrufe übernimmt        |
+| Bereitschaftsplan        | `OnCallSchedule`         | Alle Bereitschaften im Kalender                                                |
+| Statusmeldung            | `VisitStatusEvent`       | angenommen, unterwegs, vor Ort, fertig, jeweils mit Zeitstempel                |
+| Position                 | `LineItem`               | Eine Zeile auf Einsatz oder Rechnung                                           |
+| Preisliste               | `PriceList`              | Preise mit Gültigkeitszeitraum                                                 |
+| Sonderkondition          | `CustomerPricing`        | Eigene Preise oder Abschlag für einen Kunden                                   |
+| Pauschale                | `FlatRate`               | Fixpreis, z. B. „Einsatz zum Fixpreis“                                         |
+| Zuschlag                 | `Surcharge`              | Aufschlag nachts, an Sonn- und Feiertagen                                      |
+| Rechnung                 | `Invoice`                | Unveränderlicher Beleg nach dem Versand                                        |
+| Storno                   | `InvoiceCancellation`    | Beleg, der eine Rechnung aufhebt                                               |
+| Sammelrechnung           | `CollectiveInvoice`      | Monatsrechnung über mehrere Einsätze                                           |
+| Nummernkreis             | `NumberSequence`         | Lückenlose Rechnungsnummern pro Rechtsträger                                   |
+| Prüfkorb                 | `ReviewQueue`            | Rechnungen, die vor dem Versand das Büro freigibt                              |
+| Prüfregel                | `ReviewRule`             | Bedingung, die eine Rechnung in den Prüfkorb schickt                           |
+| Mahnwesen, Mahnung       | `Dunning`                | Zahlungserinnerung und Mahnstufen                                              |
+| Kleinunternehmerregelung | `SmallBusinessExemption` | Umsatzsteuerbefreiung bis zur Kleinunternehmergrenze                           |
+| Reverse Charge           | `ReverseCharge`          | Steuerschuld geht auf den Kunden über                                          |
+| Versicherungsfall        | `InsuranceClaim`         | Schaden, den eine Versicherung (teilweise) zahlt                               |
+| Versicherer              | `Insurer`                | Versicherungsunternehmen                                                       |
+| Polizze                  | `Policy`                 | Versicherungsvertrag des Kunden                                                |
+| Abtretungserklärung      | `ClaimAssignment`        | Kunde tritt seinen Anspruch gegen die Versicherung an KanalMax ab              |
+| Selbstbehalt             | `Deductible`             | Anteil, den der Kunde trotz Versicherung selbst zahlt                          |
+| Deckungsstatus           | `CoverageStatus`         | offen, bestätigt, teilweise bestätigt, abgelehnt                               |
+| Schadensbericht          | `DamageReport`           | Bericht für die Versicherung, als PDF/A                                        |
+| Arbeitsbericht           | `WorkReport`             | Bericht über den Einsatz, vom Kunden unterschrieben                            |
+| Auftrag mit Preisinfo    | `JobAuthorization`       | Vom Kunden vor Arbeitsbeginn unterschriebene Beauftragung                      |
+| Dokument                 | `Document`               | Versionierter, unterschreibbarer Beleg                                         |
+| Unterschrift             | `Signature`              | Unterschrift auf dem Gerät mit Name und Zeitstempel                            |
+| Medium                   | `MediaAsset`             | Foto oder Video mit Prüfsumme des Originals                                    |
+| Markierung               | `Annotation`             | Zeichnung über einem Foto, als eigene Ebene                                    |
+| Audit-Log                | `AuditLog`               | Protokoll jeder Änderung mit Person und Zeitpunkt                              |

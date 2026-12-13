@@ -1,0 +1,483 @@
+# KanalMax CRM – Konzept
+
+Stand: 13.12.2026 · Product Owner: Max Pinter
+
+> Diese Datei ist die maßgebliche Fassung des Konzepts. Änderungen laufen per Pull Request. Das Claude Doc „KanalMax CRM – Konzept“ ist eine Lesekopie, die der Coding Agent bei jeder Änderung mitzieht.
+
+## Ziel und Grundsätze
+
+KanalMax bekommt ab dem ersten Einsatz ein eigenes, selbst gehostetes CRM. Es bildet jeden Auftrag vom Anruf über den Einsatz bis zu Rechnung und Schadensbericht ab.
+
+**Rahmen**
+
+- Unternehmen: Kanal- und Rohrreinigung mit Sitz in Moosbrunn (Bezirk Bruck an der Leitha), Schwerpunkt Verstopfungen in Küche, Bad, WC und Garten ([kanalmax.at](https://kanalmax.at/)).
+- Kunden: Privathaushalte, Unternehmen und Hausverwaltungen.
+- Rechtsform: Einzelunternehmen als Kleinunternehmer, später GmbH.
+- Erreichbarkeit: 24/7-Bereitschaft.
+- Projekt: Der Gründer ist Product Owner und legt Ziele und Prioritäten fest. Ein Coding Agent setzt um, merged nach grünen Prüfungen selbst und liefert fertige Container-Images und App-Builds.
+
+**Grundsätze**
+
+1. Öffentlich erreichbar ist nur der VPN-Zugang. Backend und Datenbank hängen nicht im Internet.
+2. Die Rollen am Auftrag sind getrennt: Auftraggeber, Rechnungsempfänger, Leistungsort, Ansprechpartner vor Ort und Kostenträger.
+3. Der Rechtsträger ist ein eigenes Objekt. Der Umstieg auf die GmbH ist eine Einstellung, keine Datenmigration.
+4. Die Dokumentation ist beweissicher: Originalfotos und -videos werden nie verändert.
+5. Die Techniker-App funktioniert vollständig offline und synchronisiert später.
+6. Rechnungen sind strukturierte Daten. Das PDF ist nur eine Darstellung davon.
+7. Strenge Typen, automatische Tests und kleine PRs halten den von Agents gepflegten Code verlässlich. Die Tests sind die Abnahme.
+
+**Nicht im Umfang:** Materialwirtschaft (keine Maschinenpauschalen, eigener Werkzeugbauer), Finanzbuchhaltung (bleibt beim Steuerberater), Zahlung vor Ort.
+
+## Entscheidungen
+
+Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind getroffen. Neue Entscheidungen kommen als neue Zeile oben dazu.
+
+| Datum      | Thema               | Entscheidung                                                                                                                      | Begründung                                                                      |
+| ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 13.12.2026 | Konzept             | Das Repo ist die maßgebliche Fassung, das Claude Doc eine Lesekopie                                                               | Eine Quelle für Agents und Menschen                                             |
+| 13.12.2026 | Abnahme             | Der Coding Agent merged nach grünen Prüfungen selbst, der Product Owner prüft keine PRs                                           | Die Tests sind die Abnahme                                                      |
+| 13.12.2026 | Auslieferung        | Container-Images in der GitHub Container Registry, App-Builds in App Store Connect; der Product Owner startet nur das Hosting neu | Fertige Ergebnisse ohne Handarbeit                                              |
+| 13.12.2026 | Datensicherung      | VM-Snapshot plus Restic-Sicherung der Datenbank, betreut vom Team                                                                 | Die bestehende Restic-Sicherung eines anderen PostgreSQL-Servers wird angepasst |
+| 13.12.2026 | Lizenz              | Keine Lizenzdatei, der Code ist proprietär                                                                                        | Internes Projekt                                                                |
+| 13.12.2026 | US-Anbieter         | Mosyle und Microsoft 365 bleiben, mit Schutzmaßnahmen                                                                             | Bei Mosyle liegen keine Kundendaten, das CRM-Login ist unabhängig von beiden    |
+| 13.12.2026 | Repo                | GitHub-Repo pmaxai/kanalcrm                                                                                                       | Ein Repo für API, Web, App und Infrastruktur                                    |
+| 13.12.2026 | MDM                 | Mosyle Business                                                                                                                   | Wahl des Product Owners, App-VPN mit IKEv2 wird vor dem Rollout getestet        |
+| 13.12.2026 | Login               | Eigener Login-Dienst statt Microsoft 365                                                                                          | Nicht jeder Mitarbeiter bekommt ein Microsoft-Konto                             |
+| 13.12.2026 | Nacht und Kilometer | Nachts gilt von 18 bis 7 Uhr, Kilometer zählen als einfache Strecke ab Moosbrunn                                                  | Eindeutig für die automatische Berechnung                                       |
+| 13.12.2026 | Zuschlag            | +70 % auf den Nettogesamtbetrag, nachts sowie an Sonn- und Feiertagen                                                             | Eine Regel für alle Positionen                                                  |
+| 13.12.2026 | Prüfkorb            | Das Büro gibt Rechnungen ab 400 € frei                                                                                            | Größere Beträge prüft ein Mensch                                                |
+| 13.12.2026 | Netz                | App-VM ohne öffentliche Adresse, nach außen nur über das Gateway                                                                  | Kleinste Angriffsfläche                                                         |
+| 13.12.2026 | E-Mail              | Versand über Microsoft 365 (Graph API)                                                                                            | Microsoft 365 ist vorhanden, die Verbindung geht nur nach außen                 |
+| 13.12.2026 | Kanalkamera         | Die App übernimmt Videos aus der Fotomediathek, die Übertragung von der Kamera ist ein eigenes Projekt                            | Die App bleibt unabhängig vom Kameramodell                                      |
+| 13.12.2026 | Zahlung             | Nur Rechnung und Überweisung, Bezahl-QR-Code auf der Rechnung                                                                     | Keine Registrierkasse, keine eingehenden Meldungen von Zahlungsanbietern        |
+| 13.12.2026 | Rechnungsversand    | Automatisch beim Einsatzabschluss, Auffälliges gibt das Büro frei                                                                 | Schnell beim Kunden, Fehler werden vorher abgefangen                            |
+| 13.12.2026 | Buchhaltung         | Rechnungen, Storno und Mahnwesen im CRM, Export an den Steuerberater (vermutlich BMD)                                             | Die Finanzbuchhaltung bleibt beim Steuerberater                                 |
+| 13.12.2026 | Teams               | Feste Teams als Vorlage, Besetzung pro Einsatz frei änderbar                                                                      | Beides kommt im Alltag vor                                                      |
+| 13.12.2026 | Preise              | Pauschalen und Viertelstundentakt, Sonderkonditionen pro Kunde, Techniker sehen Preise                                            | Techniker beraten den Kunden vor Ort                                            |
+| 13.12.2026 | Telefon             | Kundenkarte öffnet sich bei Anruf automatisch, 24/7-Bereitschaft                                                                  | Schnelle Annahme auch nachts                                                    |
+| 13.12.2026 | App-Funktionen      | Navigation per Tipp, Kanal-TV-Videos, Unterschrift am Gerät, Funk später                                                          | Nicht gewählt: Live-Standort, Arbeitszeiterfassung                              |
+| 13.12.2026 | Stack               | TypeScript für Backend und Web, native Swift-App                                                                                  | Eine Sprache für Web und Backend erleichtert AI-Agents die Arbeit               |
+| 13.12.2026 | Betrieb             | VMs mit Docker Compose auf Exoscale                                                                                               | Das Team kennt Docker, schlanker Start                                          |
+| 13.12.2026 | Datenbank           | PostgreSQL auf derselben VM, Sicherung der ganzen VM                                                                              | Einfacher Betrieb, eine Maschine                                                |
+| 13.12.2026 | VPN                 | Eingebautes iOS-VPN (IKEv2) als App-VPN, verteilt über MDM mit Apple Business Manager                                             | Keine Zusatz-App, öffentlich ist nur der VPN-Zugang                             |
+
+## Rollen und Berechtigungen
+
+Fünf Rollen decken den Start ab. Eine Person kann mehrere Rollen haben. Am Anfang ist der Gründer vermutlich Admin, Dispatcher und Techniker zugleich.
+
+| Rolle            | Arbeitet in   | Darf                                                                                                                                           |
+| ---------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin            | Admin-Portal  | Benutzer, Rollen, Teams, Rechtsträger, Preislisten, Prüfregeln und Vorlagen verwalten                                                          |
+| Dispatcher       | Weboberfläche | Kunden, Objekte und Aufträge anlegen, bearbeiten und abschließen, Einsätze zuweisen, Rechnungen freigeben, Bereitschaftsplan pflegen           |
+| Techniker        | App           | Eigene Einsätze sehen, Status melden, Bericht, Fotos, Videos und Unterschriften erfassen, Positionen mit Preisen erfassen, Einsatz abschließen |
+| Buchhaltung      | Weboberfläche | Rechnungen, Stornos, Mahnungen und Export an den Steuerberater, Aufträge nur lesen                                                             |
+| Geschäftsführung | Weboberfläche | Alles lesen, Auswertungen                                                                                                                      |
+
+Bereitschaft ist keine eigene Rolle, sondern ein Eintrag im Bereitschaftsplan. Wer Bereitschaft hat, darf nachts in der App zusätzlich Aufträge anlegen und sich selbst zuweisen.
+
+Die Anmeldung läuft über einen zentralen Login-Dienst mit Zwei-Faktor-Anmeldung. Die Berechtigungen liegen im CRM. Jede Änderung an Aufträgen, Rechnungen und Dokumenten wird mit Person und Zeitpunkt protokolliert.
+
+Später kommen externe Rollen dazu: Hausverwaltungen und Versicherungen mit Lesezugriff über ein eigenes Portal.
+
+## Fachliches Datenmodell
+
+Der Auftrag ist das Herzstück: Er verbindet Rechtsträger, Kunden, Objekt und Kostenträger und hat einen oder mehrere Einsätze. Jede Rolle am Auftrag ist ein eigenes Feld, weil sie bei Hausverwaltungen fast immer auf verschiedene Personen fällt.
+
+```mermaid
+erDiagram
+  RECHTSTRAEGER ||--o{ AUFTRAG : "gehört zu"
+  RECHTSTRAEGER ||--o{ RECHNUNG : "Nummernkreis"
+  KUNDE ||--o{ AUFTRAG : "Auftraggeber"
+  KUNDE ||--o{ AUFTRAG : "Rechnungsempfänger"
+  KUNDE ||--o{ KONTAKTPERSON : "hat"
+  OBJEKT ||--o{ EINHEIT : "Stiege, Top"
+  OBJEKT ||--o{ AUFTRAG : "Leistungsort"
+  AUFTRAG ||--|{ EINSATZ : "1 bis n"
+  AUFTRAG ||--o{ RECHNUNG : "wird verrechnet"
+  AUFTRAG ||--o| VERSICHERUNGSFALL : "optional, ab Phase 3"
+  AUFTRAG ||--o{ DOKUMENT : "hat"
+  EINSATZ ||--o{ MEDIUM : "Fotos, Videos"
+  EINSATZ }o--|{ TECHNIKER : "Besetzung, ein Einsatzleiter"
+  TEAM }o--o{ TECHNIKER : "Vorlage"
+```
+
+Auftraggeber und Rechnungsempfänger sind Beziehungen zwischen Auftrag und Kunde, keine Eigenschaften des Kunden. So kann dieselbe Hausverwaltung einmal beauftragen und ein anderes Mal nur die Rechnung bekommen.
+
+| Objekt            | Wichtigste Inhalte                                                                                                                                                                | Beziehung                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Rechtsträger      | Name, Rechtsform, Anschrift, Bankverbindung, Umsatzsteuer-Status mit Gültigkeitszeitraum, UID und Firmenbuchnummer (später), Nummernkreise, Briefpapier                           | Jeder Auftrag und jede Rechnung gehört zu genau einem Rechtsträger                |
+| Kunde             | Typ (Privat, Unternehmen, Hausverwaltung, Eigentümergemeinschaft), Rechnungsadresse, Zahlungsziel, Sonderkonditionen, Sammelrechnung ja/nein, Bestellnummer verpflichtend ja/nein | Kann am Auftrag Auftraggeber, Rechnungsempfänger oder beides sein                 |
+| Kontaktperson     | Name, Funktion, Telefonnummern im internationalen Format, E-Mail                                                                                                                  | Gehört zu einem Kunden, z. B. Sachbearbeiterin der Hausverwaltung oder Mieter     |
+| Objekt            | Liegenschaft mit Adresse, Koordinaten, Zugangshinweisen (Schlüssel, Lage des Schachts, Parken), Verwalter, Eigentümer                                                             | Hat Einheiten (Stiege, Top) und die gesamte Einsatzhistorie                       |
+| Auftrag           | Auftraggeber, Rechnungsempfänger, Objekt und Einheit, Ansprechpartner vor Ort, Kostenträger, Problem (Küche, Bad, WC, Garten), Dringlichkeit, Herkunft, Bestellnummer, Status     | Hat einen oder mehrere Einsätze, Rechnungen und optional einen Versicherungsfall  |
+| Einsatz           | Geplanter Zeitraum, Besetzung mit Einsatzleiter, Statusmeldungen mit Zeitstempel, Positionen, Bericht                                                                             | Gehört zu einem Auftrag, z. B. Erstversuch und zweiter Einsatz nach "kein Erfolg" |
+| Team              | Name, Mitglieder                                                                                                                                                                  | Vorlage für die Besetzung eines Einsatzes                                         |
+| Medium            | Foto oder Video, Prüfsumme des Originals, Aufnahmezeit und -ort, Markierungen als eigene Ebene, Beschreibung                                                                      | Gehört zu einem Einsatz                                                           |
+| Dokument          | Auftrag mit Preisinfo, Arbeitsbericht, Schadensbericht, Abtretungserklärung, jeweils versioniert und mit Unterschrift                                                             | Gehört zu Auftrag oder Einsatz                                                    |
+| Rechnung          | Nummer, Empfänger als Kopie zum Rechnungszeitpunkt, Positionen, Steuerbehandlung, Status (Entwurf, in Prüfung, versendet, bezahlt, storniert)                                     | Bezieht sich auf einen oder mehrere Einsätze, nach dem Versand unveränderlich     |
+| Versicherungsfall | Versicherer, Polizzen- und Schadennummer, Versicherungsnehmer, Schadendatum, Deckungsstatus, Abtretung                                                                            | Gehört zu einem Auftrag (ab Phase 3)                                              |
+| Bereitschaftsplan | Zeitraum, Person                                                                                                                                                                  | Steuert nachts Telefon und Rechte in der App                                      |
+
+Adressen auf Rechnungen und Dokumenten werden zum Ausstellungszeitpunkt kopiert. Spätere Änderungen am Kunden verändern so keine versendeten Belege.
+
+## Weboberfläche für das Büro
+
+Die Weboberfläche ist der Arbeitsplatz der Dispatcher: Anruf annehmen, Auftrag anlegen, Einsatz zuweisen und Rechnungen prüfen. Das Admin-Portal ist ein eigener Bereich derselben Anwendung, nur für Admins sichtbar.
+
+**Bereiche**
+
+- **Anrufannahme:** Bei einem Anruf öffnet sich die Kundenkarte. Bei unbekannter Nummer öffnet sich ein neuer Kunde mit vorbefüllter Nummer. Aus der Karte entsteht der Auftrag mit allen bekannten Daten.
+- **Aufträge:** Liste mit Filtern nach Status, Dringlichkeit, Techniker und Objekt. Die Detailansicht zeigt alle Rollen, Einsätze, Fotos, Dokumente, Rechnungen und den Verlauf.
+- **Disposition:** Tages- und Wochenplan pro Techniker. Einsätze werden per Ziehen zugewiesen, Teams als Vorlage übernommen und die Besetzung angepasst. Statusmeldungen aus der App erscheinen sofort.
+- **Prüfkorb:** Rechnungen, die eine Prüfregel ausgelöst haben, warten hier auf Freigabe.
+- **Kunden und Objekte:** Stammdaten, Sonderkonditionen und die Einsatzhistorie jedes Objekts.
+- **Bereitschaftsplan:** Kalender, wer wann Bereitschaft hat.
+
+**Telefon und Bereitschaft**
+
+Das automatische Öffnen der Kundenkarte braucht eine Telefonanlage, die eingehende Anrufe an das CRM meldet. Ein iPhone gibt Apps die Nummer eines normalen Anrufs nicht weiter.
+
+Vorschlag:
+
+1. Eine VoIP-Telefonanlage läuft im privaten Netz, angebunden über einen SIP-Anschluss eines österreichischen Anbieters. Sie meldet jeden Anruf mit Nummer an das CRM.
+2. Tagsüber klingelt es im Büro, und im Browser des Dispatchers öffnet sich die Kundenkarte.
+3. Nachts leitet die Anlage nach dem Bereitschaftsplan auf das Handy der Bereitschaft weiter. Gleichzeitig schickt das CRM eine Push-Nachricht an deren App. Ein Tipp öffnet die Kundenkarte.
+4. Die Push-Nachricht enthält keine Kundendaten. Die App lädt die Details über das VPN.
+
+Die Hotline ist derzeit eine Handynummer ([kanalmax.at](https://kanalmax.at/)). Ob sie auf die Anlage übertragen werden kann, klären wir mit dem Anbieter. Sonst leitet das Handy dauerhaft auf die Nummer der Anlage um.
+
+Eine Cloud-Telefonanlage wäre die Alternative. Sie bräuchte aber eine öffentlich erreichbare Stelle, an die sie Anrufe meldet.
+
+## Techniker-App für iPhone und iPad
+
+Die App führt den Techniker von der Benachrichtigung bis zum Abschluss durch den Einsatz, auch ohne Netz. Sie ist eine native Swift-App und wird über das MDM verteilt, nicht öffentlich im App Store.
+
+**Ablauf eines Einsatzes**
+
+1. Ein neuer Einsatz kommt als Push-Nachricht ohne Kundendaten und erscheint unter „Heute“.
+2. Der Techniker nimmt an und meldet „unterwegs“. Ein Tipp öffnet Apple Karten mit den Koordinaten des Objekts.
+3. Bei „vor Ort“ sieht er Zugangshinweise, frühere Einsätze am Objekt und den Ansprechpartner.
+4. Vor Arbeitsbeginn zeigt er dem Kunden die Preisinfo, und der Kunde unterschreibt den Auftrag.
+5. Er dokumentiert: Fotos vorher und nachher mit Markierungen, Videos der Kanalkamera, Bericht aus Textbausteinen und Freitext.
+6. Er erfasst die Positionen. Die Viertelstunden laufen ab „vor Ort“ automatisch mit und sind änderbar. Zuschläge setzt die App nach Uhrzeit und Tag, die laufende Summe ist immer sichtbar.
+7. Der Kunde unterschreibt den Arbeitsbericht, bei Versicherungsabwicklung zusätzlich die Abtretungserklärung.
+8. Der Techniker schließt ab. Die Prüfregeln laufen, danach gehen Rechnung und Schadensbericht raus oder in den Prüfkorb.
+
+**Funktionen im Detail**
+
+- **Offline:** Die Einsätze der nächsten Tage liegen auf dem Gerät. Alle Eingaben werden lokal gespeichert und bei Netz übertragen. Widersprüche zwischen Büro und App werden angezeigt, nicht still überschrieben.
+- **Abschluss ohne Netz:** Die Rechnungsnummer vergibt immer der Server, damit die Nummern lückenlos bleiben. Ein offline abgeschlossener Einsatz wird deshalb erst bei Netz verrechnet.
+- **Fotos markieren:** Pfeile, Kreise, Freihand und Text mit Finger oder Apple Pencil. Das Original bleibt unverändert, die Markierungen sind eine eigene Ebene.
+- **Videos:** Die Kanalkamera stellt Videos in der Fotomediathek bereit, die App übernimmt sie von dort. Die Übertragung von der Kamera aufs Gerät ist ein eigenes Projekt. Der Upload läuft im Hintergrund, standardmäßig nur im WLAN.
+- **Unterschrift:** Auf dem Bildschirm, mit Name in Druckschrift und Zeitstempel. Das unterschriebene PDF ist sofort ansehbar.
+- **Bereitschaft:** Wer Bereitschaft hat, legt nachts selbst Aufträge an und öffnet die Kundenkarte direkt aus der Anrufmeldung.
+- **iPad:** Zweispaltige Ansicht und mehr Platz zum Markieren.
+- **Sicherheit:** Anmeldung mit dem Firmenkonto, schnelles Entsperren mit Face ID, Daten auf dem Gerät verschlüsselt. Ein verlorenes Gerät wird über das MDM gelöscht.
+
+## Dokumentation und Schadensbericht
+
+Der Schadensbericht muss vor einem Gutachter der Versicherung bestehen. Deshalb ist jede Aufnahme nachweisbar unverändert und zeitlich zugeordnet.
+
+**Beweissicherheit**
+
+- Jedes Foto und Video bekommt schon auf dem Gerät eine Prüfsumme. Der Server prüft sie beim Upload und setzt einen eigenen Zeitstempel.
+- Originale werden nie überschrieben. Markierungen liegen als eigene Ebene darüber, der Bericht zeigt beide Fassungen.
+- Aufnahmen aus der App-Kamera gelten als Primärbeleg. Videos der Kanalkamera und andere Importe aus der Fotomediathek bekommen beim Import ihre Prüfsumme und werden mit ihrer Quelle gekennzeichnet, z. B. "Kanalkamera".
+- Zu jeder Aufnahme werden Zeit, Gerät, Techniker und Einsatz gespeichert.
+- Unterschriebene Dokumente sind unveränderlich. Eine Korrektur erzeugt eine neue Version, die alte bleibt sichtbar.
+- Alle Belege werden für die gesetzliche Aufbewahrungsfrist archiviert, in der Regel sieben Jahre.
+
+**Inhalt des Schadensberichts**
+
+- Auftrag, Objekt und Einheit, Auftraggeber, Versicherungsnehmer (falls bekannt)
+- Zeitpunkte von Meldung, Ankunft und Ende
+- Schadensbild: betroffene Stelle (Küche, Bad, WC, Garten), innen oder außen, Symptome
+- Ursache als Auswahl plus Freitext, z. B. Fett, Fremdkörper, Wurzeleinwuchs, Ablagerungen, Rohrschaden
+- Maßnahmen und eingesetzte Verfahren
+- Ergebnis: behoben, nicht behoben oder Empfehlung für weitere Schritte
+- Fotos vorher und nachher mit Markierungen, Liste der Videos
+- Unterschriften von Techniker und Kunde
+
+Der Bericht wird als archivtaugliches PDF (PDF/A) erzeugt. Zum Start gibt es eine Standardvorlage, später bei Bedarf eigene Vorlagen pro Versicherer.
+
+## Preise und Rechnungen
+
+Das CRM rechnet mit der Preisliste der Website und erlaubt Sonderkonditionen pro Kunde. Die Rechnung entsteht automatisch aus den Positionen des Einsatzes.
+
+**Preisliste** (Endpreise ohne Umsatzsteuer, [kanalmax.at](https://kanalmax.at/), Stand 13.12.2026)
+
+| Position                               | Preis         | Enthalten oder Regel                                                                                              |
+| -------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Einsatz zum Fixpreis                   | 185 €         | Anfahrt bis 20 km, Maschinen und Werkzeug, 30 Minuten Arbeitszeit, geringwertige Verschleißteile, Schadensbericht |
+| Kein Erfolg                            | 75 €          | Nur die Anfahrt                                                                                                   |
+| Jede weitere angefangene Viertelstunde | 34,50 €       | Nach den ersten 30 Minuten                                                                                        |
+| Anfahrt über 20 km                     | 2,80 € pro km | Einfache Strecke ab Moosbrunn                                                                                     |
+| Zuschlag nachts, Sonn- und Feiertag    | +70 %         | Auf den Nettogesamtbetrag des Einsatzes, nachts heißt 18 bis 7 Uhr                                                |
+
+**Preislogik**
+
+- Preislisten haben einen Gültigkeitszeitraum. Eine neue Preisliste gilt nur für neue Aufträge.
+- Sonderkonditionen hängen am Kunden: eigene Preisliste oder Abschlag, z. B. für den Rahmenvertrag einer Hausverwaltung.
+- Zuschläge setzt das System nach Uhrzeit und österreichischem Feiertagskalender. Der Zuschlag von 70 % gilt auf den Nettogesamtbetrag, nachts heißt von 18 bis 7 Uhr.
+- Die Kilometer der einfachen Strecke ab Moosbrunn berechnet ein Routendienst im privaten Netz mit OpenStreetMap-Daten. Der Techniker kann den Wert ändern.
+
+**Rechnung**
+
+- Die Rechnungsnummer ist fortlaufend und lückenlos, mit einem eigenen Nummernkreis pro Rechtsträger.
+- Nach dem Versand ist die Rechnung unveränderlich. Korrekturen laufen über Storno und neue Rechnung.
+- Der Versand erfolgt über Microsoft 365 per E-Mail als PDF, zusammen mit dem Schadensbericht. Ein Bezahl-QR-Code enthält IBAN, Betrag und Rechnungsnummer als Verwendungszweck.
+- Kunden mit Sammelrechnung bekommen eine Rechnung pro Monat über alle Einsätze.
+- Das Mahnwesen verschickt Zahlungserinnerung und Mahnstufen nach einstellbaren Fristen. Zahlungseingänge werden zunächst im Büro markiert.
+
+**Prüfregeln**
+
+Eine Rechnung geht in den Prüfkorb statt direkt zum Kunden, wenn eine dieser Regeln greift. Jede Regel und jeder Schwellwert ist im Admin-Portal einstellbar.
+
+- Betrag ab 400 €
+- Preis oder Rabatt von Hand geändert
+- Versicherungsabwicklung gewählt
+- Kunde mit Sammelrechnung, oder die verpflichtende Bestellnummer fehlt
+- Pflichtangaben fehlen, z. B. die Rechnungsadresse
+- "Kein Erfolg" zusammen mit weiteren Positionen
+
+**Umsatzsteuer**
+
+- Derzeit gilt die Kleinunternehmerregelung. Rechnungen weisen keine Umsatzsteuer aus und tragen einen Hinweis wie "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung" ([WKO](https://www.wko.at/wien/steuern/kleinunternehmerregelung-oesterreich-faq)).
+- Die Grenze liegt bei 55.000 € brutto. Bei bis zu 10 % Überschreitung bleibt die Befreiung bis Jahresende, ab 60.500 € gilt die Steuerpflicht sofort ([WKO](https://www.wko.at/wien/steuern/kleinunternehmerregelung-oesterreich-faq)). Das CRM zeigt den Jahresumsatz laufend gegen diese Grenzen und warnt rechtzeitig.
+- Der Umsatzsteuer-Status ist eine Eigenschaft des Rechtsträgers mit Gültigkeitsdatum. Der Wechsel in die Steuerpflicht oder zur GmbH braucht keine Programmänderung.
+- Ab der Steuerpflicht wird Reverse Charge relevant: Die Reinigung von Bauwerken gilt als Bauleistung ([WKO](https://www.wko.at/information-consulting/entsorgungs-ressourcenmanagement/uebergang-der-steuerschuld-bei-der-reinigung-von-bauwerken)). Erbringt der Kunde selbst Bauleistungen, schuldet er die Steuer ([USP](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/umsaetze-mit-auslandsbezug/reverse-charge.html)). Dafür gibt es ein Kennzeichen am Kunden. Die Details klärt der Steuerberater.
+
+**Export und E-Rechnung**
+
+- Monatlich exportiert das CRM alle Rechnungen, Stornos und Zahlungseingänge im Importformat von BMD, zusammen mit den Beleg-PDFs. Das genaue Format stimmen wir mit dem Steuerberater ab.
+- Eine allgemeine E-Rechnungspflicht zwischen Unternehmen gibt es in Österreich derzeit nicht ([EY](https://www.ey.com/de_at/insights/tax/e-rechnungspflicht)). Weil Rechnungen strukturiert gespeichert sind, ist ein Format wie ebInterface oder Peppol später nur ein weiterer Export.
+
+## Versicherungsabwicklung
+
+Ab Phase 3 rechnet KanalMax auf Wunsch des Kunden direkt mit dessen Versicherung ab. Bis dahin bekommt der Kunde Rechnung und Schadensbericht zum Einreichen.
+
+**Ablauf der Direktabwicklung**
+
+1. Bei der Auftragsannahme fragt der Dispatcher nach einem Versicherungsfall und erfasst Versicherer, Polizzennummer und Versicherungsnehmer.
+2. Vor Ort unterschreibt der Kunde die Abtretungserklärung. Damit tritt er seinen Anspruch gegen die Versicherung an KanalMax ab.
+3. Das CRM schickt die Deckungsanfrage mit Schadensbericht an den Versicherer, zunächst per E-Mail. Der Deckungsstatus ist offen, bestätigt, teilweise bestätigt oder abgelehnt.
+4. Die Rechnung teilt die Kosten auf: Die Versicherung trägt den gedeckten Teil, der Kunde den Selbstbehalt und nicht gedeckte Positionen.
+5. Lehnt die Versicherung ab, geht die volle Rechnung an den Kunden. Darauf weist der Auftrag mit Preisinfo vorab hin.
+6. Zahlungseingang und Mahnwesen laufen getrennt pro Kostenträger.
+
+**Vorbereitung ab Phase 1**
+
+- Versicherer sind Stammdaten mit Kontakt, Schadenpostfach und Anforderungen an den Bericht.
+- Der Auftrag hat bereits die Felder für Versicherer, Polizzen- und Schadennummer.
+- Die Option "Direktabwicklung" ist im Modell vorhanden, aber noch abgeschaltet.
+
+**Mit Fachleuten zu klären**
+
+- Text der Abtretungserklärung und der Hinweis auf die Zahlungspflicht bei Ablehnung: Anwalt.
+- Eine Rechnung mit Aufteilung oder zwei Rechnungen: Steuerberater.
+- Sobald KanalMax umsatzsteuerpflichtig ist: Ersetzt die Versicherung bei vorsteuerabzugsberechtigten Kunden nur den Nettobetrag, geht die Umsatzsteuer an den Kunden. Das klären wir mit den Versicherern.
+- Spätere Anbindung an Portale oder Schnittstellen der Versicherer, dann über eine abgeschottete öffentliche Empfangsstelle.
+
+## Funk über die App
+
+Der Funk ersetzt echte Funkgeräte und kommt nach der ersten Version. Das Konzept legt jetzt nur fest, was die Grundlage dafür schon können muss.
+
+- **Sternverkehr:** Kanal "Zentrale" mit allen Technikern und dem Dispatcher.
+- **Direktverkehr:** Team- und Einzelkanäle zwischen Technikern.
+- **Technik:** Apples Push-to-Talk-Funktion liefert die System-Oberfläche und empfängt auch bei gesperrtem Gerät. Die Sprache läuft über einen eigenen WebRTC-Medienserver im privaten Netz, z. B. LiveKit. Der Dispatcher funkt aus dem Browser.
+- **Was jetzt schon gilt:** Kanäle hängen an Teams und Benutzern. Die Echtzeitverbindung zur App gibt es ohnehin für Statusmeldungen. Das App-VPN muss bei einem eingehenden Funkspruch schnell genug verbinden, das prüfen wir im VPN-Test.
+- **Zu klären:** Ob Funksprüche aufgezeichnet werden (Datenschutz, Zustimmung der Mitarbeiter) und ob es einen Notruf mit Vorrang gibt.
+
+## Architektur und Betrieb
+
+Zum Start laufen alle Dienste mit Docker Compose auf einer App-VM bei Exoscale in Wien. Davor steht ein VPN-Gateway, das als einziges aus dem Internet erreichbar ist.
+
+```mermaid
+flowchart LR
+  subgraph aussen["Zugriff von außen"]
+    geraete["iPhones und iPads<br/>App-VPN, IKEv2"]
+    buero["Büro<br/>IPsec, dauerhaft"]
+    laptops["Laptops<br/>IKEv2 mit Zertifikat"]
+  end
+  subgraph exoscale["Exoscale, Zone Wien"]
+    gateway["VPN-Gateway (strongSwan)<br/>einziger öffentlich erreichbarer Port"]
+    subgraph appvm["App-VM mit Docker Compose, ohne öffentliche Adresse"]
+      proxy["Reverse Proxy"]
+      api["API"]
+      web["Weboberfläche"]
+      worker["Worker"]
+      login["Login-Dienst"]
+      db[("PostgreSQL")]
+      dateien[("Dateispeicher")]
+      pdf["PDF-Dienst"]
+      routen["Routendienst"]
+      telefon["Telefonanlage"]
+      ueberwachung["Überwachung"]
+    end
+  end
+  subgraph ausgehend["Nur ausgehend, über das Gateway"]
+    mail["E-Mail über M365"]
+    push["Apple-Push"]
+    sip["SIP-Anbieter"]
+    sicherung["Sicherung, 2. Zone"]
+  end
+  geraete -- Internet --> gateway
+  buero -- Internet --> gateway
+  laptops -- Internet --> gateway
+  gateway -- privates Netz --> proxy
+  proxy --> api
+  proxy --> web
+  proxy --> login
+  api --> db
+  api --> dateien
+  worker --> db
+  worker --> pdf
+  api --> routen
+  telefon --> api
+  worker --> mail
+  worker --> push
+  telefon --> sip
+  db --> sicherung
+```
+
+iPhones, Büro und Laptops kommen nur über das VPN-Gateway ins private Netz. Von der App-VM gehen nur ausgehende Verbindungen weg.
+
+**Dienste**
+
+| Dienst                                           | Aufgabe                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| VPN-Gateway (strongSwan, eigene kleine VM)       | IKEv2 für iPhones und iPads, Standortverbindung zum Büro                                             |
+| Reverse Proxy (Caddy)                            | Verschlüsselte Verbindungen mit interner Zertifizierungsstelle, verteilt Anfragen                    |
+| API (TypeScript)                                 | Geschäftslogik, eine Schnittstelle für Web und App                                                   |
+| Worker (TypeScript)                              | PDFs, E-Mails über Microsoft 365 (Graph API), Push-Nachrichten, Exporte, Warteschlange in PostgreSQL |
+| Weboberfläche (TypeScript, React)                | Büro und Admin-Portal                                                                                |
+| Login-Dienst (Keycloak oder Zitadel)             | Firmenkonten, Zwei-Faktor-Anmeldung                                                                  |
+| PostgreSQL                                       | Alle Geschäftsdaten                                                                                  |
+| Dateispeicher                                    | Fotos, Videos und PDFs auf einem eigenen Volume der VM                                               |
+| PDF-Dienst (z. B. Gotenberg)                     | Rechnungen und Berichte als PDF/A aus HTML-Vorlagen                                                  |
+| Routendienst (OSRM mit OpenStreetMap Österreich) | Kilometer zum Objekt                                                                                 |
+| Telefonanlage (Asterisk-basiert)                 | Anrufe, Weiterleitung nach Bereitschaftsplan, Anrufmeldung an das CRM                                |
+| Medienserver (LiveKit, später)                   | Funk                                                                                                 |
+| Überwachung                                      | Erreichbarkeit, Auslastung, Fehlerprotokolle, Alarm aufs Handy                                       |
+
+Die App-VM nimmt keine Verbindungen aus dem Internet an, das regeln Exoscale-Sicherheitsgruppen. Sie läuft ohne öffentliche Adresse und geht nur über das Gateway nach außen. Nach außen gehen nur E-Mails über Microsoft 365, Apple-Push, der SIP-Anschluss und die Sicherungen.
+
+**Code und Entwicklung**
+
+- Ein Repo für alles (GitHub: pmaxai/kanalcrm): API, Weboberfläche, iOS-App, gemeinsamer Schnittstellenvertrag und Infrastruktur.
+- Die Schnittstelle ist als OpenAPI beschrieben. Daraus entstehen die TypeScript-Typen und der Swift-Code der App automatisch.
+- Die App nutzt SwiftUI, PencilKit für Markierungen, eine lokale Datenbank für den Offline-Betrieb und Hintergrund-Uploads.
+- Leitplanken für AI-Agents: Konventionen und Architekturentscheidungen stehen im Repo. Jeder PR durchläuft Typprüfung, Tests und Schnittstellentests. PRs bleiben klein und tragen die Abnahmekriterien ihres Issues. Sind alle Prüfungen grün, merged der Coding Agent selbst.
+- Test- und Produktionsumgebung sind getrennt, beide nur über das VPN erreichbar.
+- Auslieferung Server: Jeder Merge auf `main` legt fertige Container-Images in der privaten GitHub Container Registry ab. Die App-VM lädt sie über das Gateway; ein Neustart des Hostings bringt die neue Version. Datenbankmigrationen laufen beim Start automatisch.
+- Auslieferung App: Die CI lädt jeden Build zu App Store Connect hoch. Testversionen kommen über TestFlight, im Betrieb kommt die App als private App über Apple Business Manager, und Mosyle installiert sie als verwaltete App. Nur so greift das App-VPN.
+
+**Datensicherung**
+
+Die ganze VM wird regelmäßig als Snapshot gesichert. Zusätzlich sichert das Team die Datenbank mit Restic; dafür wird die bestehende Restic-Sicherung eines anderen PostgreSQL-Servers angepasst.
+
+Die Wiederherstellung wird regelmäßig getestet, nicht erst im Ernstfall.
+
+## Netzwerk, Sicherheit und Datenschutz
+
+iPhones und iPads erreichen das CRM über das eingebaute iOS-VPN (IKEv2) als App-VPN, das Büro über eine feste Standortverbindung. Dahinter prüft das CRM trotzdem bei jedem Aufruf Login und Rechte.
+
+**Mobilgeräte**
+
+- Die Geräte werden über Apple Business Manager als betreute Geräte eingerichtet. Das MDM verteilt App, VPN-Profil und ein Zertifikat pro Gerät.
+- Apple unterstützt App-VPN mit dem eingebauten IKEv2-Client ([Apple](https://support.apple.com/guide/deployment/depae3d361d0)). Nur der Verkehr der CRM-App geht durch den Tunnel, Apple Karten und alles andere nicht.
+- Ein App-VPN kann zusätzlich einzelne Adressen in Safari einschließen ([Apple](https://support.apple.com/guide/security/sec802e8ab55/web)). So öffnet ein iPad bei Bedarf auch die Weboberfläche.
+- Ein gesperrtes Gerät verliert sein Zertifikat und wird über das MDM gelöscht.
+- Das MDM ist Mosyle Business, ein Cloud-Dienst des US-Anbieters Mosyle. Hosting-Region und Auftragsverarbeitungsvertrag prüfen wir vor dem Start. Ein selbst betriebenes MDM müsste aus dem Internet erreichbar sein, weil Geräte es auch ohne VPN erreichen müssen.
+- Vor dem Rollout testen wir mit zwei Geräten: Akku, Wiederverbindung nach Funkloch, Verbindungsaufbau bei Push und später Funk.
+
+**MDM-Auswahl**
+
+Entscheidend ist, dass das MDM ein App-VPN mit dem eingebauten IKEv2-Client einrichten und der CRM-App zuordnen kann. Apple unterstützt das grundsätzlich, nicht jedes MDM aber bietet es an.
+
+| Anbieter                                                                                                                   | Stärken                                                                                                                                                                   | Zu prüfen                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Jamf Pro](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Setting_up_Per-App_Networking_for_Mobile_Devices) | Auf Apple spezialisiert, App-VPN wird pro App in der Verteilung zugeordnet                                                                                                | App-VPN mit IKEv2 gegen strongSwan im Testzeitraum bestätigen, Preis                                                                                                             |
+| Mosyle Business                                                                                                            | Nur Apple, auf kleine Firmen ausgerichtet                                                                                                                                 | App-VPN mit IKEv2 im Testzeitraum bestätigen, Preis                                                                                                                              |
+| [Microsoft Intune](https://learn.microsoft.com/en-us/mem/intune/configuration/vpn-setting-configure-per-app)               | Passt zu eurem Microsoft 365, verteilt IKEv2-Profile                                                                                                                      | Laut Microsoft kein App-VPN mit IKEv2 auf iOS, nur Geräte-VPN; Lizenz mit Intune nötig                                                                                           |
+| [IKARUS mobile.management](https://www.ikarussecurity.com/en/?p=18104)                                                     | Österreichischer Anbieter, Daten auf Exoscale-Servern in Wien, unterstützt Apples Geräteregistrierung und App-Verteilung, Abrechnung pro Benutzer mit bis zu drei Geräten | App-VPN mit dem eingebauten IKEv2-Client ist nicht dokumentiert. Das eigene App-VPN von IKARUS basiert auf OpenVPN und bräuchte eine Zusatz-App. Bei IKARUS anfragen und testen. |
+
+Entscheidung: Mosyle Business. Vor dem Rollout testen wir mit zwei Geräten, ob das App-VPN mit dem eingebauten IKEv2-Client zuverlässig läuft. Klappt das nicht, schickt ein Always-on-VPN den ganzen Geräteverkehr durch den Tunnel.
+
+Schutzmaßnahmen bei Mosyle und Microsoft 365:
+
+- Bei Mosyle liegen nur Geräte- und Mitarbeiterdaten, keine Kundendaten. Die Ortung eines Geräts ist nur für den Verlustfall vorgesehen.
+- Admin-Konten bei Mosyle und Microsoft 365 nutzen Zwei-Faktor-Anmeldung, und nur wenige Personen haben sie.
+- Ein VPN-Zertifikat allein öffnet nichts: Jeder API-Aufruf braucht ein Login über den eigenen Login-Dienst mit Zwei-Faktor-Anmeldung.
+- Die Auftragsverarbeitungsverträge mit Mosyle und Microsoft stützen den Datentransfer auf den EU-US-Datenschutzrahmen und auf Standardvertragsklauseln als Rückfallebene.
+
+**Büro und Laptops**
+
+- Die Büro-Firewall hält eine dauerhafte IPsec-Verbindung zum Gateway. Büro-PCs erreichen das CRM direkt.
+- Laptops außerhalb des Büros, z. B. in der Nachtbereitschaft, nutzen ebenfalls IKEv2 mit Gerätezertifikat.
+
+**Schutzschichten**
+
+- Öffentlich erreichbar ist nur der VPN-Port des Gateways.
+- Jede Anfrage an die API braucht ein gültiges Login. Rechte prüft der Server, nicht die App.
+- Auch im privaten Netz läuft alles verschlüsselt.
+- Volumes, Sicherungen und App-Daten auf dem Gerät sind verschlüsselt.
+- Push-Nachrichten über Apple enthalten keine Kunden- oder Auftragsdaten. Die Berechtigung des CRM in Microsoft 365 ist auf das Versandpostfach beschränkt.
+- Sicherheitsupdates für VMs und Container laufen automatisch, Abhängigkeiten werden in jedem PR geprüft.
+
+**Datenschutz**
+
+- Ein Verzeichnis der Verarbeitungstätigkeiten und Auftragsverarbeitungsverträge mit Exoscale, Mosyle, Microsoft und SIP-Anbieter.
+- Fotos in Wohnungen zeigen nur den Schaden, keine Personen. Der Auftrag weist darauf hin.
+- Ein Löschkonzept legt pro Datenart die Aufbewahrungsfrist fest. Danach löscht das System automatisch.
+- Ein Live-Standort der Techniker ist bewusst nicht vorgesehen. Status-Zeitstempel und eine mögliche Funk-Aufzeichnung können trotzdem als Kontrollmaßnahme gelten. Das lassen wir arbeitsrechtlich prüfen, bevor die ersten Mitarbeiter starten.
+
+## Phasenplan
+
+```mermaid
+flowchart LR
+  p1["Phase 1: Fundament<br/>Netz und Gateway<br/>iOS-VPN und MDM<br/>Login-Dienst<br/>Build und Deployment<br/>Datensicherung<br/>Regeln für Agents"]
+  p2["Phase 2: Erste Version<br/>Kunden, Aufträge<br/>Disposition<br/>App, auch offline<br/>Fotos und Videos<br/>Unterschrift<br/>Rechnung, Prüfregeln<br/>Schadensbericht<br/>Export an BMD"]
+  p3["Phase 3: Ausbau<br/>Mahnwesen<br/>Sammelrechnungen<br/>Telefonanlage<br/>Anruf öffnet Karte<br/>Versicherung direkt"]
+  p4["Phase 4: Später<br/>Funk über die App<br/>Portal für Verwalter<br/>E-Rechnungsformate<br/>Umstieg auf GmbH"]
+  p1 -->|"VPN-Test bestanden"| p2
+  p2 -->|"Go-live: erste echte Einsätze"| p3
+  p3 --> p4
+```
+
+Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonanlage und Versicherungs-Direktabwicklung folgen in Phase 3, Funk und Portale danach.
+
+## Offene Punkte
+
+- [x] Preise: Gilt der Zuschlag von 70 % für Pauschale, Viertelstunden oder beides? Ab welcher Uhrzeit gilt "nachts"? Zählen die Kilometer einfach oder hin und zurück? Zuschlag gilt auf alles, ergo den nettogesamtbetrag. Nachts ist 18 bis 07 Uhr. Kilometer einfach.
+- [x] Prüfkorb: Ab welchem Betrag muss das Büro freigeben? 400€
+- [ ] Telefon: Kann die Hotline-Nummer auf eine VoIP-Anlage übertragen werden? Welcher SIP-Anbieter? Wäre das Ziel, aktuell noch nicht definiert.
+- [x] MDM-Anbieter auswählen. Noch nicht definiert, bringe gerne Vorschläge.
+- [x] Exoscale: Kann die App-VM ohne öffentliche Adresse laufen? Ja.
+- [ ] Steuerberater: BMD bestätigen, Exportformat abstimmen, Reverse Charge und Rechnungsaufteilung bei Versicherungsfällen klären.
+- [ ] Anwalt: Auftrag mit Preisinfo (Rücktrittsrecht bei Aufträgen beim Kunden zuhause), Abtretungserklärung, AGB.
+- [ ] Arbeitsrecht: Status-Zeitstempel und Funk-Aufzeichnung.
+- [x] Kanalkamera: Welches Modell, und wie kommen die Videos aufs iPhone? Das Video wird in der Galerie bereitgestellt. Übertragung von Kamera aufs iPad ist ein anderes Projekt.
+- [ ] Hausverwaltungen: Welche Angaben verlangen sie auf Rechnungen, z. B. Bestell- oder Objektnummer?
+- [x] Mail-Dienst für den Versand von Rechnungen und Berichten wählen. M365 Graph API.
+- [x] Login: Soll die Anmeldung über Microsoft 365 (Entra ID) laufen statt über einen eigenen Login-Dienst? Nein, da nicht jeder Mitarbeiter ein Microsoft Konto haben wird.
+- [ ] Zuschlag bei Einsätzen über 7 oder 18 Uhr hinweg: Zählt die Ankunftszeit, oder wird anteilig gerechnet?
+- [ ] Mosyle: Hosting-Region und Auftragsverarbeitungsvertrag (mit Standardvertragsklauseln) prüfen.
+- [ ] Login-Dienst: Keycloak oder Zitadel festlegen.
+- [ ] Apple: Mitgliedschaft im Apple Developer Program, Zugang zu App Store Connect und Apple Business Manager, API-Schlüssel für die CI.
+- [ ] GitHub: Schutz von `main` (nur PRs mit grüner CI) braucht für private Repos eines persönlichen Kontos GitHub Pro. Plan wählen und Schutz einschalten.
+
+## Quellen
+
+- [KanalMax: Preise, Leistungen, Einsatzgebiet](https://kanalmax.at/)
+- [WKO: Kleinunternehmerregelung FAQ](https://www.wko.at/wien/steuern/kleinunternehmerregelung-oesterreich-faq)
+- [WKO: Reinigung von Bauwerken als Bauleistung](https://www.wko.at/information-consulting/entsorgungs-ressourcenmanagement/uebergang-der-steuerschuld-bei-der-reinigung-von-bauwerken)
+- [USP: Reverse Charge](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/umsaetze-mit-auslandsbezug/reverse-charge.html)
+- [WKO: Registrierkassenpflicht FAQ](https://www.wko.at/steuern/registrierkassenpflicht-faq)
+- [EY: E-Rechnungspflicht in Österreich](https://www.ey.com/de_at/insights/tax/e-rechnungspflicht)
+- [Apple: VPN und App-VPN in der Geräteverwaltung](https://support.apple.com/guide/deployment/depae3d361d0)
+- [Apple: VPN-Sicherheit](https://support.apple.com/guide/security/sec802e8ab55/web)
+- [GitHub: Geschützte Branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+- [Microsoft: App-VPN für iOS in Intune](https://learn.microsoft.com/en-us/mem/intune/configuration/vpn-setting-configure-per-app)
+- [Jamf: App-Netzwerk für Mobilgeräte](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Setting_up_Per-App_Networking_for_Mobile_Devices)
+- [IKARUS: FAQ zu mobile.management](https://www.ikarussecurity.com/en/?p=18104)

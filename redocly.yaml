@@ -1,0 +1,5 @@
+# Prüfregeln für packages/contracts/openapi.yaml.
+# recommended-strict behandelt jede Warnung als Fehler, damit der Vertrag sauber bleibt.
+# Begründete Ausnahmen stehen in .redocly.lint-ignore.yaml.
+extends:
+  - recommended-strict
