@@ -28,7 +28,9 @@ function createLog(level: WorkerConfig['logLevel']): WorkerLog {
 
 const config = loadWorkerConfig();
 const log = createLog(config.logLevel);
-const db = createDatabase(config.database);
+const db = createDatabase(config.database, (error) => {
+  log.error({ error: { code: error.code, message: error.message } }, 'database connection ended');
+});
 const transport = config.graph ? createGraphTransport(config.graph) : undefined;
 const stop = new AbortController();
 

@@ -5,7 +5,13 @@ import { createDatabase } from './db/database.js';
 import { migrateToLatest } from './db/migrate.js';
 
 const config = loadConfig();
-const db = createDatabase(config.database);
+// Logged by the app once it exists; until then nothing can end a pooled connection.
+const db = createDatabase(config.database, (error) => {
+  app.log.error(
+    { error: { code: error.code, message: error.message } },
+    'database connection ended',
+  );
+});
 
 const app = buildApp({
   db,
