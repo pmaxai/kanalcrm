@@ -1061,6 +1061,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{invoiceId}/dunning-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mahnsperre setzen
+         * @description Hält Erinnerungen und Mahnungen bis einschließlich zum Enddatum zurück, z. B. bei einer
+         *     Reklamation. Das Enddatum liegt zwischen heute und 180 Tagen danach (Wiener Zeit). Eine neue
+         *     Sperre ersetzt die alte. 409 für Rechnungen, die nicht ausgestellt oder schon bezahlt sind.
+         */
+        put: operations["setDunningHold"];
+        post?: never;
+        /**
+         * Mahnsperre aufheben
+         * @description Hebt die geltende Sperre vorzeitig auf. 404, wenn keine gilt.
+         */
+        delete: operations["liftDunningHold"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dunning-notices/{dunningNoticeId}/pdf": {
         parameters: {
             query?: never;
@@ -1917,10 +1943,11 @@ export interface components {
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
              *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
              *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
-             *     (Erinnerung oder Mahnung erstellt).
+             *     (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
+             *     (Mahnsperre gesetzt, aufgehoben).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1942,6 +1969,11 @@ export interface components {
             /** @description Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent. */
             amountCents?: number;
             dunningLevel?: components["schemas"]["DunningLevel"];
+            /**
+             * Format: date
+             * @description Bei Mahnsperren der letzte gesperrte Tag.
+             */
+            holdUntil?: string;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -2353,12 +2385,35 @@ export interface components {
             lastLevel?: components["schemas"]["DunningLevel"];
             /** Format: date */
             lastIssueDate?: string;
+            hold?: components["schemas"]["DunningHold"];
             /**
              * @description `mail`, wenn der Mailversand eingerichtet ist und der Rechnungsempfänger eine
              *     E-Mail-Adresse hat, sonst `post`.
              * @enum {string}
              */
             delivery?: "mail" | "post";
+        };
+        /** @description Geltende Mahnsperre. */
+        DunningHold: {
+            reason: string;
+            /**
+             * Format: date
+             * @description Letzter gesperrter Tag; am Tag danach geht das Mahnwesen weiter.
+             */
+            until: string;
+            /** @description Wer die Sperre gesetzt hat. */
+            setBy: string;
+            /** Format: date-time */
+            setAt: string;
+        };
+        DunningHoldInput: {
+            /** @description Z. B. „Kunde reklamiert“ oder „Ratenzahlung vereinbart“. */
+            reason: string;
+            /**
+             * Format: date
+             * @description Letzter gesperrter Tag, höchstens 180 Tage ab heute.
+             */
+            until: string;
         };
         DunningDueList: {
             items: components["schemas"]["DunningDue"][];
@@ -2587,6 +2642,7 @@ export interface components {
             paymentStatus?: components["schemas"]["PaymentStatus"];
             /** @description Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen. */
             overdue?: boolean;
+            dunningHold?: components["schemas"]["DunningHold"];
         };
         InvoiceSummary: {
             /**
@@ -4603,6 +4659,63 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    setDunningHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DunningHoldInput"];
+            };
+        };
+        responses: {
+            /** @description Gesetzt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningHold"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    liftDunningHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aufgehoben. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getDunningNoticePdf: {

@@ -2083,6 +2083,64 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /invoices/{invoiceId}/dunning-hold:
+    put:
+      tags:
+        - dunning
+      operationId: setDunningHold
+      summary: Mahnsperre setzen
+      description: |
+        Hält Erinnerungen und Mahnungen bis einschließlich zum Enddatum zurück, z. B. bei einer
+        Reklamation. Das Enddatum liegt zwischen heute und 180 Tagen danach (Wiener Zeit). Eine neue
+        Sperre ersetzt die alte. 409 für Rechnungen, die nicht ausgestellt oder schon bezahlt sind.
+      x-roles:
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningHoldInput'
+      responses:
+        '200':
+          description: Gesetzt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningHold'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags:
+        - dunning
+      operationId: liftDunningHold
+      summary: Mahnsperre aufheben
+      description: Hebt die geltende Sperre vorzeitig auf. 404, wenn keine gilt.
+      x-roles:
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '204':
+          description: Aufgehoben.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /dunning-notices/{dunningNoticeId}/pdf:
     get:
       tags:
@@ -3728,7 +3786,8 @@ components:
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
             `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
             `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
-            (Erinnerung oder Mahnung erstellt).
+            (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
+            (Mahnsperre gesetzt, aufgehoben).
           enum:
             - created
             - updated
@@ -3745,6 +3804,8 @@ components:
             - payment_recorded
             - payment_removed
             - dunning_issued
+            - dunning_hold_set
+            - dunning_hold_lifted
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3777,6 +3838,10 @@ components:
           description: Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent.
         dunningLevel:
           $ref: '#/components/schemas/DunningLevel'
+        holdUntil:
+          type: string
+          format: date
+          description: Bei Mahnsperren der letzte gesperrte Tag.
     JobHistory:
       type: object
       additionalProperties: false
@@ -4556,6 +4621,8 @@ components:
         lastIssueDate:
           type: string
           format: date
+        hold:
+          $ref: '#/components/schemas/DunningHold'
         delivery:
           type: string
           enum:
@@ -4564,6 +4631,44 @@ components:
           description: |
             `mail`, wenn der Mailversand eingerichtet ist und der Rechnungsempfänger eine
             E-Mail-Adresse hat, sonst `post`.
+    DunningHold:
+      type: object
+      additionalProperties: false
+      description: Geltende Mahnsperre.
+      required:
+        - reason
+        - until
+        - setBy
+        - setAt
+      properties:
+        reason:
+          type: string
+        until:
+          type: string
+          format: date
+          description: Letzter gesperrter Tag; am Tag danach geht das Mahnwesen weiter.
+        setBy:
+          type: string
+          description: Wer die Sperre gesetzt hat.
+        setAt:
+          type: string
+          format: date-time
+    DunningHoldInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+        - until
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Z. B. „Kunde reklamiert“ oder „Ratenzahlung vereinbart“.
+        until:
+          type: string
+          format: date
+          description: Letzter gesperrter Tag, höchstens 180 Tage ab heute.
     DunningDueList:
       type: object
       additionalProperties: false
@@ -4991,6 +5096,8 @@ components:
         overdue:
           type: boolean
           description: Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen.
+        dunningHold:
+          $ref: '#/components/schemas/DunningHold'
     InvoiceSummary:
       type: object
       additionalProperties: false

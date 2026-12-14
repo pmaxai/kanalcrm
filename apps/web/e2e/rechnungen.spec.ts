@@ -77,6 +77,19 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
     timeout: 30_000,
   });
 
+  // Mahnsperre setzen und wieder aufheben
+  const dunning = page.getByRole('region', { name: 'Mahnungen' });
+  await dunning.getByRole('button', { name: 'Mahnsperre setzen' }).click();
+  const until = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vienna' }).format(
+    new Date(Date.now() + 10 * 86_400_000),
+  );
+  await dunning.getByRole('textbox', { name: /^Grund/ }).fill('Kunde reklamiert');
+  await dunning.getByLabel('Gesperrt bis').fill(until);
+  await dunning.getByRole('button', { name: 'Mahnsperre speichern' }).click();
+  await expect(dunning.getByText(/^Mahnsperre bis .*: Kunde reklamiert/)).toBeVisible();
+  await dunning.getByRole('button', { name: 'Mahnsperre aufheben' }).click();
+  await expect(dunning.getByRole('button', { name: 'Mahnsperre setzen' })).toBeVisible();
+
   // Zahlungseingänge: erst eine Teilzahlung, dann der Rest
   const payments = page.getByRole('region', { name: 'Zahlungen' });
   await expect(payments).toContainText('Offen');
@@ -131,6 +144,7 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await expect(
     page.getByText(`Zahlung 210,90 € zu Rechnung ${invoiceNumber} erfasst`),
   ).toBeVisible();
+  await expect(page.getByText(`Mahnsperre zu Rechnung ${invoiceNumber} aufgehoben`)).toBeVisible();
   await expect(
     page.getByText(
       new RegExp(

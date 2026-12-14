@@ -527,3 +527,143 @@ describe('Mahnungen per E-Mail', () => {
     ).toBe(true);
   });
 });
+
+describe('Mahnsperre', () => {
+  let signer: TestSigner;
+  let t: Invoicing;
+
+  beforeAll(async () => {
+    signer = await createTestSigner();
+  });
+  beforeEach(async () => {
+    t = await startInvoicing(signer);
+  });
+  afterEach(async () => {
+    await t.close();
+  });
+
+  const on = (day: string) => t.setNow(new Date(`${day}T09:00:00Z`));
+  const hold = (invoiceId: string, body: object, who: 'accounting' | 'dispatcher' = 'accounting') =>
+    t.as(who, 'PUT', `/invoices/${invoiceId}/dunning-hold`, body);
+  const dueItems = async () =>
+    (
+      (await t.as('accounting', 'GET', '/dunning/due')).json() as {
+        items: { invoiceId: string; stage: string; hold?: { reason: string; until: string } }[];
+      }
+    ).items;
+
+  it('hält Mahnungen bis einschließlich zum Enddatum zurück, danach ist die Stufe sofort fällig', async () => {
+    const invoice = await t.issuedInvoice();
+    on('2027-01-02');
+    const set = await hold(invoice.id, { reason: ' Kunde reklamiert ', until: '2027-01-20' });
+    expect(set.statusCode).toBe(200);
+    expectMatchesContract('/invoices/{invoiceId}/dunning-hold', 'put', set);
+    expect(set.json()).toMatchObject({
+      reason: 'Kunde reklamiert',
+      until: '2027-01-20',
+      setBy: 'buchhaltung',
+    });
+    const read = await t.as('management', 'GET', `/invoices/${invoice.id}`);
+    expectMatchesContract('/invoices/{invoiceId}', 'get', read);
+    expect(read.json()).toMatchObject({
+      dunningHold: { reason: 'Kunde reklamiert', until: '2027-01-20' },
+    });
+
+    on('2027-01-20');
+    const due = await t.as('accounting', 'GET', '/dunning/due');
+    expectMatchesContract('/dunning/due', 'get', due);
+    expect((due.json() as { items: object[] }).items).toMatchObject([
+      { invoiceId: invoice.id, stage: 'reminder', hold: { until: '2027-01-20' } },
+    ]);
+    const refused = await t.as('accounting', 'POST', `/invoices/${invoice.id}/dunning-notices`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({
+      title: 'Mahnsperre',
+      detail: 'Für diese Rechnung gilt bis 20.01.2027 eine Mahnsperre: Kunde reklamiert',
+    });
+
+    on('2027-01-21');
+    expect(await dueItems()).toEqual([expect.not.objectContaining({ hold: expect.anything() })]);
+    expect((await t.as('accounting', 'GET', `/invoices/${invoice.id}`)).json()).not.toHaveProperty(
+      'dunningHold',
+    );
+    expect(
+      (await t.as('accounting', 'POST', `/invoices/${invoice.id}/dunning-notices`)).json(),
+    ).toMatchObject({ level: 'reminder', issueDate: '2027-01-21' });
+
+    const history = await t.as('dispatcher', 'GET', `/jobs/${invoice.jobId}/history`);
+    expectMatchesContract('/jobs/{jobId}/history', 'get', history);
+    expect(
+      (history.json() as { items: { action: string }[] }).items.find(
+        (item) => item.action === 'dunning_hold_set',
+      ),
+    ).toMatchObject({
+      invoiceNumber: '2026-0001',
+      reason: 'Kunde reklamiert',
+      holdUntil: '2027-01-20',
+    });
+  });
+
+  it('ersetzt eine Sperre durch eine neue und hebt sie vorzeitig auf', async () => {
+    const invoice = await t.issuedInvoice();
+    on('2027-01-05');
+    await hold(invoice.id, { reason: 'Kunde reklamiert', until: '2027-02-28' });
+    await hold(invoice.id, { reason: 'Ratenzahlung vereinbart', until: '2027-03-31' });
+    expect((await t.as('accounting', 'GET', `/invoices/${invoice.id}`)).json()).toMatchObject({
+      dunningHold: { reason: 'Ratenzahlung vereinbart', until: '2027-03-31' },
+    });
+    const open = await t.database.db
+      .selectFrom('dunning_hold')
+      .select('reason')
+      .where('lifted_at', 'is', null)
+      .execute();
+    expect(open).toEqual([{ reason: 'Ratenzahlung vereinbart' }]);
+
+    expect(
+      (await t.as('dispatcher', 'DELETE', `/invoices/${invoice.id}/dunning-hold`)).statusCode,
+    ).toBe(403);
+    expect(
+      (await t.as('accounting', 'DELETE', `/invoices/${invoice.id}/dunning-hold`)).statusCode,
+    ).toBe(204);
+    expect(
+      (await t.as('accounting', 'DELETE', `/invoices/${invoice.id}/dunning-hold`)).statusCode,
+    ).toBe(404);
+    expect((await dueItems())[0]).not.toHaveProperty('hold');
+    expect(
+      (await t.as('accounting', 'POST', `/invoices/${invoice.id}/dunning-notices`)).statusCode,
+    ).toBe(201);
+    const history = (await t.as('dispatcher', 'GET', `/jobs/${invoice.jobId}/history`)).json() as {
+      items: { action: string }[];
+    };
+    expect(
+      history.items.map((item) => item.action).filter((a) => a.startsWith('dunning_hold')),
+    ).toEqual(['dunning_hold_set', 'dunning_hold_set', 'dunning_hold_lifted']);
+  });
+
+  it('prüft Grund, Enddatum, Rechnung und Rolle', async () => {
+    const invoice = await t.issuedInvoice();
+    on('2027-01-05');
+    const pointers = async (body: object) =>
+      ((await hold(invoice.id, body)).json() as { errors: { pointer: string; detail: string }[] })
+        .errors;
+    expect(await pointers({ reason: 'x', until: '2027-01-04' })).toEqual([
+      { pointer: '/until', detail: 'Bitte ein Datum von heute bis 04.07.2027 angeben.' },
+    ]);
+    expect((await pointers({ reason: 'x', until: '2027-07-05' }))[0]?.pointer).toBe('/until');
+    expect((await hold(invoice.id, { reason: 'x', until: '2027-07-04' })).statusCode).toBe(200);
+    expect((await pointers({ reason: ' ', until: '2027-01-10' })).map((e) => e.pointer)).toEqual([
+      '/reason',
+    ]);
+    expect(
+      (await hold(invoice.id, { reason: 'x', until: '2027-01-10' }, 'dispatcher')).statusCode,
+    ).toBe(403);
+
+    await t.as('accounting', 'POST', `/invoices/${invoice.id}/payments`, {
+      paidOn: '2027-01-05',
+      amountCents: 31090,
+    });
+    const paid = await hold(invoice.id, { reason: 'x', until: '2027-01-10' });
+    expect(paid.statusCode).toBe(409);
+    expect((paid.json() as { title: string }).title).toBe('Keine Mahnsperre möglich');
+  });
+});

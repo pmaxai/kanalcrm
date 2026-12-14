@@ -621,6 +621,21 @@ export function registerJobRoutes(
             amountCents: changes.amountCents as number,
           };
         }
+        if (
+          row.action === 'invoice.dunning_hold_set' ||
+          row.action === 'invoice.dunning_hold_lifted'
+        ) {
+          return {
+            ...base,
+            action:
+              row.action === 'invoice.dunning_hold_set'
+                ? ('dunning_hold_set' as const)
+                : ('dunning_hold_lifted' as const),
+            invoiceNumber: changes.invoiceNumber as string,
+            reason: changes.reason as string,
+            holdUntil: changes.until as string,
+          };
+        }
         if (row.action === 'invoice.dunning_issued') {
           return {
             ...base,

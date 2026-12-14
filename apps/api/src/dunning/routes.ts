@@ -5,9 +5,10 @@ import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
 import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
-import { localDate } from '../fields.js';
+import { localDate, requiredText } from '../fields.js';
 import { sendProblem, type Problem } from '../problem.js';
-import { viennaDate } from '../time.js';
+import { addDays, viennaDate } from '../time.js';
+import { activeHolds, MAX_HOLD_DAYS } from './holds.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
 import { createNotice, dueList, loadNotices, loadSettings, toNotice } from './notices.js';
 import { noticeFileName, renderNoticePdf, type NoticeForPdf } from './pdf.js';
@@ -16,11 +17,13 @@ type DunningNotice = components['schemas']['DunningNotice'];
 type DunningNoticeList = components['schemas']['DunningNoticeList'];
 type DunningDueList = components['schemas']['DunningDueList'];
 type DunningSettings = components['schemas']['DunningSettings'];
+type DunningHold = components['schemas']['DunningHold'];
 
 const READ = ['dispatcher', 'accounting', 'management'] as const;
 
 const invoiceParams = z.object({ invoiceId: z.uuid() });
 const noticeParams = z.object({ dunningNoticeId: z.uuid() });
+const holdInput = z.object({ reason: requiredText(500), until: localDate }).strict();
 const days = z
   .number('Bitte eine Zahl angeben.')
   .int('Bitte ganze Tage angeben.')
@@ -92,6 +95,139 @@ export function registerDunningRoutes(
       if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
       return reply.code(201).send(result);
+    },
+  );
+
+  app.put<{ Reply: DunningHold | Problem }>(
+    '/invoices/:invoiceId/dunning-hold',
+    { config: { roles: ['accounting'] } },
+    async (request, reply) => {
+      const params = parseOrReject(invoiceParams, request.params, reply);
+      if (!params) return reply;
+      const input = parseOrReject(holdInput, request.body, reply);
+      if (!input) return reply;
+      const now = clock();
+      const today = viennaDate(now);
+      const latest = addDays(today, MAX_HOLD_DAYS);
+      if (input.until < today || input.until > latest) {
+        return sendInvalid(reply, [
+          {
+            pointer: '/until',
+            detail: `Bitte ein Datum von heute bis ${latest.split('-').reverse().join('.')} angeben.`,
+          },
+        ]);
+      }
+      const actor = request.identity?.subject ?? 'unbekannt';
+      const result = await db.transaction().execute(async (trx) => {
+        const invoice = await trx
+          .selectFrom('invoice')
+          .select(['id', 'kind', 'status', 'number', 'job_id', 'gross_total_cents'])
+          .where('id', '=', params.invoiceId)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!invoice) return 'not-found' as const;
+        const paid = await trx
+          .selectFrom('payment')
+          .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('amount_cents'), eb.lit(0)).as('cents'))
+          .where('invoice_id', '=', invoice.id)
+          .executeTakeFirstOrThrow();
+        if (
+          invoice.kind !== 'invoice' ||
+          invoice.status !== 'issued' ||
+          !invoice.number ||
+          Number(paid.cents) >= invoice.gross_total_cents
+        ) {
+          return 'not-open' as const;
+        }
+        // A new hold replaces the one before, whether it still runs or has ended.
+        await trx
+          .updateTable('dunning_hold')
+          .set({ lifted_by: actor, lifted_at: now })
+          .where('invoice_id', '=', invoice.id)
+          .where('lifted_at', 'is', null)
+          .execute();
+        await trx
+          .insertInto('dunning_hold')
+          .values({
+            invoice_id: invoice.id,
+            reason: input.reason,
+            until: input.until,
+            created_by: actor,
+            created_at: now,
+          })
+          .execute();
+        await writeAudit(trx, {
+          actorSubject: actor,
+          action: 'invoice.dunning_hold_set',
+          entityType: 'invoice',
+          entityId: invoice.id,
+          changes: {
+            jobId: invoice.job_id,
+            invoiceNumber: invoice.number,
+            reason: input.reason,
+            until: input.until,
+          },
+        });
+        return (await activeHolds(trx, [invoice.id], today)).get(invoice.id);
+      });
+      if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
+      if (result === 'not-open' || !result) {
+        return sendProblem(
+          reply,
+          409,
+          'Keine Mahnsperre möglich',
+          'Eine Mahnsperre gibt es nur für ausgestellte Rechnungen mit offenem Betrag.',
+        );
+      }
+      return reply.send(result);
+    },
+  );
+
+  app.delete<{ Reply: Problem | null }>(
+    '/invoices/:invoiceId/dunning-hold',
+    { config: { roles: ['accounting'] } },
+    async (request, reply) => {
+      const params = parseOrReject(invoiceParams, request.params, reply);
+      if (!params) return reply;
+      const now = clock();
+      const actor = request.identity?.subject ?? 'unbekannt';
+      const lifted = await db.transaction().execute(async (trx) => {
+        const hold = await trx
+          .updateTable('dunning_hold')
+          .set({ lifted_by: actor, lifted_at: now })
+          .where('invoice_id', '=', params.invoiceId)
+          .where('lifted_at', 'is', null)
+          .where('until', '>=', viennaDate(now))
+          .returning(['reason', 'until'])
+          .executeTakeFirst();
+        if (!hold) return false;
+        const invoice = await trx
+          .selectFrom('invoice')
+          .select(['job_id', 'number'])
+          .where('id', '=', params.invoiceId)
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorSubject: actor,
+          action: 'invoice.dunning_hold_lifted',
+          entityType: 'invoice',
+          entityId: params.invoiceId,
+          changes: {
+            jobId: invoice.job_id,
+            invoiceNumber: invoice.number,
+            reason: hold.reason,
+            until: hold.until,
+          },
+        });
+        return true;
+      });
+      if (!lifted)
+        return sendProblem(
+          reply,
+          404,
+          'Keine Mahnsperre',
+          'Für diese Rechnung gilt keine Mahnsperre.',
+        );
+      return reply.code(204).send(null);
     },
   );
 

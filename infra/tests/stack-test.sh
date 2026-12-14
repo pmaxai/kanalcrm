@@ -179,6 +179,10 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
   "Ohne passende Rolle keine Zahlungen"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/dunning/due")" "403" \
   "Ohne passende Rolle keine Mahnungen"
+expect_eq "$(status_of -X PUT -H "Authorization: Bearer $user_token" -H 'Content-Type: application/json' \
+  --data '{"reason":"Test","until":"2027-01-01"}' \
+  "$base/api/invoices/00000000-0000-4000-8000-000000000000/dunning-hold")" "403" \
+  "Ohne Rolle Buchhaltung keine Mahnsperre"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/dunning-settings")" "403" \
   "Ohne Rolle Admin keine Einstellungen des Mahnwesens"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-rules")" "403" \

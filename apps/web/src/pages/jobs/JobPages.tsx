@@ -17,6 +17,7 @@ import { formatEuro } from '../../money';
 import { DUNNING_LEVEL_LABELS } from '../../dunning';
 import { MAIL_KIND_LABELS } from '../../mails';
 import { formatDateTime } from '../../format';
+import { formatDate } from '../../legalEntities';
 import {
   ACTIVE_STATUSES,
   CHANNEL_LABELS,
@@ -298,6 +299,13 @@ function historyText(entry: JobHistoryEntry): string {
   if (entry.action === 'payment_recorded' || entry.action === 'payment_removed') {
     const amount = entry.amountCents !== undefined ? formatEuro(entry.amountCents) : '';
     return `Zahlung ${amount} zu Rechnung ${entry.invoiceNumber ?? ''} ${entry.action === 'payment_recorded' ? 'erfasst' : 'entfernt'}`;
+  }
+  if (entry.action === 'dunning_hold_set') {
+    const until = entry.holdUntil ? formatDate(entry.holdUntil) : '';
+    return `Mahnsperre zu Rechnung ${entry.invoiceNumber ?? ''} bis ${until} gesetzt (Grund: ${entry.reason ?? ''})`;
+  }
+  if (entry.action === 'dunning_hold_lifted') {
+    return `Mahnsperre zu Rechnung ${entry.invoiceNumber ?? ''} aufgehoben`;
   }
   if (entry.action === 'dunning_issued') {
     const level = entry.dunningLevel ? DUNNING_LEVEL_LABELS[entry.dunningLevel] : 'Mahnung';

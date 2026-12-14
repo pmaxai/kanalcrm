@@ -5,6 +5,7 @@ import { ApiError } from '../../api/errors';
 import {
   useCreateDunningNotice,
   useDueDunning,
+  useDunningHold,
   useDunningNotices,
   useDunningSettings,
   useMe,
@@ -23,6 +24,7 @@ import {
   type DunningSettings,
 } from '../../dunning';
 import { formatDate } from '../../legalEntities';
+import type { Invoice } from '../../invoices';
 import { formatEuro } from '../../money';
 import { hasRole } from '../../roles';
 
@@ -124,8 +126,10 @@ export function DunningPage() {
   const me = useMe();
   const [created, setCreated] = useState<DunningNotice[]>([]);
   const canCreate = hasRole(me.data?.roles ?? [], 'accounting');
-  const letters = due.data?.items.filter((item) => item.stage !== 'collection') ?? [];
-  const collection = due.data?.items.filter((item) => item.stage === 'collection') ?? [];
+  const items = due.data?.items ?? [];
+  const held = items.filter((item) => item.hold);
+  const letters = items.filter((item) => !item.hold && item.stage !== 'collection');
+  const collection = items.filter((item) => !item.hold && item.stage === 'collection');
   const onCreated = (notice: DunningNotice) => setCreated((list) => [notice, ...list]);
 
   return (
@@ -168,6 +172,36 @@ export function DunningPage() {
           ) : (
             <DueRows items={letters} canCreate={canCreate} onCreated={onCreated} />
           )}
+          {held.length > 0 && (
+            <section aria-label="Mit Mahnsperre">
+              <h2>Mit Mahnsperre</h2>
+              <p>Fällig, aber gesperrt; am Tag nach dem Enddatum stehen sie wieder oben.</p>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Rechnung</th>
+                    <th scope="col">Empfänger</th>
+                    <th scope="col">Offen</th>
+                    <th scope="col">Gesperrt bis</th>
+                    <th scope="col">Grund</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {held.map((item) => (
+                    <tr key={item.invoiceId}>
+                      <th scope="row">
+                        <Link to={`/rechnungen/${item.invoiceId}`}>{item.invoiceNumber}</Link>
+                      </th>
+                      <td>{item.recipientName}</td>
+                      <td>{formatEuro(item.openCents)}</td>
+                      <td>{item.hold ? formatDate(item.hold.until) : ''}</td>
+                      <td>{item.hold?.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           {collection.length > 0 && (
             <section aria-label="Für Inkasso oder Anwalt">
               <h2>Für Inkasso oder Anwalt</h2>
@@ -181,26 +215,116 @@ export function DunningPage() {
   );
 }
 
-/** Erinnerungen und Mahnungen auf der Rechnungskarte. */
-export function InvoiceDunning({ invoiceId }: { invoiceId: string }) {
-  const notices = useDunningNotices(invoiceId);
-  if (!notices.data || notices.data.items.length === 0) return null;
+/** Mahnsperre setzen oder ändern: Grund und letzter gesperrter Tag. */
+function HoldForm({ invoice, onDone }: { invoice: Invoice; onDone: () => void }) {
+  const [reason, setReason] = useState(invoice.dunningHold?.reason ?? '');
+  const [until, setUntil] = useState(invoice.dunningHold?.until ?? '');
+  const change = useDunningHold(invoice);
+  const errors =
+    change.error instanceof ApiError && change.error.status === 400
+      ? Object.fromEntries(
+          (change.error.problem?.errors ?? []).map((error) => [error.pointer, error.detail]),
+        )
+      : {};
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    change.mutate({ reason: reason.trim(), until }, { onSuccess: onDone });
+  }
+  return (
+    <form className="confirm" aria-label="Mahnsperre" onSubmit={submit} noValidate>
+      <p>
+        Bis einschließlich zum Enddatum entsteht keine Erinnerung oder Mahnung. Am Tag danach ist
+        eine fällige Stufe sofort wieder dran. Höchstens 180 Tage.
+      </p>
+      <div className="field-row">
+        <TextField
+          label="Grund"
+          hint="Z. B. Kunde reklamiert, Ratenzahlung vereinbart"
+          value={reason}
+          onChange={setReason}
+          error={errors['/reason']}
+        />
+        <TextField
+          label="Gesperrt bis"
+          type="date"
+          value={until}
+          onChange={setUntil}
+          error={errors['/until']}
+        />
+      </div>
+      {change.isError && !(change.error instanceof ApiError && change.error.status === 400) && (
+        <p className="notice" role="alert">
+          {change.error instanceof ApiError && change.error.status === 409
+            ? (change.error.problem?.detail ?? 'Das ist nicht möglich.')
+            : 'Das hat nicht geklappt. Bitte erneut versuchen.'}
+        </p>
+      )}
+      <div className="row-actions">
+        <button type="submit" className="button-primary" disabled={change.isPending}>
+          Mahnsperre speichern
+        </button>
+        <button type="button" className="button-link" onClick={onDone}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Erinnerungen, Mahnungen und Mahnsperre auf der Rechnungskarte. */
+export function InvoiceDunning({ invoice }: { invoice: Invoice }) {
+  const notices = useDunningNotices(invoice.id);
+  const me = useMe();
+  const lift = useDunningHold(invoice);
+  const [editing, setEditing] = useState(false);
+  const accounting = hasRole(me.data?.roles ?? [], 'accounting');
+  const hold = invoice.dunningHold;
+  const items = notices.data?.items ?? [];
+  const canHold = accounting && invoice.status === 'issued' && (invoice.openCents ?? 0) > 0;
+  if (items.length === 0 && !hold && !canHold) return null;
   return (
     <section aria-label="Mahnungen">
       <h2>Mahnungen</h2>
-      <ul className="dunning-list">
-        {notices.data.items.map((notice) => (
-          <li key={notice.id}>
-            {DUNNING_LEVEL_LABELS[notice.level]} vom {formatDate(notice.issueDate)} über{' '}
-            {formatEuro(notice.totalCents)}
-            {notice.interestCents > 0 && <> (Zinsen {formatEuro(notice.interestCents)})</>}
-            {notice.feeCents > 0 && <> (Pauschale {formatEuro(notice.feeCents)})</>}, Frist{' '}
-            {formatDate(notice.deadline)},{' '}
-            {notice.mailRecipient ? `per E-Mail an ${notice.mailRecipient}` : 'per Post'}{' '}
-            <NoticePdf notice={notice} />
-          </li>
+      {hold && (
+        <p className="notice" role="status">
+          Mahnsperre bis {formatDate(hold.until)}: {hold.reason} (gesetzt von {hold.setBy})
+        </p>
+      )}
+      {items.length > 0 && (
+        <ul className="dunning-list">
+          {items.map((notice) => (
+            <li key={notice.id}>
+              {DUNNING_LEVEL_LABELS[notice.level]} vom {formatDate(notice.issueDate)} über{' '}
+              {formatEuro(notice.totalCents)}
+              {notice.interestCents > 0 && <> (Zinsen {formatEuro(notice.interestCents)})</>}
+              {notice.feeCents > 0 && <> (Pauschale {formatEuro(notice.feeCents)})</>}, Frist{' '}
+              {formatDate(notice.deadline)},{' '}
+              {notice.mailRecipient ? `per E-Mail an ${notice.mailRecipient}` : 'per Post'}{' '}
+              <NoticePdf notice={notice} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {canHold &&
+        (editing ? (
+          <HoldForm invoice={invoice} onDone={() => setEditing(false)} />
+        ) : (
+          <div className="row-actions">
+            <button type="button" onClick={() => setEditing(true)}>
+              {hold ? 'Mahnsperre ändern' : 'Mahnsperre setzen'}
+            </button>
+            {hold && (
+              <button
+                type="button"
+                className="button-link"
+                disabled={lift.isPending}
+                onClick={() => lift.mutate('lift')}
+              >
+                Mahnsperre aufheben
+              </button>
+            )}
+          </div>
         ))}
-      </ul>
     </section>
   );
 }

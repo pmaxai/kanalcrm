@@ -332,6 +332,19 @@ export interface DunningNoticeTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+/** Mahnsperre of an invoice until a day, counted; lifted early or replaced, it stays here. */
+export interface DunningHoldTable {
+  id: Generated<string>;
+  invoice_id: string;
+  reason: string;
+  /** "YYYY-MM-DD" */
+  until: string;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  lifted_by: ColumnType<string | null, string | null | undefined, string | null>;
+  lifted_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -451,6 +464,7 @@ export interface Database {
   dunning_settings: DunningSettingsTable;
   base_rate: BaseRateTable;
   dunning_notice: DunningNoticeTable;
+  dunning_hold: DunningHoldTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

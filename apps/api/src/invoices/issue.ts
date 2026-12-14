@@ -7,6 +7,7 @@ import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable, LegalEntityTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
+import { activeHolds } from '../dunning/holds.js';
 import { balance, paidByInvoice } from '../payments/balance.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
@@ -159,11 +160,13 @@ export async function loadInvoice(
     })),
   );
   const paid = (await paidByInvoice(db, [row.id])).get(row.id) ?? 0;
+  const hold = (await activeHolds(db, [row.id], today)).get(row.id);
   return {
     ...invoice,
     ...(cancels ? { cancels } : {}),
     ...(cancelledBy ? { cancelledBy } : {}),
     ...balance(row, paid, today),
+    ...(hold && row.status === 'issued' ? { dunningHold: hold } : {}),
   };
 }
 
