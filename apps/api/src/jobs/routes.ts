@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { SYSTEM_ACTOR, writeAudit } from '../audit.js';
 import { hasValidInvoices, settleJob } from '../invoices/settle.js';
+import { loadInsuranceClaim } from '../insurers/routes.js';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { unitName } from '../properties/routes.js';
@@ -154,7 +155,9 @@ function toJob(row: JobRow): Job {
 
 async function loadJob(db: Db, id: string): Promise<Job | undefined> {
   const row = await selectJobs(db).where('j.id', '=', id).executeTakeFirst();
-  return row ? toJob(row) : undefined;
+  if (!row) return undefined;
+  const insuranceClaim = await loadInsuranceClaim(db, id);
+  return { ...toJob(row), ...(insuranceClaim ? { insuranceClaim } : {}) };
 }
 
 /**
@@ -672,6 +675,27 @@ export function registerJobRoutes(
         }
         if (row.action === 'job.updated') {
           return { ...base, action: 'updated', fields: Object.keys(changes).sort() };
+        }
+        if (
+          row.action === 'job.insurance_claim_set' ||
+          row.action === 'job.insurance_claim_removed'
+        ) {
+          const insurer = changes.insurer as
+            { name?: string } | { after?: { name?: string } } | undefined;
+          const name =
+            insurer && 'name' in insurer
+              ? insurer.name
+              : insurer && 'after' in insurer
+                ? insurer.after?.name
+                : undefined;
+          return present({
+            ...base,
+            action:
+              row.action === 'job.insurance_claim_set'
+                ? ('insurance_claim_set' as const)
+                : ('insurance_claim_removed' as const),
+            insurerName: name,
+          });
         }
         return { ...base, action: 'created' };
       });

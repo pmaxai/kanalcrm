@@ -73,6 +73,7 @@ export async function cancelInvoice(
       client: json(original.client),
       service_location: json(original.service_location),
       vat: json(original.vat),
+      insurance: json(original.insurance),
       net_total_cents: -original.net_total_cents,
       vat_cents: -original.vat_cents,
       gross_total_cents: -original.gross_total_cents,

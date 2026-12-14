@@ -3,6 +3,7 @@ import type { components } from '@kanalcrm/contracts';
 import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { formatDate, formatEuro, formatMonth } from '../format.js';
+import { insuranceText } from '../invoices/pdf.js';
 import { queueMail } from './outbox.js';
 import { templateFor } from './template-routes.js';
 import { compose, greeting, type MailKind } from './templates.js';
@@ -10,6 +11,7 @@ import { compose, greeting, type MailKind } from './templates.js';
 type Mail = components['schemas']['Mail'];
 type Seller = components['schemas']['InvoiceSeller'];
 type ServiceLocation = components['schemas']['InvoiceServiceLocation'];
+type Insurance = components['schemas']['InvoiceInsurance'];
 
 export type InvoiceMailResult = Mail | 'not-found' | 'not-issued' | 'disabled' | 'no-address';
 
@@ -48,6 +50,7 @@ export async function queueInvoiceMail(
       'i.job_id',
       'i.job_number',
       'i.billing_month',
+      'i.insurance',
       'i.seller',
       'i.service_location',
       'o.number as cancels_number',
@@ -89,6 +92,9 @@ export async function queueInvoiceMail(
     leistungsort: placeText(invoice.service_location as ServiceLocation),
     auftragsnummer: invoice.job_number ?? jobNumbers,
     stornierte_rechnung: invoice.cancels_number ?? '',
+    versicherung: invoice.insurance
+      ? `\n\nZum Einreichen bei Ihrer Versicherung: ${insuranceText(invoice.insurance as Insurance)}.`
+      : '',
     ...(invoice.billing_month
       ? {
           abrechnungsmonat: formatMonth(invoice.billing_month),

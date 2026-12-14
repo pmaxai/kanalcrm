@@ -59,6 +59,9 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /small-business-limits?year=`                                           | Buchhaltung, Geschäftsführung, Admin                               | Jahresumsatz je Rechtsträger gegen die Kleinunternehmergrenze, mit Vorjahr und Stufe der Warnung                            |
 | `GET /collective-invoices/pending?month=`                                    | Buchhaltung, Geschäftsführung                                      | Einsätze von Kunden mit Sammelrechnung bis Monatsende, je Rechtsträger, Kunde, Objekt und Umsatzsteuer-Status               |
 | `POST /collective-invoices`                                                  | Buchhaltung                                                        | Sammelrechnung einer Gruppe ausstellen und per E-Mail schicken                                                              |
+| `GET /insurers`, `GET /insurers/{insurerId}`                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Versicherer mit Schadenpostfach und Anforderungen an den Bericht                                                            |
+| `POST /insurers`, `PUT /insurers/{insurerId}`                                | Dispatcher, Buchhaltung                                            | Versicherer anlegen und ändern (mit `version`)                                                                              |
+| `PUT /jobs/{jobId}/insurance-claim`, `DELETE …`                              | Dispatcher, Buchhaltung                                            | Versicherungsfall des Auftrags erfassen, ändern, entfernen                                                                  |
 | `GET /legal-entities/{legalEntityId}/external-revenues`, `PUT …/{year}`      | Admin                                                              | Umsatz außerhalb des CRM je Jahr, zählt zur Kleinunternehmergrenze                                                          |
 | `POST /invoices/{invoiceId}/release`, `…/discard`                            | Dispatcher, Buchhaltung                                            | Entwurf aus dem Prüfkorb ausstellen oder verwerfen                                                                          |
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                        |
@@ -127,6 +130,7 @@ Eine Sammelrechnung (`src/invoices/collective.ts`) ist eine Rechnung mit `billin
 | `src/mail/`     | Warteschlange, Mailtexte, Microsoft Graph              |
 | `src/export/`   | Export an den Steuerberater: Auswahl, CSV, ZIP         |
 | `src/vat/`      | Kleinunternehmergrenze und Umsatz außerhalb des CRM    |
+| `src/insurers/` | Versicherer und Versicherungsfall am Auftrag           |
 | `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
 | `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
 | `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |

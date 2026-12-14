@@ -38,6 +38,19 @@ function sectionHeading(section: NonNullable<Invoice['sections']>[number]): stri
     .join(' · ');
 }
 
+/** "Beispiel Versicherung AG, Polizzennummer P-1, Schadennummer S-2, Schadendatum 10.12.2026, Versicherungsnehmer Mia" */
+export function insuranceText(insurance: NonNullable<Invoice['insurance']>): string {
+  return [
+    insurance.insurerName,
+    insurance.policyNumber && `Polizzennummer ${insurance.policyNumber}`,
+    insurance.claimNumber && `Schadennummer ${insurance.claimNumber}`,
+    insurance.damageDate && `Schadendatum ${formatDate(insurance.damageDate)}`,
+    `Versicherungsnehmer ${insurance.policyholderName}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
 type Row =
   | { type: 'heading'; text: string; note?: string }
   | { type: 'line'; item: Invoice['lineItems'][number] }
@@ -133,6 +146,10 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
         width: WIDTH,
       },
     );
+  }
+
+  if (invoice.insurance) {
+    doc.text(`Versicherungsfall: ${insuranceText(invoice.insurance)}`, { width: WIDTH });
   }
 
   if (invoice.kind === 'cancellation' && invoice.cancels) {

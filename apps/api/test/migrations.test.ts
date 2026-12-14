@@ -38,6 +38,7 @@ describe('database migrations', () => {
       '0021_accounting_export',
       '0022_external_revenue',
       '0023_collective_invoice',
+      '0024_insurance',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

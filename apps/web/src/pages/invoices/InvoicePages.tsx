@@ -32,6 +32,7 @@ import {
 } from '../../invoices';
 import { formatDate } from '../../legalEntities';
 import { monthLabel } from '../../accountingExport';
+import { claimText } from '../../insurers';
 import { centsToInput, formatEuro, parseEuro } from '../../money';
 import { isoToVienna } from '../../viennaTime';
 import { hasRole } from '../../roles';
@@ -701,6 +702,14 @@ export function InvoicePage() {
               {location.unit && `, ${location.unit}`}
               {location.managerReference && ` (Objektnummer ${location.managerReference})`}
             </dd>
+            {data.insurance && (
+              <>
+                <dt>Versicherungsfall</dt>
+                <dd>
+                  {claimText(data.insurance)}, Versicherungsnehmer {data.insurance.policyholderName}
+                </dd>
+              </>
+            )}
           </dl>
         </div>
       </div>
