@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.12.0
+  version: 0.13.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -33,6 +33,8 @@ tags:
     description: Rechtsträger, für die Aufträge angenommen und Rechnungen gestellt werden
   - name: price-lists
     description: Preislisten mit Preisständen für die Abrechnung
+  - name: invoices
+    description: Rechnungen aus der Abrechnung der Einsätze
   - name: jobs
     description: Aufträge vom Anruf bis zur Erledigung
   - name: visits
@@ -1492,6 +1494,108 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /visits/{visitId}/invoice:
+    post:
+      tags:
+        - invoices
+      operationId: createVisitInvoice
+      summary: Rechnung aus der Abrechnung ausstellen
+      description: |
+        Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
+        alle Angaben werden festgeschrieben. 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
+        Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
+        der Rechtsträger kein Bankkonto hat.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '201':
+          description: Ausgestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /invoices:
+    get:
+      tags:
+        - invoices
+      operationId: listInvoices
+      summary: Rechnungen auflisten
+      description: Neueste zuerst.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: jobId
+          in: query
+          required: false
+          description: Nur Rechnungen dieses Auftrags.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          description: Höchstzahl der Treffer.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Die Rechnungen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /invoices/{invoiceId}:
+    get:
+      tags:
+        - invoices
+      operationId: getInvoice
+      summary: Rechnung abrufen
+      description: Mit allen festgeschriebenen Angaben.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Die Rechnung.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -1529,6 +1633,14 @@ components:
       in: path
       required: true
       description: Kennung des Rechtsträgers im CRM.
+      schema:
+        type: string
+        format: uuid
+    InvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      description: Kennung der Rechnung im CRM.
       schema:
         type: string
         format: uuid
@@ -2985,7 +3097,7 @@ components:
           description: |
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-            `billing_recorded` (Abrechnung eines Einsatzes erfasst).
+            `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt).
           enum:
             - created
             - updated
@@ -2994,6 +3106,7 @@ components:
             - visit_changed
             - visit_cancelled
             - billing_recorded
+            - invoice_issued
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3010,6 +3123,9 @@ components:
           type: string
           format: date-time
           description: Bei Einsätzen der (neue) Beginn.
+        invoiceNumber:
+          type: string
+          description: Bei Rechnungen die Rechnungsnummer.
     JobHistory:
       type: object
       additionalProperties: false
@@ -3357,6 +3473,8 @@ components:
         discountPercent:
           type: integer
           description: Abschlag des Rechnungsempfängers in Prozent, beim ersten Erfassen festgehalten.
+        invoice:
+          $ref: '#/components/schemas/InvoiceRef'
         lineItems:
           type: array
           description: |
@@ -3371,6 +3489,279 @@ components:
           type: integer
           minimum: 1
           description: Version des Einsatzes.
+    InvoiceStatus:
+      type: string
+      description: '`issued` (ausgestellt), `cancelled` (storniert).'
+      enum:
+        - issued
+        - cancelled
+    InvoiceKind:
+      type: string
+      description: '`invoice` (Rechnung), `cancellation` (Stornorechnung).'
+      enum:
+        - invoice
+        - cancellation
+    InvoiceRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Rechnung.
+        kind:
+          $ref: '#/components/schemas/InvoiceKind'
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        number:
+          type: string
+          description: Rechnungsnummer, z. B. `2026-0001`.
+        issueDate:
+          $ref: '#/components/schemas/LocalDate'
+    InvoiceParty:
+      type: object
+      additionalProperties: false
+      description: Empfänger oder Auftraggeber, wie beim Ausstellen festgeschrieben.
+      required:
+        - name
+        - address
+      properties:
+        customerNumber:
+          type: integer
+          description: Kundennummer.
+        name:
+          type: string
+          description: Name, wie er auf der Rechnung steht.
+        address:
+          $ref: '#/components/schemas/Address'
+        vatId:
+          type: string
+          description: UID-Nummer des Kunden.
+    InvoiceSeller:
+      type: object
+      additionalProperties: false
+      description: Rechtsträger, wie beim Ausstellen festgeschrieben.
+      required:
+        - name
+        - address
+      properties:
+        name:
+          type: string
+          description: Name des Rechtsträgers.
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          description: Telefon (E.164).
+        email:
+          type: string
+          description: E-Mail-Adresse.
+        website:
+          type: string
+          description: Website.
+        vatId:
+          type: string
+          description: UID-Nummer.
+        companyRegisterNumber:
+          type: string
+          description: Firmenbuchnummer.
+        companyRegisterCourt:
+          type: string
+          description: Firmenbuchgericht.
+    InvoiceBankAccount:
+      type: object
+      additionalProperties: false
+      required:
+        - iban
+      properties:
+        iban:
+          type: string
+          description: IBAN ohne Leerzeichen.
+        bic:
+          type: string
+          description: BIC.
+        bankName:
+          type: string
+          description: Name der Bank.
+    InvoiceVat:
+      type: object
+      additionalProperties: false
+      description: Umsatzsteuer nach dem Status des Rechtsträgers am Leistungsdatum.
+      required:
+        - status
+        - ratePercent
+      properties:
+        status:
+          $ref: '#/components/schemas/VatStatus'
+        ratePercent:
+          type: integer
+          description: Steuersatz in Prozent; 0 bei Kleinunternehmern.
+        note:
+          type: string
+          description: Hinweis auf der Rechnung, z. B. zur Kleinunternehmerregelung.
+    InvoiceServiceLocation:
+      type: object
+      additionalProperties: false
+      description: Leistungsort.
+      required:
+        - address
+      properties:
+        address:
+          $ref: '#/components/schemas/Address'
+        unit:
+          type: string
+          description: Einheit, z. B. „Top 5“.
+        managerReference:
+          type: string
+          description: Objektnummer der Hausverwaltung.
+    Invoice:
+      type: object
+      additionalProperties: false
+      description: Rechnung; ab der Nummer unveränderlich. Beträge in Cent.
+      required:
+        - id
+        - kind
+        - status
+        - legalEntityId
+        - seller
+        - recipient
+        - serviceLocation
+        - jobId
+        - jobNumber
+        - visitId
+        - serviceDate
+        - lineItems
+        - netTotalCents
+        - vatCents
+        - grossTotalCents
+        - vat
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        kind:
+          $ref: '#/components/schemas/InvoiceKind'
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        number:
+          type: string
+          description: Rechnungsnummer, lückenlos pro Rechtsträger und Jahr.
+        issueDate:
+          $ref: '#/components/schemas/LocalDate'
+        dueDate:
+          $ref: '#/components/schemas/LocalDate'
+        paymentTermDays:
+          type: integer
+          description: Zahlungsziel in Tagen.
+        legalEntityId:
+          type: string
+          format: uuid
+          description: Kennung des Rechtsträgers.
+        seller:
+          $ref: '#/components/schemas/InvoiceSeller'
+        bankAccount:
+          $ref: '#/components/schemas/InvoiceBankAccount'
+        recipient:
+          $ref: '#/components/schemas/InvoiceParty'
+        client:
+          $ref: '#/components/schemas/InvoiceParty'
+        serviceLocation:
+          $ref: '#/components/schemas/InvoiceServiceLocation'
+        jobId:
+          type: string
+          format: uuid
+          description: Kennung des Auftrags.
+        jobNumber:
+          type: string
+          description: Auftragsnummer.
+        purchaseOrderNumber:
+          type: string
+          description: Bestellnummer des Kunden.
+        visitId:
+          type: string
+          format: uuid
+          description: Kennung des Einsatzes.
+        serviceDate:
+          $ref: '#/components/schemas/LocalDate'
+        lineItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItem'
+        netTotalCents:
+          type: integer
+          description: Summe netto in Cent.
+        vatCents:
+          type: integer
+          description: Umsatzsteuer in Cent.
+        grossTotalCents:
+          type: integer
+          description: Gesamtbetrag in Cent.
+        vat:
+          $ref: '#/components/schemas/InvoiceVat'
+        createdAt:
+          type: string
+          format: date-time
+          description: Angelegt (UTC).
+        issuedAt:
+          type: string
+          format: date-time
+          description: Ausgestellt (UTC).
+    InvoiceSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+        - recipientName
+        - jobId
+        - jobNumber
+        - grossTotalCents
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung im CRM.
+        kind:
+          $ref: '#/components/schemas/InvoiceKind'
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        number:
+          type: string
+          description: Rechnungsnummer.
+        issueDate:
+          $ref: '#/components/schemas/LocalDate'
+        dueDate:
+          $ref: '#/components/schemas/LocalDate'
+        recipientName:
+          type: string
+          description: Name des Rechnungsempfängers.
+        jobId:
+          type: string
+          format: uuid
+          description: Kennung des Auftrags.
+        jobNumber:
+          type: string
+          description: Auftragsnummer.
+        grossTotalCents:
+          type: integer
+          description: Gesamtbetrag in Cent.
+    InvoiceList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceSummary'
     VisitCancel:
       type: object
       additionalProperties: false

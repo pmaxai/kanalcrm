@@ -34,6 +34,7 @@ import { useDebounced } from '../../useDebounced';
 import { VISIT_FIELD_LABELS } from '../../visits';
 import { formatVisitStart } from '../../viennaTime';
 import { JobForm, emptyJob, fromJob } from './JobForm';
+import { JobInvoices } from '../invoices/InvoicePages';
 import { Visits } from './Visits';
 
 const STATUS_FILTERS: Record<string, { label: string; statuses?: JobStatus[] }> = {
@@ -283,6 +284,7 @@ function historyText(entry: JobHistoryEntry): string {
     const fields = (entry.fields ?? []).map((field) => VISIT_FIELD_LABELS[field] ?? field);
     return `Einsatz geändert (${fields.join(', ')}), jetzt ${visitTime(entry)}`;
   }
+  if (entry.action === 'invoice_issued') return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt`;
   if (entry.action === 'billing_recorded')
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'visit_cancelled') {
@@ -397,6 +399,9 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
         canEdit={canEdit}
         canPlan={['open', 'scheduled', 'in_progress'].includes(job.status)}
       />
+
+      <h2>Rechnungen</h2>
+      <JobInvoices jobId={job.id} />
 
       <h2>Beschreibung</h2>
       <p className="notes">{job.description}</p>

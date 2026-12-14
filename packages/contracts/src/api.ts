@@ -723,6 +723,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechnung aus der Abrechnung ausstellen
+         * @description Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
+         *     alle Angaben werden festgeschrieben. 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
+         *     Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
+         *     der Rechtsträger kein Bankkonto hat.
+         */
+        post: operations["createVisitInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rechnungen auflisten
+         * @description Neueste zuerst.
+         */
+        get: operations["listInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{invoiceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rechnung abrufen
+         * @description Mit allen festgeschriebenen Angaben.
+         */
+        get: operations["getInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1505,10 +1568,10 @@ export interface components {
             /**
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst).
+             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1520,6 +1583,8 @@ export interface components {
              * @description Bei Einsätzen der (neue) Beginn.
              */
             visitStart?: string;
+            /** @description Bei Rechnungen die Rechnungsnummer. */
+            invoiceNumber?: string;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -1700,6 +1765,7 @@ export interface components {
             };
             /** @description Abschlag des Rechnungsempfängers in Prozent, beim ersten Erfassen festgehalten. */
             discountPercent?: number;
+            invoice?: components["schemas"]["InvoiceRef"];
             /**
              * @description Fixpreis oder Kein Erfolg, Viertelstunden, Kilometer, freie Positionen, dann Zuschlag und
              *     zuletzt ein Abschlag.
@@ -1709,6 +1775,166 @@ export interface components {
             netTotalCents: number;
             /** @description Version des Einsatzes. */
             version: number;
+        };
+        /**
+         * @description `issued` (ausgestellt), `cancelled` (storniert).
+         * @enum {string}
+         */
+        InvoiceStatus: "issued" | "cancelled";
+        /**
+         * @description `invoice` (Rechnung), `cancellation` (Stornorechnung).
+         * @enum {string}
+         */
+        InvoiceKind: "invoice" | "cancellation";
+        InvoiceRef: {
+            /**
+             * Format: uuid
+             * @description Kennung der Rechnung.
+             */
+            id: string;
+            kind: components["schemas"]["InvoiceKind"];
+            status: components["schemas"]["InvoiceStatus"];
+            /** @description Rechnungsnummer, z. B. `2026-0001`. */
+            number?: string;
+            issueDate?: components["schemas"]["LocalDate"];
+        };
+        /** @description Empfänger oder Auftraggeber, wie beim Ausstellen festgeschrieben. */
+        InvoiceParty: {
+            /** @description Kundennummer. */
+            customerNumber?: number;
+            /** @description Name, wie er auf der Rechnung steht. */
+            name: string;
+            address: components["schemas"]["Address"];
+            /** @description UID-Nummer des Kunden. */
+            vatId?: string;
+        };
+        /** @description Rechtsträger, wie beim Ausstellen festgeschrieben. */
+        InvoiceSeller: {
+            /** @description Name des Rechtsträgers. */
+            name: string;
+            address: components["schemas"]["Address"];
+            /** @description Telefon (E.164). */
+            phone?: string;
+            /** @description E-Mail-Adresse. */
+            email?: string;
+            /** @description Website. */
+            website?: string;
+            /** @description UID-Nummer. */
+            vatId?: string;
+            /** @description Firmenbuchnummer. */
+            companyRegisterNumber?: string;
+            /** @description Firmenbuchgericht. */
+            companyRegisterCourt?: string;
+        };
+        InvoiceBankAccount: {
+            /** @description IBAN ohne Leerzeichen. */
+            iban: string;
+            /** @description BIC. */
+            bic?: string;
+            /** @description Name der Bank. */
+            bankName?: string;
+        };
+        /** @description Umsatzsteuer nach dem Status des Rechtsträgers am Leistungsdatum. */
+        InvoiceVat: {
+            status: components["schemas"]["VatStatus"];
+            /** @description Steuersatz in Prozent; 0 bei Kleinunternehmern. */
+            ratePercent: number;
+            /** @description Hinweis auf der Rechnung, z. B. zur Kleinunternehmerregelung. */
+            note?: string;
+        };
+        /** @description Leistungsort. */
+        InvoiceServiceLocation: {
+            address: components["schemas"]["Address"];
+            /** @description Einheit, z. B. „Top 5“. */
+            unit?: string;
+            /** @description Objektnummer der Hausverwaltung. */
+            managerReference?: string;
+        };
+        /** @description Rechnung; ab der Nummer unveränderlich. Beträge in Cent. */
+        Invoice: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            kind: components["schemas"]["InvoiceKind"];
+            status: components["schemas"]["InvoiceStatus"];
+            /** @description Rechnungsnummer, lückenlos pro Rechtsträger und Jahr. */
+            number?: string;
+            issueDate?: components["schemas"]["LocalDate"];
+            dueDate?: components["schemas"]["LocalDate"];
+            /** @description Zahlungsziel in Tagen. */
+            paymentTermDays?: number;
+            /**
+             * Format: uuid
+             * @description Kennung des Rechtsträgers.
+             */
+            legalEntityId: string;
+            seller: components["schemas"]["InvoiceSeller"];
+            bankAccount?: components["schemas"]["InvoiceBankAccount"];
+            recipient: components["schemas"]["InvoiceParty"];
+            client?: components["schemas"]["InvoiceParty"];
+            serviceLocation: components["schemas"]["InvoiceServiceLocation"];
+            /**
+             * Format: uuid
+             * @description Kennung des Auftrags.
+             */
+            jobId: string;
+            /** @description Auftragsnummer. */
+            jobNumber: string;
+            /** @description Bestellnummer des Kunden. */
+            purchaseOrderNumber?: string;
+            /**
+             * Format: uuid
+             * @description Kennung des Einsatzes.
+             */
+            visitId: string;
+            serviceDate: components["schemas"]["LocalDate"];
+            lineItems: components["schemas"]["LineItem"][];
+            /** @description Summe netto in Cent. */
+            netTotalCents: number;
+            /** @description Umsatzsteuer in Cent. */
+            vatCents: number;
+            /** @description Gesamtbetrag in Cent. */
+            grossTotalCents: number;
+            vat: components["schemas"]["InvoiceVat"];
+            /**
+             * Format: date-time
+             * @description Angelegt (UTC).
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Ausgestellt (UTC).
+             */
+            issuedAt?: string;
+        };
+        InvoiceSummary: {
+            /**
+             * Format: uuid
+             * @description Kennung im CRM.
+             */
+            id: string;
+            kind: components["schemas"]["InvoiceKind"];
+            status: components["schemas"]["InvoiceStatus"];
+            /** @description Rechnungsnummer. */
+            number?: string;
+            issueDate?: components["schemas"]["LocalDate"];
+            dueDate?: components["schemas"]["LocalDate"];
+            /** @description Name des Rechnungsempfängers. */
+            recipientName: string;
+            /**
+             * Format: uuid
+             * @description Kennung des Auftrags.
+             */
+            jobId: string;
+            /** @description Auftragsnummer. */
+            jobNumber: string;
+            /** @description Gesamtbetrag in Cent. */
+            grossTotalCents: number;
+        };
+        InvoiceList: {
+            items: components["schemas"]["InvoiceSummary"][];
         };
         VisitCancel: {
             /** @description Grund der Absage. */
@@ -1871,6 +2097,8 @@ export interface components {
         JobId: string;
         /** @description Kennung des Rechtsträgers im CRM. */
         LegalEntityId: string;
+        /** @description Kennung der Rechnung im CRM. */
+        InvoiceId: string;
         /** @description Kennung der Preisliste im CRM. */
         PriceListId: string;
         /** @description Kennung des Objekts im CRM. */
@@ -3184,6 +3412,89 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    createVisitInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ausgestellt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listInvoices: {
+        parameters: {
+            query?: {
+                /** @description Nur Rechnungen dieses Auftrags. */
+                jobId?: string;
+                /** @description Höchstzahl der Treffer. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Rechnungen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Rechnung. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

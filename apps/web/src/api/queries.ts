@@ -39,6 +39,9 @@ export const queryKeys = {
   jobHistory: (id: string) => ['jobs', 'history', id] as const,
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
+  invoices: ['invoices'] as const,
+  invoiceList: (jobId?: string) => ['invoices', 'list', { jobId }] as const,
+  invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
   teams: ['teams'] as const,
   schedule: (from: string, to: string) => ['visits', 'schedule', from, to] as const,
@@ -656,6 +659,43 @@ export function useRecordBilling(jobId: string, visitId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobVisits(jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
       void queryClient.invalidateQueries({ queryKey: ['visits', 'schedule'] });
+    },
+  });
+}
+
+/** Rechnungen, neueste zuerst; optional nur die eines Auftrags. */
+export function useInvoices(jobId?: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.invoiceList(jobId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/invoices', { params: { query: jobId ? { jobId } : {} }, signal })),
+  });
+}
+
+export function useInvoice(invoiceId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.invoice(invoiceId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/invoices/{invoiceId}', { params: { path: { invoiceId } }, signal })),
+  });
+}
+
+/** Rechnung aus der Abrechnung: ändert Abrechnung, Rechnungen, Auftragsstatus und Verlauf. */
+export function useCreateInvoice(jobId: string, visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST('/visits/{visitId}/invoice', { params: { path: { visitId } } })),
+    onSuccess: (invoice) => {
+      queryClient.setQueryData(queryKeys.invoice(invoice.id), invoice);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(visitId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
     },
   });
 }

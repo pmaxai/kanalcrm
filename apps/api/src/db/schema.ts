@@ -180,6 +180,48 @@ export interface PriceListPeriodTable {
   night_end: string;
 }
 
+/** Invoice; immutable once it has a number (triggers in migration 0011). Amounts in cents. */
+export interface InvoiceTable {
+  id: Generated<string>;
+  kind: string;
+  status: string;
+  legal_entity_id: string;
+  number: string | null;
+  issued_at: Date | null;
+  /** "YYYY-MM-DD" in Vienna */
+  issue_date: string | null;
+  due_date: string | null;
+  payment_term_days: number | null;
+  job_id: string;
+  visit_id: string;
+  cancels_invoice_id: string | null;
+  job_number: string;
+  purchase_order_number: string | null;
+  service_date: string;
+  seller: unknown;
+  bank_account: unknown;
+  recipient: unknown;
+  client: unknown;
+  service_location: unknown;
+  vat: unknown;
+  net_total_cents: number;
+  vat_cents: number;
+  gross_total_cents: number;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+export interface InvoiceLineTable {
+  invoice_id: string;
+  position: number;
+  kind: string;
+  description: string;
+  quantity: number;
+  unit_price_cents: number;
+  amount_cents: number;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -289,6 +331,8 @@ export interface Database {
   visit_custom_item: VisitCustomItemTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
+  invoice: InvoiceTable;
+  invoice_line: InvoiceLineTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

@@ -60,7 +60,7 @@ Lies vor jeder Aufgabe:
 
 Diese Regeln gelten immer. Tests sichern sie ab.
 
-1. Eine Rechnung ist nach dem Versand unveränderlich. Korrekturen laufen nur über Storno und neue Rechnung.
+1. Eine Rechnung ist ab ihrer Rechnungsnummer unveränderlich, auch vor dem Versand. Korrekturen laufen nur über Storno und neue Rechnung.
 2. Rechnungsnummern vergibt nur der Server, fortlaufend und lückenlos pro Rechtsträger, innerhalb einer Datenbanktransaktion.
 3. Originale von Fotos und Videos werden nie verändert. Die Prüfsumme (SHA-256) entsteht beim Erfassen, der Server prüft sie beim Upload und setzt einen eigenen Zeitstempel. Markierungen sind eine eigene Ebene.
 4. Unterschriebene Dokumente sind unveränderlich. Eine Änderung erzeugt eine neue Version.

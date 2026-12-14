@@ -1,0 +1,104 @@
+import type { FastifyInstance } from 'fastify';
+import type { Kysely } from 'kysely';
+import { z } from 'zod';
+import type { components } from '@kanalcrm/contracts';
+import type { Database } from '../db/schema.js';
+import { sendProblem, type Problem } from '../problem.js';
+import { present } from '../records.js';
+import { parseOrReject } from '../validation.js';
+import { issueInvoiceForVisit, loadInvoice } from './issue.js';
+
+type Invoice = components['schemas']['Invoice'];
+type InvoiceList = components['schemas']['InvoiceList'];
+type InvoiceSummary = components['schemas']['InvoiceSummary'];
+
+const READ = ['dispatcher', 'accounting', 'management'] as const;
+
+const visitParams = z.object({ visitId: z.uuid() });
+const invoiceParams = z.object({ invoiceId: z.uuid() });
+const listQuery = z.object({
+  jobId: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export function registerInvoiceRoutes(
+  app: FastifyInstance,
+  deps: { db: Kysely<Database>; clock: () => Date },
+): void {
+  const { db, clock } = deps;
+
+  app.post<{ Reply: Invoice | Problem }>(
+    '/visits/:visitId/invoice',
+    { config: { roles: ['dispatcher', 'accounting'] } },
+    async (request, reply) => {
+      const params = parseOrReject(visitParams, request.params, reply);
+      if (!params) return reply;
+      const actor = request.identity?.subject ?? 'unbekannt';
+      const result = await db
+        .transaction()
+        .execute((trx) => issueInvoiceForVisit(trx, params.visitId, actor, clock()));
+      if (result === 'not-found') return sendProblem(reply, 404, 'Einsatz nicht gefunden');
+      if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
+      return reply.code(201).send(result);
+    },
+  );
+
+  app.get<{ Reply: InvoiceList | Problem }>(
+    '/invoices',
+    { config: { roles: READ } },
+    async (request, reply) => {
+      const query = parseOrReject(listQuery, request.query, reply);
+      if (!query) return reply;
+      let select = db
+        .selectFrom('invoice')
+        .select([
+          'id',
+          'kind',
+          'status',
+          'number',
+          'issue_date',
+          'due_date',
+          'recipient',
+          'job_id',
+          'job_number',
+          'gross_total_cents',
+        ])
+        .where('status', '<>', 'draft');
+      if (query.jobId) select = select.where('job_id', '=', query.jobId);
+      const rows = await select
+        .orderBy('issued_at', 'desc')
+        .orderBy('created_at', 'desc')
+        .limit(query.limit)
+        .execute();
+      return {
+        items: rows.map(
+          (row) =>
+            present({
+              id: row.id,
+              kind: row.kind,
+              status: row.status,
+              number: row.number,
+              issueDate: row.issue_date,
+              dueDate: row.due_date,
+              recipientName: (row.recipient as { name: string }).name,
+              jobId: row.job_id,
+              jobNumber: row.job_number,
+              grossTotalCents: row.gross_total_cents,
+            }) as InvoiceSummary,
+        ),
+      };
+    },
+  );
+
+  app.get<{ Reply: Invoice | Problem }>(
+    '/invoices/:invoiceId',
+    { config: { roles: READ } },
+    async (request, reply) => {
+      const params = parseOrReject(invoiceParams, request.params, reply);
+      if (!params) return reply;
+      const invoice = await loadInvoice(db, params.invoiceId);
+      if (!invoice) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
+      return reply.send(invoice);
+    },
+  );
+}

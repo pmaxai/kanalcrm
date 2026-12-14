@@ -6,6 +6,7 @@ import { RequireRole } from './auth/RequireRole';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DispatchPage } from './pages/dispatch/DispatchPage';
+import { InvoiceListPage, InvoicePage } from './pages/invoices/InvoicePages';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
   EditLegalEntityPage,
@@ -54,6 +55,7 @@ export function App() {
             {hasRole(roles, ...CUSTOMER_READERS) && (
               <NavLink to="/disposition">Disposition</NavLink>
             )}
+            {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/rechnungen">Rechnungen</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
@@ -89,6 +91,22 @@ export function App() {
         {me.data && (
           <Routes>
             <Route path="/" element={<StartPage roles={roles} />} />
+            <Route
+              path="/rechnungen"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <InvoiceListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/rechnungen/:invoiceId"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <InvoicePage />
+                </RequireRole>
+              }
+            />
             <Route
               path="/disposition"
               element={

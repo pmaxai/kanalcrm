@@ -69,6 +69,13 @@ export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
   await field('Ort').fill('Testdorf');
   await page.getByLabel(/^Gültig ab/).fill('2026-01-01');
   await page.getByRole('combobox', { name: 'Status' }).selectOption('small_business');
+  // Ohne Bankkonto gibt es keine Rechnung; die IBAN ist das übliche Beispiel, kein echtes Konto.
+  await page.getByRole('button', { name: 'Bankverbindung hinzufügen' }).click();
+  await page
+    .getByLabel(/^Gültig ab/)
+    .nth(1)
+    .fill('2026-01-01');
+  await field('IBAN').fill('AT61 1904 3002 3457 3201');
   await page.getByRole('checkbox', { name: 'Standard für neue Aufträge' }).check();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Standard für neue Aufträge')).toBeVisible();

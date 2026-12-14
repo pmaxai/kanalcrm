@@ -1,0 +1,309 @@
+import type { Kysely, Selectable, Transaction } from 'kysely';
+import type { components } from '@kanalcrm/contracts';
+import { writeAudit } from '../audit.js';
+import { percentOf } from '../billing/calculate.js';
+import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
+import type { CustomerTable, Database, InvoiceTable } from '../db/schema.js';
+import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
+import { unitName } from '../properties/routes.js';
+import { present } from '../records.js';
+import { addDays, validOn, viennaDate } from '../time.js';
+import { settleJob } from './settle.js';
+
+type Invoice = components['schemas']['Invoice'];
+type InvoiceParty = components['schemas']['InvoiceParty'];
+type LineItem = components['schemas']['LineItem'];
+type Db = Kysely<Database> | Transaction<Database>;
+
+/** Austrian standard rate; reduced rates do not apply to drain cleaning. */
+export const STANDARD_VAT_PERCENT = 20;
+/** Wording of the WKO template for small businesses (Stand Mai 2025). */
+export const SMALL_BUSINESS_NOTE =
+  'Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG';
+
+const SALUTATIONS: Record<string, string> = { ms: 'Frau', mr: 'Herr' };
+
+/** Name as it stands in the address block: "Frau Mag. Erika Musterfrau" or the company. */
+function partyName(customer: Selectable<CustomerTable>): string {
+  if (customer.type !== 'private') return customer.company_name ?? '';
+  return [
+    customer.salutation ? SALUTATIONS[customer.salutation] : undefined,
+    customer.title,
+    customer.first_name,
+    customer.last_name,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function party(customer: Selectable<CustomerTable>): InvoiceParty {
+  return present({
+    customerNumber: customer.number,
+    name: partyName(customer),
+    address: {
+      street: customer.street,
+      postalCode: customer.postal_code,
+      city: customer.city,
+      country: customer.country,
+    },
+    vatId: customer.vat_id,
+  }) as InvoiceParty;
+}
+
+export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Invoice {
+  return present({
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    number: row.number,
+    issueDate: row.issue_date,
+    dueDate: row.due_date,
+    paymentTermDays: row.payment_term_days,
+    legalEntityId: row.legal_entity_id,
+    seller: row.seller,
+    bankAccount: row.bank_account,
+    recipient: row.recipient,
+    client: row.client,
+    serviceLocation: row.service_location,
+    jobId: row.job_id,
+    jobNumber: row.job_number,
+    purchaseOrderNumber: row.purchase_order_number,
+    visitId: row.visit_id,
+    serviceDate: row.service_date,
+    lineItems: lines,
+    netTotalCents: row.net_total_cents,
+    vatCents: row.vat_cents,
+    grossTotalCents: row.gross_total_cents,
+    vat: row.vat,
+    createdAt: row.created_at.toISOString(),
+    issuedAt: row.issued_at?.toISOString(),
+  }) as Invoice;
+}
+
+export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | undefined> {
+  const row = await db
+    .selectFrom('invoice')
+    .selectAll()
+    .where('id', '=', invoiceId)
+    .executeTakeFirst();
+  if (!row) return undefined;
+  const lines = await db
+    .selectFrom('invoice_line')
+    .selectAll()
+    .where('invoice_id', '=', invoiceId)
+    .orderBy('position')
+    .execute();
+  return toInvoice(
+    row,
+    lines.map((line) => ({
+      kind: line.kind as LineItem['kind'],
+      description: line.description,
+      quantity: line.quantity,
+      unitPriceCents: line.unit_price_cents,
+      amountCents: line.amount_cents,
+    })),
+  );
+}
+
+export type IssueResult = Invoice | 'not-found' | { conflict: string; detail: string };
+
+/**
+ * Issues an invoice from the recorded billing of a visit, all in the caller's transaction: copy
+ * everything the invoice shows, then give it the next number (CLAUDE.md, rules 1, 2, 6).
+ */
+export async function issueInvoiceForVisit(
+  trx: Transaction<Database>,
+  visitId: string,
+  actor: string,
+  now: Date,
+): Promise<IssueResult> {
+  const found = await billingForInvoice(trx, visitId);
+  if (!found) return 'not-found';
+  const { visit, billing } = found;
+  const conflict = (title: string, detail: string) => ({ conflict: title, detail });
+
+  if (visit.status !== 'planned') {
+    return conflict('Einsatz abgesagt', 'Ein abgesagter Einsatz wird nicht verrechnet.');
+  }
+  if (visit.job_status === 'cancelled') {
+    return conflict('Auftrag storniert', 'Für einen stornierten Auftrag gibt es keine Rechnung.');
+  }
+  if (!billing.recorded) {
+    return conflict('Abrechnung fehlt', 'Bitte zuerst die Abrechnung des Einsatzes erfassen.');
+  }
+  if (!billing.priceList || !billing.workStartedAt) {
+    return conflict('Keine Preisliste', 'Für die Abrechnung gilt kein Preisstand.');
+  }
+  if (await invoiceOfVisit(trx, visitId)) {
+    return conflict(
+      'Rechnung vorhanden',
+      'Für diesen Einsatz gibt es schon eine Rechnung. Eine neue gibt es erst nach einem Storno.',
+    );
+  }
+
+  const job = await trx
+    .selectFrom('job')
+    .select([
+      'id',
+      'number',
+      'legal_entity_id',
+      'client_id',
+      'bill_to_id',
+      'property_id',
+      'unit_id',
+      'purchase_order_number',
+    ])
+    .where('id', '=', visit.job_id)
+    .executeTakeFirstOrThrow();
+  const entity = await trx
+    .selectFrom('legal_entity')
+    .selectAll()
+    .where('id', '=', job.legal_entity_id)
+    .executeTakeFirstOrThrow();
+  const serviceDate = viennaDate(new Date(billing.workStartedAt));
+  const issueDate = viennaDate(now);
+  const vatPeriods = await trx
+    .selectFrom('vat_period')
+    .select(['valid_from as validFrom', 'status'])
+    .where('legal_entity_id', '=', entity.id)
+    .execute();
+  const vatStatus = validOn(vatPeriods, serviceDate)?.status;
+  if (!vatStatus) {
+    return conflict(
+      'Umsatzsteuer-Status fehlt',
+      'Für das Leistungsdatum ist am Rechtsträger kein Umsatzsteuer-Status hinterlegt.',
+    );
+  }
+  const accounts = await trx
+    .selectFrom('bank_account')
+    .select(['valid_from as validFrom', 'iban', 'bic', 'bank_name'])
+    .where('legal_entity_id', '=', entity.id)
+    .execute();
+  const account = validOn(accounts, issueDate);
+  if (!account) {
+    return conflict('Bankkonto fehlt', 'Am Rechtsträger ist für heute kein Bankkonto hinterlegt.');
+  }
+
+  const customers = await trx
+    .selectFrom('customer')
+    .selectAll()
+    .where('id', 'in', [job.bill_to_id, job.client_id])
+    .execute();
+  const billTo = customers.find((customer) => customer.id === job.bill_to_id);
+  const client = customers.find((customer) => customer.id === job.client_id);
+  if (!billTo || !client) throw new Error('job without customers');
+  const property = await trx
+    .selectFrom('property')
+    .select(['street', 'postal_code', 'city', 'country', 'manager_reference'])
+    .where('id', '=', job.property_id)
+    .executeTakeFirstOrThrow();
+  const unit = job.unit_id
+    ? await trx.selectFrom('unit').selectAll().where('id', '=', job.unit_id).executeTakeFirst()
+    : undefined;
+
+  const net = billing.netTotalCents;
+  const small = vatStatus === 'small_business';
+  const vatCents = small ? 0 : percentOf(net, STANDARD_VAT_PERCENT);
+  const paymentTermDays = billTo.payment_term_days ?? entity.default_payment_term_days;
+
+  const draft = await trx
+    .insertInto('invoice')
+    .values({
+      kind: 'invoice',
+      status: 'draft',
+      legal_entity_id: entity.id,
+      number: null,
+      issued_at: null,
+      issue_date: null,
+      due_date: null,
+      payment_term_days: paymentTermDays,
+      job_id: job.id,
+      visit_id: visit.id,
+      cancels_invoice_id: null,
+      job_number: job.number,
+      purchase_order_number: job.purchase_order_number,
+      service_date: serviceDate,
+      seller: JSON.stringify(
+        present({
+          name: entity.name,
+          address: {
+            street: entity.street,
+            postalCode: entity.postal_code,
+            city: entity.city,
+            country: entity.country,
+          },
+          phone: entity.phone,
+          email: entity.email,
+          website: entity.website,
+          vatId: entity.vat_id,
+          companyRegisterNumber: entity.company_register_number,
+          companyRegisterCourt: entity.company_register_court,
+        }),
+      ),
+      bank_account: JSON.stringify(
+        present({ iban: account.iban, bic: account.bic, bankName: account.bank_name }),
+      ),
+      recipient: JSON.stringify(party(billTo)),
+      client: client.id === billTo.id ? null : JSON.stringify(party(client)),
+      service_location: JSON.stringify(
+        present({
+          address: {
+            street: property.street,
+            postalCode: property.postal_code,
+            city: property.city,
+            country: property.country,
+          },
+          unit: unit ? unitName(unit) || undefined : undefined,
+          managerReference: property.manager_reference,
+        }),
+      ),
+      vat: JSON.stringify(
+        small
+          ? { status: vatStatus, ratePercent: 0, note: SMALL_BUSINESS_NOTE }
+          : { status: vatStatus, ratePercent: STANDARD_VAT_PERCENT },
+      ),
+      net_total_cents: net,
+      vat_cents: vatCents,
+      gross_total_cents: net + vatCents,
+      created_by: actor,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await trx
+    .insertInto('invoice_line')
+    .values(
+      billing.lineItems.map((item, position) => ({
+        invoice_id: draft.id,
+        position,
+        kind: item.kind,
+        description: item.description,
+        quantity: item.quantity,
+        unit_price_cents: item.unitPriceCents,
+        amount_cents: item.amountCents,
+      })),
+    )
+    .execute();
+
+  const number = await issueInvoiceNumber(trx, entity.id, now);
+  await trx
+    .updateTable('invoice')
+    .set({
+      status: 'issued',
+      number,
+      issued_at: now,
+      issue_date: issueDate,
+      due_date: addDays(issueDate, paymentTermDays),
+      updated_at: now,
+    })
+    .where('id', '=', draft.id)
+    .execute();
+  await writeAudit(trx, {
+    actorSubject: actor,
+    action: 'invoice.issued',
+    entityType: 'invoice',
+    entityId: draft.id,
+    changes: { jobId: job.id, visitId: visit.id, number, grossTotalCents: net + vatCents },
+  });
+  await settleJob(trx, job.id, actor);
+  return (await loadInvoice(trx, draft.id)) as Invoice;
+}

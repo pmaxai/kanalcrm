@@ -695,3 +695,20 @@ h2 {
   font-weight: 600;
   text-align: right;
 }
+
+.confirm {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: #fff8e6;
+}
+
+.confirm p {
+  margin: 0;
+}
+
+.invoice address {
+  font-style: normal;
+}
