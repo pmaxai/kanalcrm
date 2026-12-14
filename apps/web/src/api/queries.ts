@@ -483,6 +483,7 @@ function useVisitsChanged(jobId: string) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
     void queryClient.invalidateQueries({ queryKey: [...queryKeys.jobs, 'list'] });
     void queryClient.invalidateQueries({ queryKey: ['visits'] });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
   };
 }
 
@@ -553,6 +554,7 @@ function useScheduleChanged() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: ['visits'] });
     void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
   };
 }
 

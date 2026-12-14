@@ -23,7 +23,7 @@ export interface WorkerLog {
   error(details: Record<string, unknown>, message: string): void;
 }
 
-export type Outcome = 'none' | 'sent' | 'retry' | 'failed';
+export type Outcome = 'none' | 'sent' | 'retry' | 'failed' | 'expired';
 
 type Row = Selectable<OutgoingMailTable>;
 
@@ -75,7 +75,7 @@ async function attachments(db: Kysely<Database>, mail: Row): Promise<Attachment[
 }
 
 async function finish(db: Kysely<Database>, mail: Row, result: SendResult, now: Date) {
-  let outcome: Exclude<Outcome, 'none'>;
+  let outcome: Exclude<Outcome, 'none' | 'expired'>;
   let values: Updateable<OutgoingMailTable>;
   if (result.ok) {
     outcome = 'sent';
@@ -112,6 +112,19 @@ export async function sendNextMail(
   const mail = await claim(db, clock());
   if (!mail) return 'none';
   const context = { mailId: mail.id, kind: mail.kind, attempt: mail.attempts };
+
+  // An appointment that has begun needs no confirmation any more.
+  const now = clock();
+  if (mail.expires_at && mail.expires_at <= now) {
+    await db
+      .updateTable('outgoing_mail')
+      .set({ status: 'expired', locked_until: null, updated_at: now })
+      .where('id', '=', mail.id)
+      .where('status', '=', 'sending')
+      .execute();
+    log.info(context, 'mail expired');
+    return 'expired';
+  }
 
   let result: SendResult;
   if (mail.attempts > MAX_ATTEMPTS) {

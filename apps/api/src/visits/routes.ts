@@ -4,10 +4,12 @@ import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { invoiceOfVisit } from '../billing/routes.js';
 import { writeAudit } from '../audit.js';
+import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { optionalText } from '../fields.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { loadJobSummaries } from '../jobs/routes.js';
+import { queueVisitMails } from '../mail/visit-mail.js';
 import { differences, present } from '../records.js';
 import { loadTechnicians, notTechnicians, technicianRef } from '../technicians.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
@@ -246,8 +248,11 @@ function auditView(visit: Visit) {
   return data;
 }
 
-export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
-  const { db } = deps;
+export function registerVisitRoutes(
+  app: FastifyInstance,
+  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings },
+): void {
+  const { db, clock, mail } = deps;
 
   app.get<{ Reply: Schedule | Problem }>(
     '/visits',
@@ -342,6 +347,12 @@ export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Dat
           entityId: id,
           changes: { jobId: job.id, after: auditView(visit) },
         });
+        await queueVisitMails(
+          trx,
+          id,
+          { kind: 'planned' },
+          { actor: user.subject, now: clock(), mail },
+        );
         return visit;
       });
 
@@ -414,6 +425,18 @@ export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Dat
             changes: { jobId: row.job_id, plannedStartAfter: after.plannedStart, ...changes },
           });
         }
+        // Crew and notes are internal; only a new time is news for the customer.
+        if (before.plannedStart !== after.plannedStart || before.plannedEnd !== after.plannedEnd) {
+          await queueVisitMails(
+            trx,
+            row.id,
+            {
+              kind: 'changed',
+              before: { start: new Date(before.plannedStart), end: new Date(before.plannedEnd) },
+            },
+            { actor, now: clock(), mail },
+          );
+        }
         return after;
       });
 
@@ -477,6 +500,7 @@ export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Dat
             },
           });
           await syncJobStatus(trx, row.job_id, actor);
+          await queueVisitMails(trx, row.id, { kind: 'cancelled' }, { actor, now: clock(), mail });
         }
         const [result] = await loadVisits(trx, { visitId: row.id });
         return result;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionalPhone, optionalText, requiredText } from '../fields.js';
+import { email, optionalPhone, optionalText, requiredText } from '../fields.js';
 
 export const JOB_STATUSES = [
   'open',
@@ -34,7 +34,7 @@ const fields = {
   propertyId: z.uuid(),
   unitId: z.uuid().optional(),
   siteContact: z
-    .object({ name: requiredText(200), phone: optionalPhone })
+    .object({ name: requiredText(200), phone: optionalPhone, email })
     .strict()
     .optional(),
   problemArea: z.enum(['kitchen', 'bathroom', 'toilet', 'garden', 'other']),

@@ -106,6 +106,7 @@ function api(roles: Role[], billing: VisitBilling, routes: Parameters<typeof fak
     'GET /me': () => json(me(roles)),
     [`GET /jobs/${job.id}`]: () => json(job),
     'GET /invoices': () => json({ items: [] }),
+    'GET /mails': () => json({ items: [], sendingEnabled: true }),
     [`GET /jobs/${job.id}/history`]: () =>
       json({
         items: [

@@ -1291,7 +1291,8 @@ paths:
         werden in `conflicts` gemeldet, aber nicht verhindert. Ein offener Auftrag wird „Geplant“.
         Techniker planen nur eigene Folgetermine: mit sich selbst in der Besetzung und für Aufträge,
         die sie angelegt haben oder bei denen sie schon im Einsatz waren. Erledigte, verrechnete und
-        stornierte Aufträge ergeben 409.
+        stornierte Aufträge ergeben 409. Liegt der Termin in der Zukunft, bekommen Auftraggeber und
+        Ansprechpartner vor Ort eine Terminbestätigung per E-Mail.
       x-roles:
         - dispatcher
         - technician
@@ -1367,7 +1368,10 @@ paths:
         - visits
       operationId: updateVisit
       summary: Einsatz ändern
-      description: Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409.
+      description: |
+        Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409. Ändern sich
+        Beginn oder Dauer eines künftigen Termins, bekommen Auftraggeber und Ansprechpartner vor Ort
+        eine E-Mail.
       x-roles:
         - dispatcher
       parameters:
@@ -1401,7 +1405,10 @@ paths:
         - visits
       operationId: cancelVisit
       summary: Einsatz absagen
-      description: Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter Auftrag wieder „Offen“.
+      description: |
+        Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter
+        Auftrag wieder „Offen“. War der künftige Termin schon bestätigt, bekommen Auftraggeber und
+        Ansprechpartner vor Ort eine Absage per E-Mail, ohne Grund.
       x-roles:
         - dispatcher
       parameters:
@@ -1782,7 +1789,9 @@ paths:
         - mails
       operationId: listMails
       summary: E-Mails auflisten
-      description: Neueste zuerst, mit Status des Versands. Sagt auch, ob der Mailversand eingerichtet ist.
+      description: |
+        Neueste zuerst, mit Status des Versands: Rechnungen und Terminmails. Sagt auch, ob der
+        Mailversand eingerichtet ist.
       x-roles:
         - dispatcher
         - accounting
@@ -3096,6 +3105,11 @@ components:
           description: Name.
         phone:
           $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          description: E-Mail-Adresse; bekommt Terminbestätigungen.
     LegalEntityRef:
       type: object
       additionalProperties: false
@@ -3813,20 +3827,27 @@ components:
     MailKind:
       type: string
       description: |
-        `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung).
+        `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung), `visit_planned`
+        (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage).
       enum:
         - invoice
         - cancellation_invoice
+        - visit_planned
+        - visit_changed
+        - visit_cancelled
     MailStatus:
       type: string
       description: |
         `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
-        `failed` (fehlgeschlagen, wird nicht mehr versucht).
+        `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
+        nicht gesendet), `superseded` (von einer neueren Terminmail ersetzt, nicht gesendet).
       enum:
         - queued
         - sending
         - sent
         - failed
+        - expired
+        - superseded
     Mail:
       type: object
       additionalProperties: false
@@ -3864,6 +3885,10 @@ components:
           type: string
           format: uuid
           description: Bei Rechnungen die Rechnung, deren PDF angehängt wird.
+        visitId:
+          type: string
+          format: uuid
+          description: Bei Terminmails der Einsatz.
         attempts:
           type: integer
           minimum: 0

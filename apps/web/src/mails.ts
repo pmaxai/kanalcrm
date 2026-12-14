@@ -7,6 +7,9 @@ export type MailStatus = components['schemas']['MailStatus'];
 export const MAIL_KIND_LABELS: Record<MailKind, string> = {
   invoice: 'Rechnung',
   cancellation_invoice: 'Stornorechnung',
+  visit_planned: 'Terminbestätigung',
+  visit_changed: 'Terminänderung',
+  visit_cancelled: 'Terminabsage',
 };
 
 export const MAIL_STATUS_LABELS: Record<MailStatus, string> = {
@@ -14,6 +17,8 @@ export const MAIL_STATUS_LABELS: Record<MailStatus, string> = {
   sending: 'Wird gesendet',
   sent: 'Gesendet',
   failed: 'Fehlgeschlagen',
+  expired: 'Nicht gesendet',
+  superseded: 'Ersetzt',
 };
 
 /** Still on its way: the list asks again until it is sent or has failed. */

@@ -80,6 +80,7 @@ function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
     'GET /jobs': () => json({ items: [summary] }),
     [`GET /jobs/${job.id}`]: () => json(job),
     'GET /invoices': () => json({ items: [] }),
+    'GET /mails': () => json({ items: [], sendingEnabled: true }),
     [`GET /jobs/${job.id}/history`]: () => json(history),
     [`GET /jobs/${job.id}/visits`]: () => json({ items: [] }),
     'GET /legal-entities': () =>
@@ -324,9 +325,87 @@ describe('Aufträge', () => {
         property: anlage,
         siteContactName: ' Huber ',
         siteContactPhone: '',
+        siteContactEmail: ' huber@example.test ',
         problemArea: 'garden',
         description: 'Regenwasser',
       }),
-    ).toMatchObject({ clientId: mia.id, billToId: hv.id, siteContact: { name: 'Huber' } });
+    ).toMatchObject({
+      clientId: mia.id,
+      billToId: hv.id,
+      siteContact: { name: 'Huber', email: 'huber@example.test' },
+    });
+    expect(
+      toInput({ ...emptyJob(), siteContactName: 'Huber', siteContactEmail: ' ' }).siteContact,
+    ).toEqual({ name: 'Huber' });
+  });
+
+  it('zeigt die E-Mail vor Ort und alle E-Mails des Auftrags', async () => {
+    const mail = {
+      id: '7b1e0000-0000-4000-8000-000000000401',
+      kind: 'visit_planned',
+      status: 'queued',
+      recipient: 'huber@example.test',
+      subject: 'Terminbestätigung',
+      body: 'Text',
+      jobId: job.id,
+      visitId: '7b1e0000-0000-4000-8000-000000000101',
+      attempts: 0,
+      createdAt: '2026-12-14T10:00:00Z',
+    };
+    const { requests } = api(['dispatcher'], {
+      [`GET /jobs/${job.id}`]: () =>
+        json({ ...job, siteContact: { ...job.siteContact, email: 'huber@example.test' } }),
+      'GET /mails': () =>
+        json({
+          items: [
+            mail,
+            { ...mail, id: '7b1e0000-0000-4000-8000-000000000402', status: 'superseded' },
+            {
+              ...mail,
+              id: '7b1e0000-0000-4000-8000-000000000403',
+              kind: 'visit_cancelled',
+              status: 'expired',
+              recipient: 'mia@example.test',
+            },
+          ],
+          sendingEnabled: true,
+        }),
+      [`GET /jobs/${job.id}/history`]: () =>
+        json({
+          items: [
+            {
+              occurredAt: '2026-12-14T10:00:00Z',
+              actor: 'Erika Musterfrau',
+              action: 'mail_queued',
+              mailKind: 'visit_planned',
+              recipient: 'huber@example.test',
+            },
+          ],
+        }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    expect(
+      (await screen.findByRole('link', { name: 'huber@example.test' })).getAttribute('href'),
+    ).toBe('mailto:huber@example.test');
+    const section = await screen.findByRole('region', { name: 'E-Mails' });
+    const items = await within(section).findAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Wartet auf Versand Terminbestätigung an huber@example.test',
+      'Ersetzt Terminbestätigung an huber@example.test – durch eine neuere E-Mail, nicht gesendet',
+      'Nicht gesendet Terminabsage an mia@example.test – der Termin hatte schon begonnen',
+    ]);
+    expect(
+      await screen.findByText(/Terminbestätigung per E-Mail an huber@example\.test/),
+    ).toBeTruthy();
+    expect(requests().some((request) => request.url.endsWith(`/mails?jobId=${job.id}`))).toBe(true);
+  });
+
+  it('sagt auf der Auftragskarte, wenn der Mailversand nicht eingerichtet ist', async () => {
+    api(['accounting'], { 'GET /mails': () => json({ items: [], sendingEnabled: false }) });
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'E-Mails' });
+    expect(
+      await within(section).findByText('Der Mailversand ist noch nicht eingerichtet.'),
+    ).toBeTruthy();
   });
 });
