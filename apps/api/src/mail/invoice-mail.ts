@@ -4,7 +4,8 @@ import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { formatDate, formatEuro } from '../format.js';
 import { queueMail } from './outbox.js';
-import { compose, DEFAULT_TEMPLATES, greeting, type MailKind } from './templates.js';
+import { templateFor } from './template-routes.js';
+import { compose, greeting, type MailKind } from './templates.js';
 
 type Mail = components['schemas']['Mail'];
 type Seller = components['schemas']['InvoiceSeller'];
@@ -72,7 +73,8 @@ export async function queueInvoiceMail(
     auftragsnummer: invoice.job_number,
     stornierte_rechnung: invoice.cancels_number ?? '',
   };
-  const { subject, body } = compose(DEFAULT_TEMPLATES[kind], values, invoice.seller as Seller);
+  const template = await templateFor(trx, kind);
+  const { subject, body } = compose(template, values, invoice.seller as Seller);
   return queueMail(
     trx,
     { kind, recipient, subject, body, jobId: invoice.job_id, invoiceId: invoice.id },

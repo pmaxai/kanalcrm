@@ -1824,6 +1824,83 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /mail-templates:
+    get:
+      tags:
+        - mails
+      operationId: listMailTemplates
+      summary: Mailtexte
+      description: |
+        Betreff und Text jeder Art von E-Mail mit den erlaubten Platzhaltern, ob geändert oder
+        Standard. Sagt auch, ob der Mailversand eingerichtet ist und aus welchem Postfach.
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Die Mailtexte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplateList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /mail-templates/{kind}:
+    put:
+      tags:
+        - mails
+      operationId: updateMailTemplate
+      summary: Mailtext ändern
+      description: |
+        Gilt für E-Mails, die danach entstehen. Unbekannte Platzhalter ergeben 400. Die Signatur des
+        Rechtsträgers kommt immer darunter.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/MailKindParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailTemplateInput'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags:
+        - mails
+      operationId: resetMailTemplate
+      summary: Mailtext auf Standard zurücksetzen
+      description: Danach gilt wieder der Standardtext.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/MailKindParam'
+      responses:
+        '200':
+          description: Zurückgesetzt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /review-rules:
     get:
       tags:
@@ -1911,6 +1988,13 @@ components:
       schema:
         type: string
         format: uuid
+    MailKindParam:
+      name: kind
+      in: path
+      required: true
+      description: Art der E-Mail.
+      schema:
+        $ref: '#/components/schemas/MailKind'
     InvoiceId:
       name: invoiceId
       in: path
@@ -3925,6 +4009,81 @@ components:
           type: string
           format: email
           description: Postfach, aus dem gesendet wird.
+    MailPlaceholder:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          description: Name ohne Klammern, z. B. `rechnungsnummer`.
+        description:
+          type: string
+          description: Wofür er steht.
+    MailTemplate:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - subject
+        - body
+        - custom
+        - placeholders
+      properties:
+        kind:
+          $ref: '#/components/schemas/MailKind'
+        subject:
+          type: string
+          description: Betreff mit Platzhaltern in geschweiften Klammern.
+        body:
+          type: string
+          description: Text mit Platzhaltern; die Signatur kommt darunter.
+        custom:
+          type: boolean
+          description: Ob der Admin den Text geändert hat; sonst gilt der Standard.
+        placeholders:
+          type: array
+          items:
+            $ref: '#/components/schemas/MailPlaceholder'
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert, nur bei geänderten Texten.
+    MailTemplateList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - sendingEnabled
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MailTemplate'
+        sendingEnabled:
+          type: boolean
+          description: Ob der Mailversand über Microsoft 365 eingerichtet ist.
+        sender:
+          type: string
+          format: email
+          description: Postfach, aus dem gesendet wird.
+    MailTemplateInput:
+      type: object
+      additionalProperties: false
+      required:
+        - subject
+        - body
+      properties:
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
     MailRequest:
       type: object
       additionalProperties: false

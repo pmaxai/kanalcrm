@@ -6,7 +6,8 @@ import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { placeText } from './invoice-mail.js';
 import { queueMail, type Appointment } from './outbox.js';
-import { compose, DEFAULT_TEMPLATES, greeting, type MailKind } from './templates.js';
+import { templateFor } from './template-routes.js';
+import { compose, greeting, type MailKind } from './templates.js';
 
 type Mail = components['schemas']['Mail'];
 type Seller = components['schemas']['InvoiceSeller'];
@@ -214,7 +215,7 @@ export async function queueVisitMails(
           }
         : {}),
     };
-    const { subject, body } = compose(DEFAULT_TEMPLATES[kind], values, seller);
+    const { subject, body } = compose(await templateFor(trx, kind), values, seller);
     queued.push(
       await queueMail(
         trx,

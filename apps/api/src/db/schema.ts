@@ -263,6 +263,14 @@ export interface OutgoingMailTable {
   sent_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
 }
 
+/** A mail text the admin changed; kinds without a row use the standard text. */
+export interface MailTemplateTable {
+  kind: string;
+  subject: string;
+  body: string;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -377,6 +385,7 @@ export interface Database {
   invoice_line: InvoiceLineTable;
   review_rule: ReviewRuleTable;
   outgoing_mail: OutgoingMailTable;
+  mail_template: MailTemplateTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

@@ -4,7 +4,7 @@ import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
 import type { ReviewRule } from '../invoices';
-import { isPending } from '../mails';
+import { isPending, type MailKind } from '../mails';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { PriceList, PriceListInput } from '../priceLists';
 import type { Property, PropertyInput } from '../properties';
@@ -46,6 +46,7 @@ export const queryKeys = {
     ['invoices', 'list', { jobId, status }] as const,
   reviewRules: ['review-rules'] as const,
   mails: ['mails'] as const,
+  mailTemplates: ['mail-templates'] as const,
   mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
@@ -790,6 +791,31 @@ export function useSendInvoiceMail(invoice: { id: string; jobId: string }) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
     },
+  });
+}
+
+export function useMailTemplates() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.mailTemplates,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/mail-templates', { signal })),
+  });
+}
+
+/** Mailtext speichern oder auf den Standard zurücksetzen (ohne Text). */
+export function useSaveMailTemplate(kind: MailKind) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (text: { subject: string; body: string } | 'reset') => {
+      const options = { params: { path: { kind } } };
+      return unwrap(
+        text === 'reset'
+          ? await api.DELETE('/mail-templates/{kind}', options)
+          : await api.PUT('/mail-templates/{kind}', { ...options, body: text }),
+      );
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.mailTemplates }),
   });
 }
 
