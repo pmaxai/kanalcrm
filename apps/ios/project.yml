@@ -12,7 +12,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: '6.0'
-    MARKETING_VERSION: 0.1.0
+    # In App Store Connect liegt schon ein Build „1.0 (1)“; bis zum Go-live steigt nur die Build-Nummer.
+    MARKETING_VERSION: 1.0.0
     # Die CI setzt die Build-Nummer beim Hochladen.
     CURRENT_PROJECT_VERSION: '1'
     ENABLE_USER_SCRIPT_SANDBOXING: true
@@ -33,6 +34,9 @@ targets:
     info:
       path: build/Info.plist
       properties:
+        # Ohne diese Angaben schreibt XcodeGen fest „1.0“ und „1“ in die Info.plist.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: KanalMax
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true

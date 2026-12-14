@@ -132,6 +132,17 @@ case "$command" in
       CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
       CODE_SIGNING_ALLOWED=NO
 
+    # App Store Connect lehnt eine Build-Nummer ab, die es schon gibt. Deshalb vor dem Signieren prüfen.
+    info="$archive/Products/Applications/KanalCRM.app/Info.plist"
+    version="$(plutil -extract CFBundleShortVersionString raw "$info")"
+    build="$(plutil -extract CFBundleVersion raw "$info")"
+    expected_version="$(sed -n 's/^ *MARKETING_VERSION: *//p' project.yml)"
+    if [[ "$build" != "$BUILD_NUMBER" || "$version" != "$expected_version" ]]; then
+      echo "Archiv hat Version $version ($build), erwartet $expected_version ($BUILD_NUMBER)." >&2
+      exit 1
+    fi
+    echo "Archiv: Version $version ($build)"
+
     cat >"$work/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
