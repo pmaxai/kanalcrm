@@ -73,7 +73,7 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   // Automatisch per E-Mail an den Kunden: Der Worker schickt sie über Microsoft 365 (im Test eine Attrappe).
   const mails = page.getByRole('region', { name: 'E-Mail-Versand' });
   await expect(mails.getByRole('listitem')).toHaveCount(1);
-  await expect(mails.getByRole('listitem')).toContainText(`Gesendet an ${email} – am `, {
+  await expect(mails.getByRole('listitem')).toContainText(`Gesendet Rechnung an ${email} – am `, {
     timeout: 30_000,
   });
 

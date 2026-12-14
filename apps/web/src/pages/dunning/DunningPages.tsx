@@ -71,6 +71,7 @@ function DueRows({
             <th scope="col">Tage</th>
             <th scope="col">Offen</th>
             <th scope="col">Zuletzt</th>
+            <th scope="col">Versand</th>
             {canCreate && <th scope="col">Aktion</th>}
           </tr>
         </thead>
@@ -89,6 +90,7 @@ function DueRows({
                   ? `${DUNNING_LEVEL_LABELS[item.lastLevel]} vom ${formatDate(item.lastIssueDate)}`
                   : '–'}
               </td>
+              <td>{item.delivery === 'mail' ? 'per E-Mail' : 'per Post'}</td>
               {canCreate && (
                 <td>
                   {item.stage !== 'collection' && (
@@ -143,6 +145,9 @@ export function DunningPage() {
               <li key={notice.id}>
                 {DUNNING_LEVEL_LABELS[notice.level]} zu Rechnung {notice.invoiceNumber} über{' '}
                 {formatEuro(notice.totalCents)} erstellt, Frist {formatDate(notice.deadline)}.{' '}
+                {notice.mailRecipient
+                  ? `Geht per E-Mail an ${notice.mailRecipient}.`
+                  : 'Bitte das PDF per Post schicken.'}{' '}
                 <NoticePdf notice={notice} />
               </li>
             ))}
@@ -190,7 +195,9 @@ export function InvoiceDunning({ invoiceId }: { invoiceId: string }) {
             {formatEuro(notice.totalCents)}
             {notice.interestCents > 0 && <> (Zinsen {formatEuro(notice.interestCents)})</>}
             {notice.feeCents > 0 && <> (Pauschale {formatEuro(notice.feeCents)})</>}, Frist{' '}
-            {formatDate(notice.deadline)} <NoticePdf notice={notice} />
+            {formatDate(notice.deadline)},{' '}
+            {notice.mailRecipient ? `per E-Mail an ${notice.mailRecipient}` : 'per Post'}{' '}
+            <NoticePdf notice={notice} />
           </li>
         ))}
       </ul>

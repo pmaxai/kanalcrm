@@ -2058,8 +2058,10 @@ paths:
       summary: Nächste Mahnstufe erstellen
       description: |
         Erstellt die fällige Stufe als unveränderlichen Beleg: offener Betrag, ab der 1. Mahnung
-        Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. 409, wenn nichts offen
-        ist, die Stufe noch nicht fällig ist oder alle Stufen verschickt sind.
+        Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. Hat der
+        Rechnungsempfänger eine E-Mail-Adresse und ist der Mailversand eingerichtet, geht sie mit
+        Mahnung und Rechnung als PDF per E-Mail hinaus. 409, wenn nichts offen ist, die Stufe noch
+        nicht fällig ist oder alle Stufen verschickt sind.
       x-roles:
         - accounting
       parameters:
@@ -4183,13 +4185,17 @@ components:
       type: string
       description: |
         `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung), `visit_planned`
-        (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage).
+        (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
+        `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
       enum:
         - invoice
         - cancellation_invoice
         - visit_planned
         - visit_changed
         - visit_cancelled
+        - reminder
+        - first_dunning
+        - second_dunning
     MailStatus:
       type: string
       description: |
@@ -4244,6 +4250,10 @@ components:
           type: string
           format: uuid
           description: Bei Terminmails der Einsatz.
+        dunningNoticeId:
+          type: string
+          format: uuid
+          description: Bei Mahnungen die Erinnerung oder Mahnung, deren PDF angehängt wird.
         attempts:
           type: integer
           minimum: 0
@@ -4480,6 +4490,10 @@ components:
           description: Rechnungsempfänger ist Verbraucher (Privatkunde oder Eigentümergemeinschaft).
         recipient:
           $ref: '#/components/schemas/InvoiceParty'
+        mailRecipient:
+          type: string
+          format: email
+          description: An diese Adresse ging die Mahnung per E-Mail; fehlt sie, geht sie per Post.
         createdAt:
           type: string
           format: date-time
@@ -4542,6 +4556,14 @@ components:
         lastIssueDate:
           type: string
           format: date
+        delivery:
+          type: string
+          enum:
+            - mail
+            - post
+          description: |
+            `mail`, wenn der Mailversand eingerichtet ist und der Rechnungsempfänger eine
+            E-Mail-Adresse hat, sonst `post`.
     DunningDueList:
       type: object
       additionalProperties: false

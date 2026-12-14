@@ -1,8 +1,10 @@
 import type { Kysely, Selectable, Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
+import type { MailSettings } from '../config.js';
 import type { Database, DunningNoticeTable } from '../db/schema.js';
 import { party, sellerOf } from '../invoices/issue.js';
+import { queueDunningMail } from '../mail/dunning-mail.js';
 import { present } from '../records.js';
 import { validOn, viennaDate } from '../time.js';
 import { delayInterest, LUMP_SUM_CENTS, type BaseRate, type InterestSegment } from './interest.js';
@@ -36,8 +38,12 @@ export async function loadSettings(db: Db): Promise<DunningSettings & { baseRate
   };
 }
 
-export function toNotice(row: Selectable<DunningNoticeTable>): DunningNotice {
+export function toNotice(
+  row: Selectable<DunningNoticeTable>,
+  mailRecipient?: string,
+): DunningNotice {
   return {
+    ...(mailRecipient ? { mailRecipient } : {}),
     id: row.id,
     invoiceId: row.invoice_id,
     jobId: row.job_id,
@@ -68,16 +74,51 @@ const daysBetween = (from: string, to: string) =>
  * Issued invoices with something open whose next stage is due today, the longest overdue first.
  * Only what was paid until today counts.
  */
-export async function dueList(db: Db, today: string): Promise<DunningDue[]> {
+/** The letters of an invoice, each with the address it went to by mail, if any. */
+export async function loadNotices(db: Db, invoiceId: string): Promise<DunningNotice[]> {
+  const rows = await db
+    .selectFrom('dunning_notice')
+    .selectAll()
+    .where('invoice_id', '=', invoiceId)
+    .orderBy('issued_at')
+    .execute();
+  if (rows.length === 0) return [];
+  const mails = await db
+    .selectFrom('outgoing_mail')
+    .select(['dunning_notice_id', 'recipient'])
+    .where(
+      'dunning_notice_id',
+      'in',
+      rows.map((row) => row.id),
+    )
+    .orderBy('created_at')
+    .execute();
+  return rows.map((row) =>
+    toNotice(row, mails.find((mail) => mail.dunning_notice_id === row.id)?.recipient),
+  );
+}
+
+export async function dueList(db: Db, today: string, mail: MailSettings): Promise<DunningDue[]> {
   const settings = await loadSettings(db);
   const invoices = await db
-    .selectFrom('invoice')
-    .select(['id', 'number', 'recipient', 'job_id', 'job_number', 'due_date', 'gross_total_cents'])
-    .where('kind', '=', 'invoice')
-    .where('status', '=', 'issued')
-    .where('due_date', '<', today)
-    .orderBy('due_date')
-    .orderBy('number')
+    .selectFrom('invoice as i')
+    .innerJoin('job as j', 'j.id', 'i.job_id')
+    .innerJoin('customer as c', 'c.id', 'j.bill_to_id')
+    .select([
+      'i.id',
+      'i.number',
+      'i.recipient',
+      'i.job_id',
+      'i.job_number',
+      'i.due_date',
+      'i.gross_total_cents',
+      'c.email',
+    ])
+    .where('i.kind', '=', 'invoice')
+    .where('i.status', '=', 'issued')
+    .where('i.due_date', '<', today)
+    .orderBy('i.due_date')
+    .orderBy('i.number')
     .execute();
   if (invoices.length === 0) return [];
   const ids = invoices.map((invoice) => invoice.id);
@@ -122,6 +163,7 @@ export async function dueList(db: Db, today: string): Promise<DunningDue[]> {
         stageDueOn: next.dueOn,
         lastLevel: last?.level,
         lastIssueDate: last?.issueDate,
+        delivery: mail.sender && invoice.email ? 'mail' : 'post',
       }) as DunningDue,
     ];
   });
@@ -138,9 +180,9 @@ export type CreateResult =
 export async function createNotice(
   trx: Transaction<Database>,
   invoiceId: string,
-  actor: string,
-  now: Date,
+  options: { actor: string; now: Date; mail: MailSettings },
 ): Promise<CreateResult> {
+  const { actor, now } = options;
   const today = viennaDate(now);
   const invoice = await trx
     .selectFrom('invoice')
@@ -278,5 +320,6 @@ export async function createNotice(
       totalCents: row.total_cents,
     },
   });
-  return toNotice(row);
+  const mailRecipient = await queueDunningMail(trx, row, customer, options);
+  return toNotice(row, mailRecipient);
 }

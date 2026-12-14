@@ -1,5 +1,7 @@
 import { sql, type Kysely, type Selectable, type Updateable } from 'kysely';
 import type { Database, OutgoingMailTable } from '../db/schema.js';
+import { toNotice } from '../dunning/notices.js';
+import { noticeFileName, renderNoticePdf, type NoticeForPdf } from '../dunning/pdf.js';
 import { loadInvoice } from '../invoices/issue.js';
 import { pdfFileName, renderInvoicePdf } from '../invoices/pdf.js';
 import { viennaDate } from '../time.js';
@@ -62,17 +64,35 @@ async function claim(db: Kysely<Database>, now: Date): Promise<Row | undefined> 
 }
 
 async function attachments(db: Kysely<Database>, mail: Row, now: Date): Promise<Attachment[]> {
-  if (!mail.invoice_id) return [];
-  // Invoices are immutable, so the PDF is the same as on the day the mail was queued.
-  const invoice = await loadInvoice(db, mail.invoice_id, viennaDate(now));
-  if (!invoice?.number) throw new Error('invoice without number');
-  return [
-    {
+  const files: Attachment[] = [];
+  // Letters and invoices are immutable, so the PDFs are the same as on the day the mail was queued.
+  if (mail.dunning_notice_id) {
+    const row = await db
+      .selectFrom('dunning_notice')
+      .selectAll()
+      .where('id', '=', mail.dunning_notice_id)
+      .executeTakeFirstOrThrow();
+    const notice: NoticeForPdf = {
+      ...toNotice(row),
+      seller: row.seller as NoticeForPdf['seller'],
+      bankAccount: row.bank_account as NoticeForPdf['bankAccount'],
+    };
+    files.push({
+      name: noticeFileName(notice),
+      contentType: 'application/pdf',
+      content: await renderNoticePdf(notice),
+    });
+  }
+  if (mail.invoice_id) {
+    const invoice = await loadInvoice(db, mail.invoice_id, viennaDate(now));
+    if (!invoice?.number) throw new Error('invoice without number');
+    files.push({
       name: pdfFileName(invoice),
       contentType: 'application/pdf',
       content: await renderInvoicePdf(invoice),
-    },
-  ];
+    });
+  }
+  return files;
 }
 
 async function finish(db: Kysely<Database>, mail: Row, result: SendResult, now: Date) {

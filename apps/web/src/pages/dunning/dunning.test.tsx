@@ -19,6 +19,7 @@ const due = {
   daysOverdue: 7,
   stage: 'reminder',
   stageDueOn: '2027-01-04',
+  delivery: 'mail',
 };
 const collection = {
   ...due,
@@ -49,6 +50,7 @@ const notice = {
   feeCents: 0,
   totalCents: 31090,
   consumer: true,
+  mailRecipient: 'mia@example.test',
   recipient: {
     customerNumber: 10001,
     name: 'Frau Mag. Mia Mieterin',
@@ -90,6 +92,7 @@ describe('Mahnungen', () => {
       '7',
       '310,90 €',
       '–',
+      'per E-Mail',
       'Zahlungserinnerung erstellen',
     ]);
     await userEvent.click(
@@ -100,7 +103,7 @@ describe('Mahnungen', () => {
     expect(
       (await screen.findByText(/Zahlungserinnerung zu Rechnung 2026-0001 über 310,90 € erstellt/))
         .textContent,
-    ).toContain('Frist 18.01.2027.');
+    ).toContain('Frist 18.01.2027. Geht per E-Mail an mia@example.test.');
     expect(screen.getByRole('button', { name: 'PDF: Zahlungserinnerung' })).toBeTruthy();
     expect(await screen.findByText('Keine Erinnerung oder Mahnung fällig.')).toBeTruthy();
     expect(requests().filter((request) => request.method === 'POST')).toHaveLength(1);
@@ -178,6 +181,7 @@ describe('Mahnungen', () => {
       interestCents: 192,
       feeCents: 4000,
       totalCents: 35282,
+      mailRecipient: undefined,
     };
     api(['dispatcher'], {
       [`GET /invoices/${invoice.id}`]: () => json(invoice),
@@ -192,8 +196,8 @@ describe('Mahnungen', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'Zahlungserinnerung vom 04.01.2027 über 310,90 €, Frist 18.01.2027 PDF: Zahlungserinnerung',
-      '1. Mahnung vom 18.01.2027 über 352,82 € (Zinsen 1,92 €) (Pauschale 40,00 €), Frist 01.02.2027 PDF: 1. Mahnung',
+      'Zahlungserinnerung vom 04.01.2027 über 310,90 €, Frist 18.01.2027, per E-Mail an mia@example.test PDF: Zahlungserinnerung',
+      '1. Mahnung vom 18.01.2027 über 352,82 € (Zinsen 1,92 €) (Pauschale 40,00 €), Frist 01.02.2027, per Post PDF: 1. Mahnung',
     ]);
   });
 });

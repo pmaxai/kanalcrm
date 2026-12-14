@@ -642,8 +642,8 @@ describe('E-Mail-Versand', () => {
     const section = await screen.findByRole('region', { name: 'E-Mail-Versand' });
     const items = await within(section).findAllByRole('listitem');
     expect(items.map((item) => item.textContent)).toEqual([
-      'Gesendet an mia@example.test – am 14.12.2026, 11:00',
-      'Fehlgeschlagen an alt@example.test – Microsoft 365 hat die E-Mail abgelehnt (400 ErrorInvalidRecipients)',
+      'Gesendet Rechnung an mia@example.test – am 14.12.2026, 11:00',
+      'Fehlgeschlagen Rechnung an alt@example.test – Microsoft 365 hat die E-Mail abgelehnt (400 ErrorInvalidRecipients)',
     ]);
     expect(
       requests()
@@ -659,7 +659,7 @@ describe('E-Mail-Versand', () => {
     await userEvent.click(within(section).getByRole('button', { name: 'Senden' }));
     await waitFor(() => expect(within(section).getAllByRole('listitem')).toHaveLength(3));
     expect(within(section).getAllByRole('listitem')[0]?.textContent).toBe(
-      'Wartet auf Versand an mia@example.test',
+      'Wartet auf Versand Rechnung an mia@example.test',
     );
     const body = (await requests()
       .find((r) => r.method === 'POST')

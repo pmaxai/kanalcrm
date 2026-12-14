@@ -10,6 +10,9 @@ export const MAIL_KIND_LABELS: Record<MailKind, string> = {
   visit_planned: 'Terminbestätigung',
   visit_changed: 'Terminänderung',
   visit_cancelled: 'Terminabsage',
+  reminder: 'Zahlungserinnerung',
+  first_dunning: '1. Mahnung',
+  second_dunning: '2. Mahnung',
 };
 
 export const MAIL_STATUS_LABELS: Record<MailStatus, string> = {

@@ -9,6 +9,9 @@ export const MAIL_KINDS = [
   'visit_planned',
   'visit_changed',
   'visit_cancelled',
+  'reminder',
+  'first_dunning',
+  'second_dunning',
 ] as const;
 export type MailKind = (typeof MAIL_KINDS)[number];
 
@@ -22,6 +25,19 @@ const APPOINTMENT: Record<string, string> = {
   termin: 'Termin, z. B. „Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr“',
   datum: 'Tag des Termins, z. B. 15.12.2026',
   leistungsort: 'Adresse des Einsatzes',
+  auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
+};
+
+const DUNNING: Record<string, string> = {
+  anrede: 'Anrede, z. B. „Sehr geehrte Frau Mag. Musterfrau“',
+  rechnungsnummer: 'Rechnungsnummer, z. B. 2026-0001',
+  rechnungsdatum: 'Rechnungsdatum',
+  faellig: 'Fälligkeitsdatum der Rechnung',
+  offen: 'Offener Rechnungsbetrag',
+  zinsen: 'Verzugszinsen',
+  pauschale: 'Pauschale für Betreibungskosten',
+  gesamt: 'Gesamtbetrag der Mahnung',
+  frist: 'Neue Zahlungsfrist',
   auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
 };
 
@@ -51,6 +67,9 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
     alter_termin: 'Bisheriger Termin, wie zuletzt mitgeteilt',
   },
   visit_cancelled: { ...APPOINTMENT, termin: 'Abgesagter Termin' },
+  reminder: DUNNING,
+  first_dunning: DUNNING,
+  second_dunning: DUNNING,
 };
 
 /** Short standard texts; the signature of the legal entity follows below the text. */
@@ -119,6 +138,38 @@ export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
       'der Termin {termin} in {leistungsort} ist abgesagt.',
       '',
       'Für einen neuen Termin rufen Sie uns bitte an oder antworten Sie auf diese E-Mail.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  reminder: {
+    subject: 'Zahlungserinnerung zu Rechnung {rechnungsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung {rechnungsnummer} vom {rechnungsdatum} war am {faellig} fällig und ist mit {offen} noch offen. Bitte überweisen Sie den Betrag bis {frist}. Die Zahlungserinnerung und die Rechnung finden Sie im Anhang.',
+      '',
+      'Hat sich Ihre Zahlung mit dieser E-Mail überschnitten, betrachten Sie sie bitte als gegenstandslos.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  first_dunning: {
+    subject: '1. Mahnung zu Rechnung {rechnungsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'unsere Rechnung {rechnungsnummer} vom {rechnungsdatum} ist trotz Zahlungserinnerung noch offen. Mit Verzugszinsen und Kosten sind jetzt {gesamt} zu zahlen. Bitte überweisen Sie den Betrag bis {frist}. Die Mahnung mit allen Beträgen und die Rechnung finden Sie im Anhang.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  second_dunning: {
+    subject: '2. Mahnung zu Rechnung {rechnungsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'unsere Rechnung {rechnungsnummer} vom {rechnungsdatum} ist trotz Zahlungserinnerung und 1. Mahnung noch offen. Bitte überweisen Sie {gesamt} bis spätestens {frist}. Danach müssen wir die Forderung an ein Inkassobüro oder einen Anwalt übergeben, wodurch weitere Kosten entstehen können. Die Mahnung und die Rechnung finden Sie im Anhang.',
       '',
       'Mit freundlichen Grüßen',
     ].join('\n'),

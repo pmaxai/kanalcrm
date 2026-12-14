@@ -24,6 +24,7 @@ export interface NewMail {
   jobId: string;
   invoiceId?: string;
   visitId?: string;
+  dunningNoticeId?: string;
   appointment?: Appointment;
   /** Not sent from then on, e.g. once the appointment has begun */
   expiresAt?: Date;
@@ -50,6 +51,7 @@ export function toMail(row: Selectable<OutgoingMailTable>): Mail {
     jobId: row.job_id,
     invoiceId: row.invoice_id,
     visitId: row.visit_id,
+    dunningNoticeId: row.dunning_notice_id,
     attempts: row.attempts,
     nextAttemptAt: row.status === 'queued' ? row.next_attempt_at.toISOString() : undefined,
     lastError: row.last_error,
@@ -80,6 +82,7 @@ export async function queueMail(
       job_id: mail.jobId,
       invoice_id: mail.invoiceId ?? null,
       visit_id: mail.visitId ?? null,
+      dunning_notice_id: mail.dunningNoticeId ?? null,
       appointment: mail.appointment ? JSON.stringify(mail.appointment) : null,
       expires_at: mail.expiresAt ?? null,
       next_attempt_at: mail.notBefore ?? now,

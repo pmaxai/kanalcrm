@@ -1049,8 +1049,10 @@ export interface paths {
         /**
          * Nächste Mahnstufe erstellen
          * @description Erstellt die fällige Stufe als unveränderlichen Beleg: offener Betrag, ab der 1. Mahnung
-         *     Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. 409, wenn nichts offen
-         *     ist, die Stufe noch nicht fällig ist oder alle Stufen verschickt sind.
+         *     Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. Hat der
+         *     Rechnungsempfänger eine E-Mail-Adresse und ist der Mailversand eingerichtet, geht sie mit
+         *     Mahnung und Rechnung als PDF per E-Mail hinaus. 409, wenn nichts offen ist, die Stufe noch
+         *     nicht fällig ist oder alle Stufen verschickt sind.
          */
         post: operations["createDunningNotice"];
         delete?: never;
@@ -2150,10 +2152,11 @@ export interface components {
         };
         /**
          * @description `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung), `visit_planned`
-         *     (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage).
+         *     (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
+         *     `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
          * @enum {string}
          */
-        MailKind: "invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled";
+        MailKind: "invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning";
         /**
          * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
          *     `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
@@ -2186,6 +2189,11 @@ export interface components {
              * @description Bei Terminmails der Einsatz.
              */
             visitId?: string;
+            /**
+             * Format: uuid
+             * @description Bei Mahnungen die Erinnerung oder Mahnung, deren PDF angehängt wird.
+             */
+            dunningNoticeId?: string;
             /** @description Bisherige Versuche. */
             attempts: number;
             /**
@@ -2312,6 +2320,11 @@ export interface components {
             /** @description Rechnungsempfänger ist Verbraucher (Privatkunde oder Eigentümergemeinschaft). */
             consumer: boolean;
             recipient: components["schemas"]["InvoiceParty"];
+            /**
+             * Format: email
+             * @description An diese Adresse ging die Mahnung per E-Mail; fehlt sie, geht sie per Post.
+             */
+            mailRecipient?: string;
             /** Format: date-time */
             createdAt: string;
         };
@@ -2340,6 +2353,12 @@ export interface components {
             lastLevel?: components["schemas"]["DunningLevel"];
             /** Format: date */
             lastIssueDate?: string;
+            /**
+             * @description `mail`, wenn der Mailversand eingerichtet ist und der Rechnungsempfänger eine
+             *     E-Mail-Adresse hat, sonst `post`.
+             * @enum {string}
+             */
+            delivery?: "mail" | "post";
         };
         DunningDueList: {
             items: components["schemas"]["DunningDue"][];
