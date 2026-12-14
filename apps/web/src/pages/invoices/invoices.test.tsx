@@ -426,3 +426,146 @@ describe('Storno', () => {
     expect(screen.queryByRole('button', { name: 'Stornieren' })).toBeNull();
   });
 });
+
+describe('Prüfkorb', () => {
+  const draft: Invoice = {
+    ...invoice,
+    status: 'in_review',
+    reviewReasons: [{ rule: 'custom_items', text: 'Freie Positionen mit Preis von Hand' }],
+  };
+  delete (draft as Partial<Invoice>).number;
+  delete (draft as Partial<Invoice>).issueDate;
+  delete (draft as Partial<Invoice>).dueDate;
+  delete (draft as Partial<Invoice>).issuedAt;
+  const queued = {
+    ...summary,
+    status: 'in_review',
+    number: undefined,
+    issueDate: undefined,
+    dueDate: undefined,
+    reviewReasons: draft.reviewReasons,
+  };
+
+  it('listet Entwürfe mit ihren Gründen', async () => {
+    const { requests } = api(['accounting'], { 'GET /invoices': () => json({ items: [queued] }) });
+    renderApp('/pruefkorb');
+    const row = (await screen.findByRole('rowheader', { name: 'Frau Mag. Mia Mieterin' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(row.textContent).toContain('Freie Positionen mit Preis von Hand');
+    expect(row.textContent).toContain('310,90 €');
+    expect(
+      new URL(requests().find((r) => r.url.includes('/invoices'))?.url ?? '').searchParams.get(
+        'status',
+      ),
+    ).toBe('in_review');
+  });
+
+  it('stellt einen Entwurf nach Freigabe aus', async () => {
+    let released = false;
+    const { requests } = api(['dispatcher'], {
+      [`GET /invoices/${invoice.id}`]: () => json(released ? invoice : draft),
+      [`POST /invoices/${invoice.id}/release`]: () => {
+        released = true;
+        return json(invoice);
+      },
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    expect(await screen.findByRole('heading', { name: 'Rechnungsentwurf', level: 1 })).toBeTruthy();
+    expect(screen.getByText('Freie Positionen mit Preis von Hand')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'PDF herunterladen' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Freigeben und ausstellen' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Rechnung 2026-0001', level: 1 }),
+    ).toBeTruthy();
+    expect(requests().some((r) => r.method === 'POST' && r.url.endsWith('/release'))).toBe(true);
+  });
+
+  it('verwirft einen Entwurf nach Rückfrage', async () => {
+    let discarded = false;
+    const { requests } = api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () =>
+        json(discarded ? { ...draft, status: 'discarded' } : draft),
+      [`POST /invoices/${invoice.id}/discard`]: () => {
+        discarded = true;
+        return json({ ...draft, status: 'discarded' });
+      },
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Verwerfen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Verwerfen bestätigen' }));
+    expect(
+      await screen.findByText(/Verworfen\. Die Abrechnung des Einsatzes lässt sich wieder ändern/),
+    ).toBeTruthy();
+    expect(requests().some((r) => r.method === 'POST' && r.url.endsWith('/discard'))).toBe(true);
+  });
+
+  it('zeigt an der Abrechnung den Entwurf im Prüfkorb', async () => {
+    api(['dispatcher'], {
+      [`GET /visits/${visit.id}/billing`]: () =>
+        json({ ...billing, invoice: { id: invoice.id, kind: 'invoice', status: 'in_review' } }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    expect(
+      await within(section).findByRole('link', { name: 'Rechnungsentwurf im Prüfkorb' }),
+    ).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: 'Rechnung erstellen' })).toBeNull();
+  });
+
+  it('bietet den Prüfkorb nur dem Büro an', async () => {
+    api(['management']);
+    renderApp('/rechnungen');
+    await screen.findByRole('heading', { name: 'Rechnungen' });
+    expect(screen.queryByRole('link', { name: 'Prüfkorb' })).toBeNull();
+  });
+});
+
+describe('Prüfregeln', () => {
+  const rules = {
+    items: [
+      { key: 'amount_threshold', enabled: true, thresholdCents: 40000 },
+      { key: 'custom_items', enabled: true },
+      { key: 'collective_invoice', enabled: true },
+      { key: 'purchase_order_missing', enabled: true },
+      { key: 'no_success_with_items', enabled: true },
+    ],
+  };
+
+  it('schaltet Regeln und setzt den Schwellwert', async () => {
+    const { requests } = api(['admin'], {
+      'GET /review-rules': () => json(rules),
+      'PUT /review-rules': () => json(rules),
+    });
+    renderApp('/admin/pruefregeln');
+    const threshold = await screen.findByRole('textbox', { name: 'Schwellwert brutto (€)' });
+    expect(threshold).toHaveProperty('value', '400,00');
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Freie Positionen mit Preis von Hand' }),
+    );
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '500');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText('Gespeichert.')).toBeTruthy();
+    const body = (await requests()
+      .find((r) => r.method === 'PUT')
+      ?.json()) as { items: { key: string; enabled: boolean; thresholdCents?: number }[] };
+    expect(body.items[0]).toEqual({
+      key: 'amount_threshold',
+      enabled: true,
+      thresholdCents: 50000,
+    });
+    expect(body.items[1]).toEqual({ key: 'custom_items', enabled: false });
+  });
+
+  it('nimmt keinen unlesbaren Schwellwert an und ist nur für Admins', async () => {
+    const { requests } = api(['admin'], { 'GET /review-rules': () => json(rules) });
+    renderApp('/admin/pruefregeln');
+    const threshold = await screen.findByRole('textbox', { name: 'Schwellwert brutto (€)' });
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '4.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText('Bitte einen Betrag wie 400,00 eingeben.')).toBeTruthy();
+    expect(requests().some((r) => r.method === 'PUT')).toBe(false);
+  });
+});

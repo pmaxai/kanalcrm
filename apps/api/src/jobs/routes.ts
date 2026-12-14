@@ -579,6 +579,16 @@ export function registerJobRoutes(
             reason: changes.reason as string | undefined,
           });
         }
+        if (row.action === 'invoice.held') {
+          return {
+            ...base,
+            action: 'invoice_held' as const,
+            reason: ((changes.reasons as string[] | undefined) ?? []).join('; '),
+          };
+        }
+        if (row.action === 'invoice.discarded') {
+          return { ...base, action: 'invoice_discarded' as const };
+        }
         if (row.action === 'invoice.cancelled') {
           return {
             ...base,

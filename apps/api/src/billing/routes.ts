@@ -121,7 +121,7 @@ export async function invoiceOfVisit(db: Db, visitId: string) {
     .select(['id', 'kind', 'status', 'number', 'issue_date'])
     .where('visit_id', '=', visitId)
     .where('kind', '=', 'invoice')
-    .where('status', 'in', ['draft', 'issued'])
+    .where('status', 'in', ['draft', 'in_review', 'issued'])
     .executeTakeFirst();
   return (
     row &&

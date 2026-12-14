@@ -6,7 +6,8 @@ import { RequireRole } from './auth/RequireRole';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DispatchPage } from './pages/dispatch/DispatchPage';
-import { InvoiceListPage, InvoicePage } from './pages/invoices/InvoicePages';
+import { InvoiceListPage, InvoicePage, ReviewQueuePage } from './pages/invoices/InvoicePages';
+import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
   EditLegalEntityPage,
@@ -56,10 +57,14 @@ export function App() {
               <NavLink to="/disposition">Disposition</NavLink>
             )}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/rechnungen">Rechnungen</NavLink>}
+            {hasRole(roles, 'dispatcher', 'accounting') && (
+              <NavLink to="/pruefkorb">Prüfkorb</NavLink>
+            )}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/preislisten">Preislisten</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/pruefregeln">Prüfregeln</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/teams">Teams</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
@@ -91,6 +96,22 @@ export function App() {
         {me.data && (
           <Routes>
             <Route path="/" element={<StartPage roles={roles} />} />
+            <Route
+              path="/pruefkorb"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher', 'accounting']}>
+                  <ReviewQueuePage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/pruefregeln"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <ReviewRulesPage />
+                </RequireRole>
+              }
+            />
             <Route
               path="/rechnungen"
               element={

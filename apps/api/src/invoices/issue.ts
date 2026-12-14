@@ -8,6 +8,7 @@ import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { addDays, validOn, viennaDate } from '../time.js';
+import { loadRules, reviewReasons } from './review.js';
 import { settleJob } from './settle.js';
 
 type Invoice = components['schemas']['Invoice'];
@@ -78,6 +79,7 @@ export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Inv
     createdAt: row.created_at.toISOString(),
     issuedAt: row.issued_at?.toISOString(),
     cancellationReason: row.cancellation_reason,
+    reviewReasons: row.review_reasons ?? undefined,
   }) as Invoice;
 }
 
@@ -310,7 +312,56 @@ export async function issueInvoiceForVisit(
     )
     .execute();
 
-  const number = await issueInvoiceNumber(trx, entity.id, now);
+  // Prüfregeln: held back without a number until the office releases it.
+  const reasons = reviewReasons(await loadRules(trx), {
+    grossTotalCents: net + vatCents,
+    lineKinds: billing.lineItems.map((item) => item.kind),
+    collectiveInvoice: billTo.collective_invoice,
+    purchaseOrderRequired: billTo.purchase_order_required,
+    purchaseOrderNumber: job.purchase_order_number,
+  });
+  if (reasons.length > 0) {
+    await trx
+      .updateTable('invoice')
+      .set({ status: 'in_review', review_reasons: JSON.stringify(reasons), updated_at: now })
+      .where('id', '=', draft.id)
+      .execute();
+    await writeAudit(trx, {
+      actorSubject: actor,
+      action: 'invoice.held',
+      entityType: 'invoice',
+      entityId: draft.id,
+      changes: { jobId: job.id, visitId: visit.id, reasons: reasons.map((reason) => reason.text) },
+    });
+    return (await loadInvoice(trx, draft.id)) as Invoice;
+  }
+  return issueDraft(trx, draft.id, actor, now);
+}
+
+/**
+ * Gives a draft its number and makes it immutable (CLAUDE.md, rules 1 and 2): number, invoice date
+ * and due date of the day it is issued.
+ */
+export async function issueDraft(
+  trx: Transaction<Database>,
+  invoiceId: string,
+  actor: string,
+  now: Date,
+): Promise<Invoice> {
+  const draft = await trx
+    .selectFrom('invoice')
+    .select([
+      'id',
+      'legal_entity_id',
+      'payment_term_days',
+      'job_id',
+      'visit_id',
+      'gross_total_cents',
+    ])
+    .where('id', '=', invoiceId)
+    .executeTakeFirstOrThrow();
+  const issueDate = viennaDate(now);
+  const number = await issueInvoiceNumber(trx, draft.legal_entity_id, now);
   await trx
     .updateTable('invoice')
     .set({
@@ -318,7 +369,7 @@ export async function issueInvoiceForVisit(
       number,
       issued_at: now,
       issue_date: issueDate,
-      due_date: addDays(issueDate, paymentTermDays),
+      due_date: addDays(issueDate, draft.payment_term_days ?? 0),
       updated_at: now,
     })
     .where('id', '=', draft.id)
@@ -328,8 +379,68 @@ export async function issueInvoiceForVisit(
     action: 'invoice.issued',
     entityType: 'invoice',
     entityId: draft.id,
-    changes: { jobId: job.id, visitId: visit.id, number, grossTotalCents: net + vatCents },
+    changes: {
+      jobId: draft.job_id,
+      visitId: draft.visit_id,
+      number,
+      grossTotalCents: draft.gross_total_cents,
+    },
   });
-  await settleJob(trx, job.id, actor);
+  await settleJob(trx, draft.job_id, actor);
   return (await loadInvoice(trx, draft.id)) as Invoice;
+}
+
+export type ReviewResult = Invoice | 'not-found' | { conflict: string; detail: string };
+
+async function heldInvoice(trx: Transaction<Database>, invoiceId: string) {
+  const row = await trx
+    .selectFrom('invoice')
+    .select(['id', 'status', 'job_id'])
+    .where('id', '=', invoiceId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!row) return 'not-found' as const;
+  if (row.status !== 'in_review') {
+    return {
+      conflict: 'Nicht im Prüfkorb',
+      detail: 'Freigeben oder verwerfen lassen sich nur Rechnungen im Prüfkorb.',
+    };
+  }
+  return row;
+}
+
+/** Release from the review queue: the draft gets its number now. */
+export async function releaseInvoice(
+  trx: Transaction<Database>,
+  invoiceId: string,
+  actor: string,
+  now: Date,
+): Promise<ReviewResult> {
+  const row = await heldInvoice(trx, invoiceId);
+  if (row === 'not-found' || 'conflict' in row) return row;
+  return issueDraft(trx, row.id, actor, now);
+}
+
+/** Discard a held draft; it keeps no number, and the billing of the visit is free again. */
+export async function discardInvoice(
+  trx: Transaction<Database>,
+  invoiceId: string,
+  actor: string,
+  now: Date,
+): Promise<ReviewResult> {
+  const row = await heldInvoice(trx, invoiceId);
+  if (row === 'not-found' || 'conflict' in row) return row;
+  await trx
+    .updateTable('invoice')
+    .set({ status: 'discarded', updated_at: now })
+    .where('id', '=', row.id)
+    .execute();
+  await writeAudit(trx, {
+    actorSubject: actor,
+    action: 'invoice.discarded',
+    entityType: 'invoice',
+    entityId: row.id,
+    changes: { jobId: row.job_id },
+  });
+  return (await loadInvoice(trx, row.id)) as Invoice;
 }

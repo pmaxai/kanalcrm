@@ -386,7 +386,12 @@ export function Billing({
               </tfoot>
             </table>
           )}
-          {data.invoice && (
+          {data.invoice && data.invoice.status === 'in_review' && (
+            <p className="invoice-ref">
+              <Link to={`/rechnungen/${data.invoice.id}`}>Rechnungsentwurf im Prüfkorb</Link>
+            </p>
+          )}
+          {data.invoice && data.invoice.status !== 'in_review' && (
             <p className="invoice-ref">
               <Link to={`/rechnungen/${data.invoice.id}`}>Rechnung {data.invoice.number}</Link>
               {data.invoice.issueDate && ` vom ${formatDate(data.invoice.issueDate)}`}

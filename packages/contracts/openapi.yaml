@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.15.0
+  version: 0.16.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -1502,7 +1502,8 @@ paths:
       summary: Rechnung aus der Abrechnung ausstellen
       description: |
         Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
-        alle Angaben werden festgeschrieben. 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
+        alle Angaben werden festgeschrieben. Greift eine Prüfregel, entsteht stattdessen ein Entwurf
+        ohne Nummer im Prüfkorb (`status` `in_review`). 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
         Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
         der Rechtsträger kein Bankkonto hat.
       x-roles:
@@ -1533,7 +1534,7 @@ paths:
         - invoices
       operationId: listInvoices
       summary: Rechnungen auflisten
-      description: Neueste zuerst.
+      description: Neueste zuerst; der Prüfkorb ist `status=in_review`.
       x-roles:
         - dispatcher
         - accounting
@@ -1546,6 +1547,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: status
+          in: query
+          required: false
+          description: Nur Rechnungen mit diesem Status; ohne Angabe ausgestellte und stornierte.
+          schema:
+            $ref: '#/components/schemas/InvoiceStatus'
         - name: limit
           in: query
           required: false
@@ -1666,6 +1673,115 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /invoices/{invoiceId}/release:
+    post:
+      tags:
+        - invoices
+      operationId: releaseInvoice
+      summary: Rechnung aus dem Prüfkorb freigeben
+      description: |
+        Stellt einen geprüften Rechnungsentwurf aus: Nummer und Rechnungsdatum von heute, danach
+        unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Ausgestellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /invoices/{invoiceId}/discard:
+    post:
+      tags:
+        - invoices
+      operationId: discardInvoice
+      summary: Rechnungsentwurf verwerfen
+      description: |
+        Verwirft einen Entwurf aus dem Prüfkorb, ohne Nummer. Die Abrechnung des Einsatzes lässt sich
+        danach wieder ändern. 409, wenn die Rechnung nicht im Prüfkorb ist.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Verworfen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /review-rules:
+    get:
+      tags:
+        - invoices
+      operationId: listReviewRules
+      summary: Prüfregeln
+      description: Alle Regeln, nach denen eine Rechnung in den Prüfkorb geht.
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Die Regeln.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewRuleList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+        - invoices
+      operationId: updateReviewRules
+      summary: Prüfregeln einstellen
+      description: Schaltet Regeln ein und aus und setzt den Schwellwert. Gilt für alle neuen Rechnungen.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRuleList'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewRuleList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -3168,7 +3284,8 @@ components:
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
             `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
-            `invoice_cancelled` (Rechnung storniert).
+            `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
+            `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen).
           enum:
             - created
             - updated
@@ -3179,6 +3296,8 @@ components:
             - billing_recorded
             - invoice_issued
             - invoice_cancelled
+            - invoice_held
+            - invoice_discarded
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3564,6 +3683,59 @@ components:
           type: integer
           minimum: 1
           description: Version des Einsatzes.
+    ReviewRuleKey:
+      type: string
+      description: |
+        `amount_threshold` (Betrag ab Schwellwert), `custom_items` (freie Positionen, Preis von Hand),
+        `collective_invoice` (Kunde mit Sammelrechnung), `purchase_order_missing` (verpflichtende
+        Bestellnummer fehlt), `no_success_with_items` („Kein Erfolg“ zusammen mit freien Positionen).
+      enum:
+        - amount_threshold
+        - custom_items
+        - collective_invoice
+        - purchase_order_missing
+        - no_success_with_items
+    ReviewRule:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - enabled
+      properties:
+        key:
+          $ref: '#/components/schemas/ReviewRuleKey'
+        enabled:
+          type: boolean
+          description: Ob die Regel greift.
+        thresholdCents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: Schwellwert in Cent (brutto); nur bei `amount_threshold`.
+    ReviewRuleList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ReviewRule'
+    ReviewReason:
+      type: object
+      additionalProperties: false
+      required:
+        - rule
+        - text
+      properties:
+        rule:
+          $ref: '#/components/schemas/ReviewRuleKey'
+        text:
+          type: string
+          description: Warum die Regel gegriffen hat, z. B. „Gesamtbetrag 550,46 € ab 400,00 €“.
     InvoiceCancel:
       type: object
       additionalProperties: false
@@ -3577,10 +3749,14 @@ components:
           description: Grund des Stornos; steht auf der Stornorechnung.
     InvoiceStatus:
       type: string
-      description: '`issued` (ausgestellt), `cancelled` (storniert).'
+      description: |
+        `in_review` (im Prüfkorb, noch ohne Nummer), `issued` (ausgestellt), `cancelled` (storniert),
+        `discarded` (Entwurf verworfen).
       enum:
+        - in_review
         - issued
         - cancelled
+        - discarded
     InvoiceKind:
       type: string
       description: '`invoice` (Rechnung), `cancellation` (Stornorechnung).'
@@ -3805,6 +3981,11 @@ components:
         cancellationReason:
           type: string
           description: Bei Stornorechnungen der Grund des Stornos.
+        reviewReasons:
+          type: array
+          description: Warum die Rechnung in den Prüfkorb ging.
+          items:
+            $ref: '#/components/schemas/ReviewReason'
     InvoiceSummary:
       type: object
       additionalProperties: false
@@ -3845,6 +4026,11 @@ components:
         grossTotalCents:
           type: integer
           description: Gesamtbetrag in Cent.
+        reviewReasons:
+          type: array
+          description: Bei Entwürfen im Prüfkorb die Gründe.
+          items:
+            $ref: '#/components/schemas/ReviewReason'
     InvoiceList:
       type: object
       additionalProperties: false

@@ -174,6 +174,8 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
   "Ohne passende Rolle keine Abrechnung"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/invoices")" "403" \
   "Ohne passende Rolle keine Rechnungen"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-rules")" "403" \
+  "Ohne passende Rolle keine Prüfregeln"
 
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"
