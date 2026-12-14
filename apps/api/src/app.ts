@@ -6,6 +6,7 @@ import type { MailSettings } from './config.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerDunningRoutes } from './dunning/routes.js';
+import { registerExportRoutes } from './export/routes.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerPaymentRoutes } from './payments/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
@@ -169,6 +170,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });
   registerDunningRoutes(app, { db: deps.db, clock, mail });
+  registerExportRoutes(app, { db: deps.db, clock });
   registerMailTemplateRoutes(app, { db: deps.db, mail });
   registerReviewRuleRoutes(app, { db: deps.db });
 

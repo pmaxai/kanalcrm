@@ -9,6 +9,7 @@ import { DispatchPage } from './pages/dispatch/DispatchPage';
 import { InvoiceListPage, InvoicePage, ReviewQueuePage } from './pages/invoices/InvoicePages';
 import { MailTemplatesPage } from './pages/MailTemplatesPage';
 import { DunningPage, DunningSettingsPage } from './pages/dunning/DunningPages';
+import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportPages';
 import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
@@ -65,6 +66,7 @@ export function App() {
             {hasRole(roles, 'accounting', 'management') && (
               <NavLink to="/mahnungen">Mahnungen</NavLink>
             )}
+            {hasRole(roles, 'accounting', 'management') && <NavLink to="/export">Export</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
@@ -72,6 +74,7 @@ export function App() {
             {hasRole(roles, 'admin') && <NavLink to="/admin/pruefregeln">Prüfregeln</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mailvorlagen">E-Mail-Vorlagen</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mahnwesen">Mahnwesen</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/export">Export-Konten</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/teams">Teams</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/benutzer">Benutzer</NavLink>}
           </nav>
@@ -124,6 +127,22 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <DunningSettingsPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/export"
+              element={
+                <RequireRole roles={roles} allowed={['accounting', 'management']}>
+                  <AccountingExportPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/export"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <ExportSettingsPage />
                 </RequireRole>
               }
             />

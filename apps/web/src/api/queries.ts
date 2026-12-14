@@ -3,6 +3,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
+import type { ExportSettings } from '../accountingExport';
 import type { DunningSettings } from '../dunning';
 import type { ReviewRule } from '../invoices';
 import { isPending, type MailKind } from '../mails';
@@ -52,6 +53,9 @@ export const queryKeys = {
   dunningDue: ['dunning', 'due'] as const,
   dunningNotices: (invoiceId: string) => ['dunning', 'notices', invoiceId] as const,
   dunningSettings: ['dunning', 'settings'] as const,
+  accountingExports: ['accounting-exports'] as const,
+  accountingExportPending: (month: string) => ['accounting-exports', 'pending', month] as const,
+  exportSettings: ['export-settings'] as const,
   mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
@@ -727,10 +731,10 @@ export function usePaymentChange(invoice: { id: string; jobId: string }) {
         { record: { paidOn: string; amountCents: number; note?: string } } | { remove: string },
     ) => {
       if ('remove' in change) {
-        const { response } = await api.DELETE('/payments/{paymentId}', {
+        const result = await api.DELETE('/payments/{paymentId}', {
           params: { path: { paymentId: change.remove } },
         });
-        if (!response.ok) throw new ApiError(response.status);
+        if (!result.response.ok) unwrap(result);
         return;
       }
       unwrap(
@@ -980,5 +984,56 @@ export function useSaveReviewRules() {
     mutationFn: async (items: ReviewRule[]) =>
       unwrap(await api.PUT('/review-rules', { body: { items } })),
     onSuccess: (rules) => queryClient.setQueryData(queryKeys.reviewRules, rules),
+  });
+}
+
+export function useAccountingExports() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.accountingExports,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/accounting-exports', { signal })),
+  });
+}
+
+/** Was ein Export bis zum Ende des Monats enthielte. */
+export function usePendingExport(month: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.accountingExportPending(month),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/accounting-exports/pending', { params: { query: { month } }, signal }),
+      ),
+  });
+}
+
+/** Export erstellen: übergibt alles bis zum Monatsende, auch Zahlungen werden damit fix. */
+export function useCreateAccountingExport() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (month: string) =>
+      unwrap(await api.POST('/accounting-exports', { body: { month } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.accountingExports });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+    },
+  });
+}
+
+export function useExportSettings() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.exportSettings,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/export-settings', { signal })),
+  });
+}
+
+export function useSaveExportSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ExportSettings) => unwrap(await api.PUT('/export-settings', { body })),
+    onSuccess: (saved) => queryClient.setQueryData(queryKeys.exportSettings, saved),
   });
 }

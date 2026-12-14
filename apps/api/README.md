@@ -46,12 +46,16 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /invoices/{invoiceId}/pdf`                                              | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnung als PDF mit Bezahl-QR-Code, nur aus den festgeschriebenen Angaben                                                  |
 | `POST /invoices/{invoiceId}/cancel`                                          | Buchhaltung                                                        | Stornorechnung mit eigener Nummer und Grund; gibt die Abrechnung wieder frei                                                |
 | `GET /invoices/{invoiceId}/payments`                                         | Dispatcher, Buchhaltung, Geschäftsführung                          | Zahlungen einer Rechnung                                                                                                    |
-| `POST /invoices/{invoiceId}/payments`, `DELETE /payments/{paymentId}`        | Buchhaltung                                                        | Zahlung mit Tag und Betrag erfassen, falsch erfasste entfernen                                                              |
+| `POST /invoices/{invoiceId}/payments`, `DELETE /payments/{paymentId}`        | Buchhaltung                                                        | Zahlung erfassen, falsch erfasste entfernen, solange nicht übergeben                                                        |
 | `GET /dunning/due`                                                           | Buchhaltung, Geschäftsführung                                      | Rechnungen, bei denen heute eine Mahnstufe fällig ist, und solche für Inkasso oder Anwalt                                   |
 | `GET /invoices/{invoiceId}/dunning-notices`, `GET /dunning-notices/{id}/pdf` | Dispatcher, Buchhaltung, Geschäftsführung                          | Erinnerungen und Mahnungen einer Rechnung, als PDF mit Bezahl-QR-Code                                                       |
 | `POST /invoices/{invoiceId}/dunning-notices`                                 | Buchhaltung                                                        | Nächste fällige Stufe als unveränderlichen Beleg erstellen                                                                  |
 | `PUT /invoices/{invoiceId}/dunning-hold`, `DELETE …`                         | Buchhaltung                                                        | Mahnsperre mit Grund und Enddatum (höchstens 180 Tage) setzen oder aufheben                                                 |
 | `GET /dunning-settings`, `PUT /dunning-settings`                             | Admin                                                              | Fristen, Zinsen, Pauschale und Basiszinssätze                                                                               |
+| `GET /accounting-exports`, `GET /accounting-exports/pending?month=`          | Buchhaltung, Geschäftsführung                                      | Bisherige Exporte an den Steuerberater, und was ein Export bis zum Monatsende enthielte                                     |
+| `POST /accounting-exports`                                                   | Buchhaltung                                                        | Export bis zum Ende eines Monats erstellen; nimmt alles, was noch nicht übergeben ist                                       |
+| `GET /accounting-exports/{exportId}/zip`                                     | Buchhaltung, Geschäftsführung                                      | ZIP mit BMD-Buchungsdatei, Rechnungsausgangsbuch, Zahlungen und Rechnungs-PDFs                                              |
+| `GET /export-settings`, `PUT /export-settings`                               | Admin                                                              | Sammelkonto, Erlöskonten, Bankkonto und Steuercodes für die BMD-Buchungsdatei                                               |
 | `POST /invoices/{invoiceId}/release`, `…/discard`                            | Dispatcher, Buchhaltung                                            | Entwurf aus dem Prüfkorb ausstellen oder verwerfen                                                                          |
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                        |
 | `GET /mails`                                                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnungs- und Terminmails mit Stand des Versands, optional `jobId` oder `invoiceId`; sagt, ob der Versand eingerichtet ist |
@@ -98,6 +102,10 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 
 `src/dunning/stages.ts` bestimmt die nächste Stufe aus Fälligkeit, verschickten Stufen und Fristen. `src/dunning/interest.ts` rechnet Verzugszinsen Tag für Tag auf den jeweils offenen Betrag, fasst gleiche Tage zu Abschnitten zusammen und rundet jeden Abschnitt kaufmännisch auf ganze Cent; ein Tag ist ein 365stel Jahr. `src/dunning/notices.ts` schreibt die Stufe mit allen Beträgen und Adressen als Beleg in `dunning_notice`, den ein Trigger unveränderlich hält, und legt mit `src/mail/dunning-mail.ts` eine E-Mail an den Rechnungsempfänger an; der Worker hängt Mahnung und Rechnung als PDF an. Briefkopf, Bezahlblock und Fußzeile teilen Rechnungen und Mahnungen in `src/documents/letter.ts`.
 
+## Export an den Steuerberater
+
+`src/export/accounting.ts` nimmt beim Erstellen alle Rechnungen mit Nummer und alle Zahlungen bis zum Monatsende, die noch in keinem Export sind, und trägt sie in `accounting_export_item` ein; eindeutige Indizes verhindern, dass etwas zweimal übergeben wird, und eine Sperre auf `export_settings` lässt nur einen Export zugleich entstehen. Die Konten werden mit dem Export gespeichert. Das ZIP entsteht bei jedem Download neu aus den unveränderlichen Rechnungen und Zahlungen, mit festen Zeitstempeln, und ist deshalb jedes Mal dieselbe Datei. `src/export/files.ts` schreibt die CSV-Dateien: Strichpunkt, Dezimalkomma ohne Tausenderpunkt, `TT.MM.JJJJ`, UTF-8 mit Byte Order Mark und CR LF, damit Excel und BMD sie lesen. Das ZIP schreibt `fflate`.
+
 ## Aufbau
 
 | Datei           | Inhalt                                                 |
@@ -105,6 +113,7 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 | `src/main.ts`   | Start: Konfiguration, Migrationen, Server              |
 | `src/worker.ts` | Start des Workers für den Mailversand                  |
 | `src/mail/`     | Warteschlange, Mailtexte, Microsoft Graph              |
+| `src/export/`   | Export an den Steuerberater: Auswahl, CSV, ZIP         |
 | `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
 | `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
 | `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |

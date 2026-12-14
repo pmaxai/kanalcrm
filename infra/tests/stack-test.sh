@@ -185,6 +185,13 @@ expect_eq "$(status_of -X PUT -H "Authorization: Bearer $user_token" -H 'Content
   "Ohne Rolle Buchhaltung keine Mahnsperre"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/dunning-settings")" "403" \
   "Ohne Rolle Admin keine Einstellungen des Mahnwesens"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/accounting-exports")" "403" \
+  "Ohne passende Rolle kein Export an den Steuerberater"
+expect_eq "$(status_of -X POST -H "Authorization: Bearer $user_token" -H 'Content-Type: application/json' \
+  --data '{"month":"2026-12"}' "$base/api/accounting-exports")" "403" \
+  "Ohne Rolle Buchhaltung kein neuer Export"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/export-settings")" "403" \
+  "Ohne Rolle Admin keine Konten für den Export"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-rules")" "403" \
   "Ohne passende Rolle keine Prüfregeln"
 

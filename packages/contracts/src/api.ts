@@ -939,7 +939,8 @@ export interface paths {
         post?: never;
         /**
          * Zahlung entfernen
-         * @description Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten.
+         * @description Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten. 409, wenn die Zahlung schon
+         *     an den Steuerberater übergeben ist.
          */
         delete: operations["removePayment"];
         options?: never;
@@ -1121,6 +1122,91 @@ export interface paths {
          * @description Gilt für Erinnerungen und Mahnungen, die danach entstehen.
          */
         put: operations["updateDunningSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporte an den Steuerberater
+         * @description Alle bisherigen Exporte, der neueste zuerst.
+         */
+        get: operations["listAccountingExports"];
+        put?: never;
+        /**
+         * Export erstellen
+         * @description Übergibt alle Rechnungen und Stornorechnungen mit Rechnungsdatum und alle Zahlungen mit
+         *     Zahlungsdatum bis zum Ende des Monats, die noch in keinem Export waren. 400 für einen Monat
+         *     in der Zukunft, 409 wenn nichts zu übergeben ist.
+         */
+        post: operations["createAccountingExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting-exports/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Was ein Export bis zu einem Monat enthielte */
+        get: operations["getPendingAccountingExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting-exports/{exportId}/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export als ZIP herunterladen
+         * @description BMD-Buchungsdatei, Rechnungsausgangsbuch und Zahlungen als CSV, dazu die PDFs aller Rechnungen
+         *     und Stornorechnungen. Jeder Download eines Exports hat denselben Inhalt.
+         */
+        get: operations["downloadAccountingExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/export-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Konten für die BMD-Buchungsdatei */
+        get: operations["getExportSettings"];
+        /**
+         * Konten für die BMD-Buchungsdatei ändern
+         * @description Gilt für Exporte, die danach entstehen.
+         */
+        put: operations["updateExportSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2443,6 +2529,48 @@ export interface components {
             /** @description Basiszinssätze der OeNB mit „gültig ab“; für Zinsen zwischen Unternehmen. */
             baseRates: components["schemas"]["BaseRate"][];
         };
+        AccountingExport: {
+            /** Format: uuid */
+            id: string;
+            /** @description Monat als `JJJJ-MM`; enthält alles bis zu dessen Ende, das noch nicht übergeben war. */
+            month: string;
+            /** @description Rechnungen und Stornorechnungen. */
+            invoiceCount: number;
+            paymentCount: number;
+            /** @description Davon Nachträge mit Datum vor dem Monat. */
+            lateCount: number;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AccountingExportList: {
+            items: components["schemas"]["AccountingExport"][];
+        };
+        AccountingExportPending: {
+            month: string;
+            invoiceCount: number;
+            paymentCount: number;
+            lateCount: number;
+        };
+        AccountingExportInput: {
+            /** @description Monat als `JJJJ-MM`, höchstens der laufende. */
+            month: string;
+        };
+        /** @description Konten und Steuercodes für die BMD-Buchungsdatei, abzustimmen mit dem Steuerberater. */
+        ExportSettings: {
+            /** @description Sammelkonto für alle Kunden. */
+            customerAccount: string;
+            /** @description Erlöskonto für Rechnungen mit Umsatzsteuer. */
+            revenueAccount: string;
+            /** @description Erlöskonto für steuerfreie Rechnungen als Kleinunternehmer. */
+            revenueAccountExempt: string;
+            /** @description Bankkonto für Zahlungseingänge. */
+            bankAccount: string;
+            /** @description BMD-Steuercode für Rechnungen mit Umsatzsteuer. */
+            taxCode: string;
+            /** @description BMD-Steuercode für steuerfreie Rechnungen als Kleinunternehmer. */
+            taxCodeExempt: string;
+        };
         MailRequest: {
             /**
              * Format: email
@@ -2487,6 +2615,8 @@ export interface components {
             note?: string;
             /** @description Wer die Zahlung erfasst hat. */
             recordedBy: string;
+            /** @description Schon an den Steuerberater übergeben; dann lässt sie sich nicht mehr entfernen. */
+            exported: boolean;
             /** Format: date-time */
             createdAt: string;
         };
@@ -4476,6 +4606,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listMails: {
@@ -4787,6 +4918,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DunningSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAccountingExports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Exporte. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingExportList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAccountingExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountingExportInput"];
+            };
+        };
+        responses: {
+            /** @description Erstellt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingExport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getPendingAccountingExport: {
+        parameters: {
+            query: {
+                /** @description Monat als `JJJJ-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anzahl der Rechnungen und Zahlungen, davon Nachträge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingExportPending"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    downloadAccountingExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Exports. */
+                exportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das ZIP. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getExportSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Einstellungen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateExportSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportSettings"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettings"];
                 };
             };
             400: components["responses"]["BadRequest"];

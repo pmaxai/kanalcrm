@@ -42,12 +42,19 @@ export function startLetter(options: {
   seller: Seller;
   recipient: { name: string; address: Address };
   facts: [string, string][];
+  /** When the document was issued; gives the same file on every download */
+  issuedAt?: Date;
 }): Letter {
   const { seller, recipient } = options;
   const doc = new PDFDocument({
     size: 'A4',
     margins: { top: 15 * MM, bottom: 15 * MM, left: LEFT, right: PAGE.width - RIGHT },
-    info: { Title: options.title, Author: seller.name, Subject: options.subject },
+    info: {
+      Title: options.title,
+      Author: seller.name,
+      Subject: options.subject,
+      ...(options.issuedAt ? { CreationDate: options.issuedAt, ModDate: options.issuedAt } : {}),
+    },
     bufferPages: true,
   });
   const chunks: Buffer[] = [];

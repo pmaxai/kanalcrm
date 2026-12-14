@@ -41,6 +41,8 @@ tags:
     description: E-Mails, die das CRM über Microsoft 365 verschickt
   - name: dunning
     description: Zahlungserinnerungen und Mahnungen
+  - name: export
+    description: Export an den Steuerberater
   - name: visits
     description: Einsätze mit Termin und Besetzung
   - name: teams
@@ -1860,7 +1862,9 @@ paths:
         - invoices
       operationId: removePayment
       summary: Zahlung entfernen
-      description: Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten.
+      description: |
+        Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten. 409, wenn die Zahlung schon
+        an den Steuerberater übergeben ist.
       x-roles:
         - accounting
       parameters:
@@ -1882,6 +1886,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /mails:
     get:
       tags:
@@ -2216,6 +2222,171 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DunningSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting-exports:
+    get:
+      tags:
+        - export
+      operationId: listAccountingExports
+      summary: Exporte an den Steuerberater
+      description: Alle bisherigen Exporte, der neueste zuerst.
+      x-roles:
+        - accounting
+        - management
+      responses:
+        '200':
+          description: Die Exporte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountingExportList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - export
+      operationId: createAccountingExport
+      summary: Export erstellen
+      description: |
+        Übergibt alle Rechnungen und Stornorechnungen mit Rechnungsdatum und alle Zahlungen mit
+        Zahlungsdatum bis zum Ende des Monats, die noch in keinem Export waren. 400 für einen Monat
+        in der Zukunft, 409 wenn nichts zu übergeben ist.
+      x-roles:
+        - accounting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountingExportInput'
+      responses:
+        '201':
+          description: Erstellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountingExport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /accounting-exports/pending:
+    get:
+      tags:
+        - export
+      operationId: getPendingAccountingExport
+      summary: Was ein Export bis zu einem Monat enthielte
+      x-roles:
+        - accounting
+        - management
+      parameters:
+        - name: month
+          in: query
+          required: true
+          description: Monat als `JJJJ-MM`.
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      responses:
+        '200':
+          description: Anzahl der Rechnungen und Zahlungen, davon Nachträge.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountingExportPending'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting-exports/{exportId}/zip:
+    get:
+      tags:
+        - export
+      operationId: downloadAccountingExport
+      summary: Export als ZIP herunterladen
+      description: |
+        BMD-Buchungsdatei, Rechnungsausgangsbuch und Zahlungen als CSV, dazu die PDFs aller Rechnungen
+        und Stornorechnungen. Jeder Download eines Exports hat denselben Inhalt.
+      x-roles:
+        - accounting
+        - management
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          description: Kennung des Exports.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Das ZIP.
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /export-settings:
+    get:
+      tags:
+        - export
+      operationId: getExportSettings
+      summary: Konten für die BMD-Buchungsdatei
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Die Einstellungen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+        - export
+      operationId: updateExportSettings
+      summary: Konten für die BMD-Buchungsdatei ändern
+      description: Gilt für Exporte, die danach entstehen.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportSettings'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportSettings'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4739,6 +4910,110 @@ components:
           description: Basiszinssätze der OeNB mit „gültig ab“; für Zinsen zwischen Unternehmen.
           items:
             $ref: '#/components/schemas/BaseRate'
+    AccountingExport:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - month
+        - invoiceCount
+        - paymentCount
+        - lateCount
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: Monat als `JJJJ-MM`; enthält alles bis zu dessen Ende, das noch nicht übergeben war.
+        invoiceCount:
+          type: integer
+          description: Rechnungen und Stornorechnungen.
+        paymentCount:
+          type: integer
+        lateCount:
+          type: integer
+          description: Davon Nachträge mit Datum vor dem Monat.
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    AccountingExportList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountingExport'
+    AccountingExportPending:
+      type: object
+      additionalProperties: false
+      required:
+        - month
+        - invoiceCount
+        - paymentCount
+        - lateCount
+      properties:
+        month:
+          type: string
+        invoiceCount:
+          type: integer
+        paymentCount:
+          type: integer
+        lateCount:
+          type: integer
+    AccountingExportInput:
+      type: object
+      additionalProperties: false
+      required:
+        - month
+      properties:
+        month:
+          type: string
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+          description: Monat als `JJJJ-MM`, höchstens der laufende.
+    ExportSettings:
+      type: object
+      additionalProperties: false
+      description: Konten und Steuercodes für die BMD-Buchungsdatei, abzustimmen mit dem Steuerberater.
+      required:
+        - customerAccount
+        - revenueAccount
+        - revenueAccountExempt
+        - bankAccount
+        - taxCode
+        - taxCodeExempt
+      properties:
+        customerAccount:
+          type: string
+          pattern: '^[0-9]{1,10}$'
+          description: Sammelkonto für alle Kunden.
+        revenueAccount:
+          type: string
+          pattern: '^[0-9]{1,10}$'
+          description: Erlöskonto für Rechnungen mit Umsatzsteuer.
+        revenueAccountExempt:
+          type: string
+          pattern: '^[0-9]{1,10}$'
+          description: Erlöskonto für steuerfreie Rechnungen als Kleinunternehmer.
+        bankAccount:
+          type: string
+          pattern: '^[0-9]{1,10}$'
+          description: Bankkonto für Zahlungseingänge.
+        taxCode:
+          type: string
+          pattern: '^[0-9]{1,3}$'
+          description: BMD-Steuercode für Rechnungen mit Umsatzsteuer.
+        taxCodeExempt:
+          type: string
+          pattern: '^[0-9]{1,3}$'
+          description: BMD-Steuercode für steuerfreie Rechnungen als Kleinunternehmer.
     MailRequest:
       type: object
       additionalProperties: false
@@ -4802,6 +5077,7 @@ components:
         - paidOn
         - amountCents
         - recordedBy
+        - exported
         - createdAt
       properties:
         id:
@@ -4824,6 +5100,9 @@ components:
         recordedBy:
           type: string
           description: Wer die Zahlung erfasst hat.
+        exported:
+          type: boolean
+          description: Schon an den Steuerberater übergeben; dann lässt sie sich nicht mehr entfernen.
         createdAt:
           type: string
           format: date-time
