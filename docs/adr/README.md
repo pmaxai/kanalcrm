@@ -22,3 +22,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0014](0014-rollen-im-crm.md)                        | Rollen im CRM, Rechte im Vertrag                   | Angenommen                               |
 | [0015](0015-mailversand-worker.md)                   | Mailversand über Microsoft Graph aus einem Worker  | Angenommen                               |
 | [0016](0016-techniker-app-projekt-und-signatur.md)   | Techniker-App: Projekt, Netzwerk-Code und Signatur | Angenommen                               |
+| [0017](0017-anmeldung-techniker-app.md)              | Anmeldung der Techniker-App                        | Angenommen                               |

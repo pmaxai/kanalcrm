@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Adresse des CRM festlegen und prüfen, ob die App es erreicht.
+/// Adresse des CRM festlegen und prüfen, ob die App es erreicht. Steht in einem `NavigationStack`.
 struct ConnectionView: View {
     let check: ConnectionCheck
+    /// Angemeldet ist die Adresse fest; ändern geht erst nach dem Abmelden.
+    var addressEditable = true
 
     @Environment(ServerSettings.self) private var settings
     @State private var input = ""
@@ -11,27 +13,25 @@ struct ConnectionView: View {
     @State private var status: ConnectionStatus?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                addressSection
-                checkSection
-                Section("App") {
-                    LabeledContent("Version", value: AppVersion.current)
-                }
+        Form {
+            addressSection
+            checkSection
+            Section("App") {
+                LabeledContent("Version", value: AppVersion.current)
             }
-            .navigationTitle("Verbindung")
-            .onAppear {
-                if input.isEmpty, let entered = settings.enteredAddress {
-                    input = entered.host
-                }
+        }
+        .navigationTitle("Verbindung")
+        .onAppear {
+            if input.isEmpty, let entered = settings.enteredAddress {
+                input = entered.host
             }
         }
     }
 
     private var addressSection: some View {
         Section {
-            if let managed = settings.managedAddress {
-                LabeledContent("Adresse", value: managed.host)
+            if let fixed = settings.managedAddress ?? (addressEditable ? nil : settings.address) {
+                LabeledContent("Adresse", value: fixed.host)
             } else {
                 TextField("Hostname des CRM", text: $input)
                     .keyboardType(.URL)
@@ -46,6 +46,8 @@ struct ConnectionView: View {
         } footer: {
             if settings.isManaged {
                 Text("Vorgegeben von der Geräteverwaltung.")
+            } else if !addressEditable {
+                Text("Zum Ändern der Adresse zuerst abmelden.")
             } else if settings.managedHostIsInvalid {
                 Text("Die Adresse aus der Geräteverwaltung ist ungültig. Bitte dem Büro Bescheid geben.")
             } else {
@@ -81,8 +83,8 @@ struct ConnectionView: View {
 
     private func startCheck() {
         let address: ServerAddress
-        if let managed = settings.managedAddress {
-            address = managed
+        if let fixed = settings.managedAddress ?? (addressEditable ? nil : settings.address) {
+            address = fixed
         } else if let entered = ServerAddress(input) {
             address = entered
             settings.enter(entered)
@@ -146,6 +148,8 @@ enum AppVersion {
 }
 
 #Preview {
-    ConnectionView(check: .live())
-        .environment(ServerSettings())
+    NavigationStack {
+        ConnectionView(check: .live())
+    }
+    .environment(ServerSettings())
 }

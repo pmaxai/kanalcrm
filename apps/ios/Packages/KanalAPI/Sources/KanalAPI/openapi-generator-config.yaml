@@ -9,3 +9,4 @@ namingStrategy: idiomatic
 filter:
   operations:
     - getHealth
+    - getMe

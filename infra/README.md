@@ -25,6 +25,8 @@ Voraussetzungen: Docker mit Compose-Plugin, git, und die VM ist über das VPN er
 6. Erster Admin im CRM: Den eigenen Benutzernamen aus dem Realm `kanalcrm` in `.env` bei `CRM_INITIAL_ADMINS` eintragen und `./neustart.sh` ausführen. Bei der ersten Anmeldung unter `https://<CRM_HOST>/` bekommt dieses Konto die Rolle Admin, solange es noch keinen Admin gibt. Alle weiteren Rollen vergibt der Admin im Admin-Portal unter „Benutzer“.
 7. Techniker-App in Mosyle: als App-Konfiguration den Schlüssel `crmHost` mit dem Wert von `CRM_HOST` hinterlegen, siehe [`apps/ios/README.md`](../apps/ios/README.md#verbindung-zum-crm).
 
+Keycloak liest den Realm aus [`images/keycloak/realm-kanalcrm.json`](images/keycloak/realm-kanalcrm.json) nur beim ersten Start. Kommt dort ein Client dazu, etwa `crm-app` für die Techniker-App ([ADR 0017](../docs/adr/0017-anmeldung-techniker-app.md)), übernimmt ihn eine bestehende Installation nicht von selbst: In der Admin-Konsole im Realm `kanalcrm` unter „Clients“ → „Import client“ den Abschnitt des Clients aus dieser Datei einfügen.
+
 ## Mailversand einrichten
 
 Das CRM sendet Rechnungen aus dem Büro-Postfach über Microsoft 365 ([ADR 0015](../docs/adr/0015-mailversand-worker.md)). Dafür braucht es eine App-Registrierung, die nur aus diesem einen Postfach senden darf. Solange `MAIL_SENDER` leer ist, verschickt das CRM nichts, und die Rechnungskarte sagt das.

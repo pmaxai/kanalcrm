@@ -84,6 +84,20 @@ expect_eq "$(jq -r '[.protocolMappers[]? | select(.protocolMapper == "oidc-audie
   | .config["included.custom.audience"]] | join(",")' <<<"$client")" "crm-api" \
   "Tokens von crm-web gelten für die API (Zielgruppe crm-api)"
 
+# Client der Techniker-App (ADR 0017)
+app_redirect="com.antalyse.kanalcrm:/oauth/callback"
+app_client="$(admin "/clients?clientId=crm-app" | jq '.[0]')"
+expect_eq "$(jq -r '"\(.publicClient) \(.directAccessGrantsEnabled) \(.implicitFlowEnabled)"' <<<"$app_client")" \
+  "true false false" "crm-app ist öffentlich, ohne Passwort-Übergabe und ohne Implicit Flow"
+expect_eq "$(jq -r '.attributes["pkce.code.challenge.method"]' <<<"$app_client")" "S256" "crm-app verlangt PKCE"
+expect_eq "$(jq -r '.redirectUris | join(",")' <<<"$app_client")" "$app_redirect" \
+  "crm-app springt nur in die App zurück"
+expect_eq "$(admin "/clients/$(jq -r .id <<<"$app_client")/optional-client-scopes" |
+  jq -r 'map(.name) | index("offline_access") != null')" "true" "crm-app darf eine dauerhafte Anmeldung anfordern"
+expect_eq "$(jq -r '[.protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper")
+  | .config["included.custom.audience"]] | join(",")' <<<"$app_client")" "crm-api" \
+  "Tokens von crm-app gelten für die API (Zielgruppe crm-api)"
+
 # --- PostgreSQL ----------------------------------------------------------------
 psql_admin() { docker compose exec -T postgres psql -U postgres -tA "$@"; }
 
@@ -218,6 +232,71 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/mails")
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/mail-templates")" "403" \
   "Ohne Rolle Admin keine E-Mail-Vorlagen"
 
+# --- Anmeldung der Techniker-App (Client crm-app) ------------------------------
+# Anmeldung wie in der App: Authorization Code mit PKCE. Den Rücksprung in die App fängt der Test ab.
+oidc="$base/auth/realms/kanalcrm/protocol/openid-connect"
+cookie_jar="$(mktemp)"
+trap 'rm -f "$root_cert" "$body_file" "$cookie_jar"' EXIT
+verifier="$(openssl rand -hex 32)"
+challenge="$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+state="$(openssl rand -hex 8)"
+login_page="$(crm_curl -c "$cookie_jar" -b "$cookie_jar" -G "$oidc/auth" \
+  --data-urlencode client_id=crm-app --data-urlencode response_type=code \
+  --data-urlencode "redirect_uri=$app_redirect" --data-urlencode "scope=openid offline_access" \
+  --data-urlencode "state=$state" --data-urlencode "code_challenge=$challenge" \
+  --data-urlencode code_challenge_method=S256)"
+form_action="$(grep -o 'action="[^"]*login-actions/authenticate[^"]*"' <<<"$login_page" | head -1 |
+  sed -e 's/^action="//' -e 's/"$//' -e 's/&amp;/\&/g')"
+[[ -n "$form_action" ]] || fail "Anmeldeseite für crm-app ohne Formular"
+callback="$(crm_curl -c "$cookie_jar" -b "$cookie_jar" -o /dev/null -D - "$form_action" \
+  --data-urlencode username=ci-techniker --data-urlencode "password=$test_password" |
+  grep -i '^location:' | cut -d' ' -f2- | tr -d '\r')"
+[[ "$callback" == "$app_redirect?"* && "$callback" == *"state=$state"* ]] ||
+  fail "Anmeldung springt nicht mit state in die App zurück: '$callback'"
+code="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$callback")"
+[[ -n "$code" ]] || fail "Rücksprung in die App ohne Code"
+ok "Anmeldung im Anmeldefenster springt mit Code in die App zurück"
+
+jwt_claims() {
+  local part
+  part="$(cut -d. -f2 <<<"$1" | tr '_-' '/+')"
+  while ((${#part} % 4)); do part+="="; done
+  base64 -d <<<"$part"
+}
+expect_eq "$(status_of -X POST "$oidc/token" --data-urlencode grant_type=authorization_code \
+  --data-urlencode client_id=crm-app --data-urlencode "code=$code" \
+  --data-urlencode "redirect_uri=$app_redirect" --data-urlencode "code_verifier=falsch-$verifier")" "400" \
+  "Ohne den richtigen PKCE-Prüfwert gibt es keine Tokens"
+# Ein abgewiesener Versuch macht den Code ungültig; für den echten Tausch braucht es eine neue Anmeldung.
+login_page="$(crm_curl -c "$cookie_jar" -b "$cookie_jar" -G "$oidc/auth" \
+  --data-urlencode client_id=crm-app --data-urlencode response_type=code \
+  --data-urlencode "redirect_uri=$app_redirect" --data-urlencode "scope=openid offline_access" \
+  --data-urlencode "state=$state" --data-urlencode "code_challenge=$challenge" \
+  --data-urlencode code_challenge_method=S256 -o /dev/null -D - | grep -i '^location:' | cut -d' ' -f2- | tr -d '\r')"
+code="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$login_page")"
+[[ -n "$code" ]] || fail "Zweite Anmeldung in derselben Sitzung ohne Code: '$login_page'"
+app_tokens="$(crm_curl -X POST "$oidc/token" --data-urlencode grant_type=authorization_code \
+  --data-urlencode client_id=crm-app --data-urlencode "code=$code" \
+  --data-urlencode "redirect_uri=$app_redirect" --data-urlencode "code_verifier=$verifier")"
+app_access="$(jq -r .access_token <<<"$app_tokens")"
+app_refresh="$(jq -r .refresh_token <<<"$app_tokens")"
+expect_eq "$(jwt_claims "$app_refresh" | jq -r .typ)" "Offline" "Die App bekommt eine dauerhafte Anmeldung (Offline-Token)"
+expect_eq "$(jwt_claims "$app_access" | jq -r .azp)" "crm-app" "Zugriffstoken stammt von crm-app"
+expect_eq "$(status_of -H "Authorization: Bearer $app_access" "$base/api/me")" "200" \
+  "API akzeptiert das Zugriffstoken der App"
+expect_eq "$(jq -r .username "$body_file")" "ci-techniker" "API erkennt den Benutzer der App"
+
+renewed="$(crm_curl -X POST "$oidc/token" --data-urlencode grant_type=refresh_token \
+  --data-urlencode client_id=crm-app --data-urlencode "refresh_token=$app_refresh" | jq -r .access_token)"
+[[ -n "$renewed" && "$renewed" != "null" ]] || fail "Die App kann ihr Zugriffstoken nicht erneuern"
+ok "Die App erneuert ihr Zugriffstoken mit dem Offline-Token"
+
+expect_eq "$(status_of -X POST "$oidc/logout" --data-urlencode client_id=crm-app \
+  --data-urlencode "refresh_token=$app_refresh")" "204" "Abmelden in der App beendet die Anmeldung im Login-Dienst"
+expect_eq "$(status_of -X POST "$oidc/token" --data-urlencode grant_type=refresh_token \
+  --data-urlencode client_id=crm-app --data-urlencode "refresh_token=$app_refresh")" "400" \
+  "Nach dem Abmelden gilt das Offline-Token nicht mehr"
+
 # --- Worker für den Mailversand ------------------------------------------------
 expect_eq "$(docker compose ps --format '{{.Health}}' worker)" "healthy" "Worker läuft und meldet sich gesund"
 if docker compose exec -T api printenv MAIL_CLIENT_SECRET >/dev/null 2>&1; then
@@ -229,7 +308,7 @@ expect_eq "$(docker compose exec -T worker printenv MAIL_SENDER)" "$MAIL_SENDER"
 
 # --- Weboberfläche unter / -----------------------------------------------------
 headers_file="$(mktemp)"
-trap 'rm -f "$root_cert" "$body_file" "$headers_file"' EXIT
+trap 'rm -f "$root_cert" "$body_file" "$cookie_jar" "$headers_file"' EXIT
 header_of() { grep -i "^$1:" "$headers_file" | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 
 index="$(crm_curl -D "$headers_file" "$base/")"

@@ -1,0 +1,78 @@
+import SwiftUI
+
+/// Angemeldeter Benutzer mit Rollen, Verbindung und Abmelden.
+struct AccountView: View {
+    @Environment(Session.self) private var session
+    @State private var confirmsSignOut = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Angemeldet") {
+                    if let account = session.account {
+                        LabeledContent("Name", value: account.displayName)
+                        LabeledContent("Benutzername", value: account.username)
+                        LabeledContent("Rollen", value: rolesText(account))
+                    } else if session.isOffline {
+                        Text("Die Kontodaten kommen, sobald das CRM erreichbar ist.")
+                    } else {
+                        ProgressView()
+                    }
+                }
+
+                if session.isOffline {
+                    Section {
+                        Label("Keine Verbindung zum CRM. Angezeigt wird der letzte Stand.", systemImage: "wifi.exclamationmark")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                if let account = session.account, !account.isTechnician {
+                    Section {
+                        Label(
+                            "Dein Konto ist für die App nicht freigeschaltet. Das Büro vergibt die Rolle Techniker im Admin-Portal.",
+                            systemImage: "person.crop.circle.badge.exclamationmark"
+                        )
+                        .foregroundStyle(.orange)
+                        Button("Erneut prüfen") {
+                            Task { await session.loadAccount() }
+                        }
+                    }
+                }
+
+                if let message = session.message {
+                    Section {
+                        Text(message).foregroundStyle(.red)
+                    }
+                }
+
+                Section {
+                    NavigationLink("Verbindung") {
+                        ConnectionView(check: .live(), addressEditable: false)
+                    }
+                }
+
+                Section {
+                    Button("Abmelden", role: .destructive) {
+                        confirmsSignOut = true
+                    }
+                    .disabled(session.isBusy)
+                }
+            }
+            .navigationTitle("Konto")
+            .refreshable { await session.loadAccount() }
+            .task { await session.loadAccount() }
+            .confirmationDialog("Abmelden?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                Button("Abmelden", role: .destructive) {
+                    Task { await session.signOut() }
+                }
+            } message: {
+                Text("Die Anmeldung endet, und alle Daten der App werden von diesem iPhone gelöscht.")
+            }
+        }
+    }
+
+    private func rolesText(_ account: Account) -> String {
+        account.roles.isEmpty ? "keine" : account.roles.map(\.label).joined(separator: ", ")
+    }
+}

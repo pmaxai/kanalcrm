@@ -36,6 +36,7 @@ targets:
         CFBundleDisplayName: KanalMax
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
+        NSFaceIDUsageDescription: Mit Face ID entsperrst du KanalMax, damit niemand anderer an die Daten auf dem iPhone kommt.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
