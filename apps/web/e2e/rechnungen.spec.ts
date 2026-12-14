@@ -1,0 +1,80 @@
+import { expect, test } from '@playwright/test';
+import {
+  collectProblems,
+  createJobForNewCustomer,
+  createWebsitePriceList,
+  displayName,
+  ensureDefaultLegalEntity,
+  ensureRole,
+  signIn,
+} from './helpers';
+
+test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrechnet', async ({
+  page,
+}) => {
+  const problems = collectProblems(page);
+  await signIn(page);
+  await ensureRole(page, 'Dispatcher');
+  await ensureRole(page, 'Techniker');
+  await ensureDefaultLegalEntity(page);
+  await createWebsitePriceList(page);
+  const lastName = `Rechnungskundin${Date.now()}`;
+  const jobNumber = await createJobForNewCustomer(page, lastName);
+
+  // Einsatz planen und abrechnen: Montag 08:05 bis 09:10, 28 km = 310,90 €
+  await page.getByRole('button', { name: 'Einsatz planen' }).click();
+  await page.getByRole('checkbox', { name: displayName }).check();
+  await page.getByRole('button', { name: 'Einsatz planen' }).click();
+  await page.getByRole('button', { name: 'Abrechnung erfassen' }).click();
+  const form = page.getByRole('form', { name: 'Abrechnung erfassen' });
+  await form.getByLabel('Arbeitsbeginn Tag').fill('2026-12-14');
+  await form.getByLabel('Arbeitsbeginn Uhrzeit').fill('08:05');
+  await form.getByLabel('Arbeitsende Tag').fill('2026-12-14');
+  await form.getByLabel('Arbeitsende Uhrzeit').fill('09:10');
+  await form.getByLabel(/^Kilometer/).fill('28');
+  await form.getByRole('button', { name: 'Abrechnung speichern' }).click();
+  const billing = page.getByRole('region', { name: 'Abrechnung' });
+  await expect(billing.getByText('310,90 €')).toBeVisible();
+
+  // Ausstellen mit Rückfrage
+  await billing.getByRole('button', { name: 'Rechnung erstellen' }).click();
+  await billing.getByRole('button', { name: 'Ausstellen' }).click();
+  const invoiceLink = billing.getByRole('link', { name: /^Rechnung \d{4}-\d{4}$/ });
+  await expect(invoiceLink).toBeVisible();
+  await expect(billing.getByRole('button', { name: 'Abrechnung ändern' })).toHaveCount(0);
+  const invoiceNumber = ((await invoiceLink.textContent()) ?? '').replace('Rechnung ', '');
+  await expect(page.getByText(`Rechnung ${invoiceNumber} ausgestellt`)).toBeVisible();
+
+  // Erledigt: jeder abgerechnete Einsatz hat eine Rechnung, also verrechnet
+  await page.getByRole('button', { name: 'Als erledigt markieren' }).click();
+  await expect(page.getByText('Verrechnet', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/Status Erledigt → Verrechnet \(Grund: Alle Einsätze verrechnet\)/),
+  ).toBeVisible();
+
+  // Die Rechnung mit allen festgeschriebenen Angaben
+  await invoiceLink.click();
+  await expect(
+    page.getByRole('heading', { name: `Rechnung ${invoiceNumber}`, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByText(lastName)).toBeVisible();
+  await expect(page.getByRole('link', { name: jobNumber })).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Gesamtbetrag' }) }),
+  ).toContainText('310,90 €');
+  await expect(
+    page.getByText('Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG'),
+  ).toBeVisible();
+  await expect(page.getByText(/IBAN AT61 1904 3002 3457 3201/)).toBeVisible();
+
+  // In der Rechnungsliste
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Rechnungen' })
+    .click();
+  await expect(
+    page.getByRole('row').filter({ has: page.getByRole('link', { name: invoiceNumber }) }),
+  ).toContainText('310,90 €');
+
+  expect(problems).toEqual([]);
+});

@@ -27,3 +27,10 @@ export function validOn<T extends { validFrom: string }>(
     .filter((period) => period.validFrom <= day)
     .at(-1);
 }
+
+/** Calendar days: "2026-12-14", 14 → "2026-12-28". */
+export function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}

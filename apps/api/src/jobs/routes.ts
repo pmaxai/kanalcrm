@@ -3,6 +3,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { SYSTEM_ACTOR, writeAudit } from '../audit.js';
+import { hasValidInvoices, settleJob } from '../invoices/settle.js';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { unitName } from '../properties/routes.js';
@@ -454,6 +455,9 @@ export function registerJobRoutes(
         const from = row.status as JobStatus;
         if (from === input.status) return (await loadJob(trx, row.id)) as Job;
         if (!TRANSITIONS[from].includes(input.status)) return { from, to: input.status };
+        if (input.status === 'cancelled' && (await hasValidInvoices(trx, row.id))) {
+          return 'has-invoices' as const;
+        }
 
         await trx
           .updateTable('job')
@@ -475,10 +479,20 @@ export function registerJobRoutes(
             ...(input.reason ? { reason: input.reason } : {}),
           },
         });
+        // Done with every billed visit invoiced: straight on to "invoiced".
+        if (input.status === 'done') await settleJob(trx, row.id, actor);
         return (await loadJob(trx, row.id)) as Job;
       });
 
       if (result === 'not-found') return sendProblem(reply, 404, 'Auftrag nicht gefunden');
+      if (result === 'has-invoices') {
+        return sendProblem(
+          reply,
+          409,
+          'Rechnungen vorhanden',
+          'Der Auftrag hat ausgestellte Rechnungen. Bitte zuerst stornieren.',
+        );
+      }
       if ('from' in result) {
         return sendProblem(
           reply,
@@ -519,7 +533,7 @@ export function registerJobRoutes(
           eb.or([
             eb.and([eb('a.entity_type', '=', 'job'), eb('a.entity_id', '=', params.jobId)]),
             eb.and([
-              eb('a.entity_type', '=', 'visit'),
+              eb('a.entity_type', 'in', ['visit', 'invoice']),
               eb(sql<string>`a.changes->>'jobId'`, '=', params.jobId),
             ]),
           ]),
@@ -564,6 +578,13 @@ export function registerJobRoutes(
             visitStart: changes.plannedStart as string,
             reason: changes.reason as string | undefined,
           });
+        }
+        if (row.action === 'invoice.issued') {
+          return {
+            ...base,
+            action: 'invoice_issued' as const,
+            invoiceNumber: changes.number as string,
+          };
         }
         if (row.action === 'visit.billing_recorded') {
           return {

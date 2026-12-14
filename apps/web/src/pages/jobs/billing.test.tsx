@@ -105,6 +105,7 @@ function api(roles: Role[], billing: VisitBilling, routes: Parameters<typeof fak
   return fakeApi({
     'GET /me': () => json(me(roles)),
     [`GET /jobs/${job.id}`]: () => json(job),
+    'GET /invoices': () => json({ items: [] }),
     [`GET /jobs/${job.id}/history`]: () =>
       json({
         items: [
@@ -188,7 +189,9 @@ describe('Abrechnung am Einsatz', () => {
     ).toEqual(['3', '34,50 €', '103,50 €']);
     expect(within(section).getByRole('rowheader', { name: 'Summe netto' })).toBeTruthy();
     expect(within(section).getByRole('cell', { name: '323,80 €' })).toBeTruthy();
-    expect(within(section).queryByRole('button')).toBeNull();
+    // Die Buchhaltung ändert keine Abrechnung, stellt aber Rechnungen aus.
+    expect(within(section).queryByRole('button', { name: 'Abrechnung ändern' })).toBeNull();
+    expect(within(section).getByRole('button', { name: 'Rechnung erstellen' })).toBeTruthy();
     expect(
       screen.getByText(/Abrechnung für Einsatz am Mo\., 14\.12\.2026, 08:00 erfasst/),
     ).toBeTruthy();

@@ -1,0 +1,300 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { Invoice } from '../../invoices';
+import type { Job } from '../../jobs';
+import type { Role } from '../../roles';
+import { fakeApi, me, renderApp } from '../../test/app';
+import { json } from '../../test/fetch';
+import type { Visit, VisitBilling } from '../../visits';
+
+/** Invented data only; the IBAN is the common example IBAN. */
+const address = { street: 'Testgasse 12', postalCode: '2485', city: 'Testdorf', country: 'AT' };
+const anna = { id: '9c3a0000-0000-4000-8000-0000000000a1', displayName: 'Anna Technikerin' };
+const job: Job = {
+  id: '9c3a0000-0000-4000-8000-0000000000f1',
+  number: 'A-2026-0007',
+  status: 'done',
+  legalEntity: { id: '9c3a0000-0000-4000-8000-0000000000e1', name: 'Beispiel Kanalservice e.U.' },
+  client: {
+    id: '9c3a0000-0000-4000-8000-000000000c01',
+    number: 10001,
+    displayName: 'Mia Mieterin',
+  },
+  billTo: {
+    id: '9c3a0000-0000-4000-8000-000000000c01',
+    number: 10001,
+    displayName: 'Mia Mieterin',
+  },
+  property: {
+    id: '9c3a0000-0000-4000-8000-000000000d01',
+    displayName: 'Testgasse 12, 2485 Testdorf',
+    address,
+  },
+  problemArea: 'kitchen',
+  description: 'Abfluss verstopft',
+  urgency: 'normal',
+  channel: 'phone',
+  version: 2,
+  createdAt: '2026-12-10T08:00:00Z',
+  updatedAt: '2026-12-10T08:00:00Z',
+};
+const visit: Visit = {
+  id: '9c3a0000-0000-4000-8000-000000000101',
+  jobId: job.id,
+  status: 'planned',
+  plannedStart: '2026-12-14T07:00:00Z',
+  plannedEnd: '2026-12-14T08:00:00Z',
+  durationMinutes: 60,
+  crew: [anna],
+  leadTechnician: anna,
+  conflicts: [],
+  version: 4,
+  createdAt: '2026-12-13T08:00:00Z',
+  updatedAt: '2026-12-13T08:00:00Z',
+};
+const lineItems: Invoice['lineItems'] = [
+  {
+    kind: 'flat_rate',
+    description: 'Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)',
+    quantity: 1,
+    unitPriceCents: 18500,
+    amountCents: 18500,
+  },
+  {
+    kind: 'extra_quarter_hours',
+    description: 'Jede weitere angefangene Viertelstunde',
+    quantity: 3,
+    unitPriceCents: 3450,
+    amountCents: 10350,
+  },
+  {
+    kind: 'mileage',
+    description: 'Anfahrt über 20 km, je km einfache Strecke',
+    quantity: 8,
+    unitPriceCents: 280,
+    amountCents: 2240,
+  },
+];
+const billing: VisitBilling = {
+  visitId: visit.id,
+  recorded: true,
+  workStartedAt: '2026-12-14T07:05:00Z',
+  workEndedAt: '2026-12-14T08:10:00Z',
+  workMinutes: 65,
+  outcome: 'success',
+  distanceKm: 28,
+  customItems: [],
+  priceList: {
+    id: '9c3a0000-0000-4000-8000-0000000000aa',
+    name: 'Website',
+    validFrom: '2026-01-01',
+  },
+  lineItems,
+  netTotalCents: 31090,
+  version: 4,
+};
+const invoice: Invoice = {
+  id: '9c3a0000-0000-4000-8000-000000000301',
+  kind: 'invoice',
+  status: 'issued',
+  number: '2026-0001',
+  issueDate: '2026-12-14',
+  dueDate: '2026-12-28',
+  paymentTermDays: 14,
+  legalEntityId: job.legalEntity.id,
+  seller: {
+    name: 'Beispiel Kanalservice e.U.',
+    address: { street: 'Testgasse 1', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+  },
+  bankAccount: { iban: 'AT611904300234573201', bic: 'BKAUCAAUXXX' },
+  recipient: { customerNumber: 10001, name: 'Frau Mag. Mia Mieterin', address },
+  client: {
+    customerNumber: 10002,
+    name: 'Beispiel Hausverwaltung GmbH',
+    address: { street: 'Verwaltungsweg 3', postalCode: '1010', city: 'Wien', country: 'AT' },
+  },
+  serviceLocation: { address, unit: 'Stiege 2, Top 5', managerReference: 'OBJ-0815' },
+  jobId: job.id,
+  jobNumber: job.number,
+  purchaseOrderNumber: 'B-4711',
+  visitId: visit.id,
+  serviceDate: '2026-12-14',
+  lineItems,
+  netTotalCents: 31090,
+  vatCents: 0,
+  grossTotalCents: 31090,
+  vat: {
+    status: 'small_business',
+    ratePercent: 0,
+    note: 'Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG',
+  },
+  createdAt: '2026-12-14T10:00:00Z',
+  issuedAt: '2026-12-14T10:00:00Z',
+};
+const summary = {
+  id: invoice.id,
+  kind: 'invoice',
+  status: 'issued',
+  number: '2026-0001',
+  issueDate: '2026-12-14',
+  dueDate: '2026-12-28',
+  recipientName: 'Frau Mag. Mia Mieterin',
+  jobId: job.id,
+  jobNumber: job.number,
+  grossTotalCents: 31090,
+};
+
+function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
+  return fakeApi({
+    'GET /me': () => json(me(roles)),
+    [`GET /jobs/${job.id}`]: () => json(job),
+    [`GET /jobs/${job.id}/history`]: () => json({ items: [] }),
+    [`GET /jobs/${job.id}/visits`]: () => json({ items: [visit] }),
+    [`GET /visits/${visit.id}/billing`]: () => json(billing),
+    'GET /invoices': () => json({ items: [summary] }),
+    [`GET /invoices/${invoice.id}`]: () => json(invoice),
+    'GET /technicians': () => json({ items: [anna] }),
+    'GET /teams': () => json({ items: [] }),
+    ...routes,
+  });
+}
+
+describe('Rechnung ausstellen', () => {
+  it('stellt nach Rückfrage aus und zeigt danach die Rechnung statt „Abrechnung ändern“', async () => {
+    let issued = false;
+    const { requests } = api(['dispatcher'], {
+      [`GET /visits/${visit.id}/billing`]: () =>
+        json(
+          issued
+            ? {
+                ...billing,
+                invoice: {
+                  id: invoice.id,
+                  kind: 'invoice',
+                  status: 'issued',
+                  number: '2026-0001',
+                  issueDate: '2026-12-14',
+                },
+              }
+            : billing,
+        ),
+      [`POST /visits/${visit.id}/invoice`]: () => {
+        issued = true;
+        return json(invoice, 201);
+      },
+    });
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Rechnung erstellen' }));
+    const confirm = within(section).getByRole('group', { name: 'Rechnung ausstellen' });
+    expect(confirm.textContent).toContain('unveränderlich');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Ausstellen' }));
+
+    await waitFor(() => expect(requests().some((r) => r.method === 'POST')).toBe(true));
+    expect(await within(section).findByRole('link', { name: 'Rechnung 2026-0001' })).toBeTruthy();
+    expect(within(section).getByText(/vom 14\.12\.2026/)).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: 'Abrechnung ändern' })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Rechnung erstellen' })).toBeNull();
+  });
+
+  it('erklärt, warum eine Rechnung nicht ausgestellt wird', async () => {
+    api(['accounting'], {
+      [`POST /visits/${visit.id}/invoice`]: () =>
+        json(
+          {
+            type: 'about:blank',
+            title: 'Bankkonto fehlt',
+            status: 409,
+            detail: 'Am Rechtsträger ist für heute kein Bankkonto hinterlegt.',
+          },
+          409,
+        ),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Rechnung erstellen' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Ausstellen' }));
+    expect((await within(section).findByRole('alert')).textContent).toContain('kein Bankkonto');
+  });
+
+  it('bietet der Geschäftsführung kein Ausstellen an', async () => {
+    api(['management']);
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    expect(within(section).queryByRole('button')).toBeNull();
+    // Die Rechnungen des Auftrags stehen auf der Karte.
+    expect(await screen.findByRole('link', { name: '2026-0001' })).toBeTruthy();
+  });
+});
+
+describe('Rechnungen', () => {
+  it('listet Rechnungen mit Empfänger, Auftrag, Betrag und Status', async () => {
+    api(['accounting']);
+    renderApp('/rechnungen');
+    expect(await screen.findByRole('link', { name: 'Rechnungen' })).toBeTruthy();
+    const row = (await screen.findByRole('rowheader', { name: '2026-0001' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      '14.12.2026',
+      'Frau Mag. Mia Mieterin',
+      'A-2026-0007',
+      '310,90 €',
+      '28.12.2026',
+      'Ausgestellt',
+    ]);
+  });
+
+  it('zeigt die festgeschriebene Rechnung mit Kleinunternehmer-Hinweis und Bankverbindung', async () => {
+    api(['management']);
+    renderApp(`/rechnungen/${invoice.id}`);
+    expect(
+      await screen.findByRole('heading', { name: 'Rechnung 2026-0001', level: 1 }),
+    ).toBeTruthy();
+    expect(screen.getByText('Frau Mag. Mia Mieterin')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Auftraggeber' })).toBeTruthy();
+    expect(
+      screen.getByText(/Testgasse 12, 2485 Testdorf, Stiege 2, Top 5 \(Objektnummer OBJ-0815\)/),
+    ).toBeTruthy();
+    expect(screen.getByText('B-4711')).toBeTruthy();
+    expect(
+      screen.getByRole('rowheader', { name: 'Gesamtbetrag' }).closest('tr')?.textContent,
+    ).toContain('310,90 €');
+    expect(screen.queryByRole('rowheader', { name: /Umsatzsteuer/ })).toBeNull();
+    expect(
+      screen.getByText('Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG'),
+    ).toBeTruthy();
+    expect(screen.getByText(/Zahlbar ohne Abzug bis 28\.12\.2026 \(14 Tage\)/)).toBeTruthy();
+    expect(screen.getByText(/IBAN AT61 1904 3002 3457 3201, BIC BKAUCAAUXXX/)).toBeTruthy();
+  });
+
+  it('weist bei Regelbesteuerung netto, Umsatzsteuer und Gesamtbetrag aus', async () => {
+    api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () =>
+        json({
+          ...invoice,
+          vat: { status: 'standard', ratePercent: 20 },
+          vatCents: 6218,
+          grossTotalCents: 37308,
+        }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const total = (name: string) =>
+      screen.getByRole('rowheader', { name }).closest('tr')?.lastElementChild?.textContent;
+    await screen.findByRole('heading', { name: 'Rechnung 2026-0001', level: 1 });
+    expect(total('Summe netto')).toBe('310,90 €');
+    expect(total('Umsatzsteuer 20 %')).toBe('62,18 €');
+    expect(total('Gesamtbetrag')).toBe('373,08 €');
+  });
+
+  it('ist für Techniker nicht erreichbar', async () => {
+    api(['technician']);
+    renderApp('/rechnungen');
+    expect(await screen.findByRole('heading', { name: 'Kein Zugriff' })).toBeTruthy();
+  });
+});

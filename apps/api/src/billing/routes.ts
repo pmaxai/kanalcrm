@@ -67,8 +67,8 @@ const billingInput = z
 
 const visitParams = z.object({ visitId: z.uuid() });
 
-/** The visit with its job, if the user may see it: technicians only their own crew's visits. */
-async function visitFor(db: Db, visitId: string, user: User, lock = false) {
+/** The visit with what billing needs of its job. */
+async function selectVisit(db: Db, visitId: string, lock = false) {
   let select = db
     .selectFrom('visit as v')
     .innerJoin('job as j', 'j.id', 'v.job_id')
@@ -90,7 +90,12 @@ async function visitFor(db: Db, visitId: string, user: User, lock = false) {
     ])
     .where('v.id', '=', visitId);
   if (lock) select = select.forUpdate();
-  const visit = await select.executeTakeFirst();
+  return select.executeTakeFirst();
+}
+
+/** The visit with its job, if the user may see it: technicians only their own crew's visits. */
+async function visitFor(db: Db, visitId: string, user: User, lock = false) {
+  const visit = await selectVisit(db, visitId, lock);
   if (!visit) return 'not-found' as const;
   const office = user.roles.some((role) =>
     ['dispatcher', 'accounting', 'management'].includes(role),
@@ -107,7 +112,34 @@ async function visitFor(db: Db, visitId: string, user: User, lock = false) {
   return visit;
 }
 
-type VisitRow = Exclude<Awaited<ReturnType<typeof visitFor>>, 'not-found' | 'forbidden'>;
+type VisitRow = NonNullable<Awaited<ReturnType<typeof selectVisit>>>;
+
+/** The valid invoice of a visit, if there is one: it freezes the billing. */
+export async function invoiceOfVisit(db: Db, visitId: string) {
+  const row = await db
+    .selectFrom('invoice')
+    .select(['id', 'kind', 'status', 'number', 'issue_date'])
+    .where('visit_id', '=', visitId)
+    .where('kind', '=', 'invoice')
+    .where('status', 'in', ['draft', 'issued'])
+    .executeTakeFirst();
+  return (
+    row &&
+    (present({
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      number: row.number,
+      issueDate: row.issue_date,
+    }) as NonNullable<VisitBilling['invoice']>)
+  );
+}
+
+/** Billing of a visit for issuing an invoice, without the access rules of the endpoints. */
+export async function billingForInvoice(db: Db, visitId: string) {
+  const visit = await selectVisit(db, visitId, true);
+  return visit && { visit, billing: await loadBilling(db, visit) };
+}
 
 async function loadBilling(db: Db, visit: VisitRow): Promise<VisitBilling> {
   const customItems: CustomLineItem[] = (
@@ -127,7 +159,14 @@ async function loadBilling(db: Db, visit: VisitRow): Promise<VisitBilling> {
     visit.work_ended_at !== null &&
     visit.outcome !== null &&
     visit.distance_km !== null;
-  const base = { visitId: visit.id, recorded, customItems, version: visit.version };
+  const invoice = await invoiceOfVisit(db, visit.id);
+  const base = {
+    visitId: visit.id,
+    recorded,
+    customItems,
+    version: visit.version,
+    ...(invoice ? { invoice } : {}),
+  };
   if (!recorded) return { ...base, lineItems: [], netTotalCents: 0 };
 
   const facts = {
@@ -249,6 +288,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: { db: Kysely<D
         if (visit === 'not-found' || visit === 'forbidden') return visit;
         if (visit.version !== input.version) return 'stale' as const;
         if (visit.status !== 'planned') return 'cancelled' as const;
+        if (await invoiceOfVisit(trx, visit.id)) return 'invoiced' as const;
         if (LOCKED_JOB.includes(visit.job_status)) return 'locked' as const;
         const conditions = await conditionsFor(trx, visit);
         if (!conditions) return 'no-prices' as const;
@@ -316,6 +356,14 @@ export function registerBillingRoutes(app: FastifyInstance, deps: { db: Kysely<D
           409,
           'Einsatz abgesagt',
           'Ein abgesagter Einsatz wird nicht abgerechnet.',
+        );
+      }
+      if (result === 'invoiced') {
+        return sendProblem(
+          reply,
+          409,
+          'Rechnung vorhanden',
+          'Für diesen Einsatz gibt es schon eine Rechnung. Änderungen gehen nur über ein Storno.',
         );
       }
       if (result === 'locked') {

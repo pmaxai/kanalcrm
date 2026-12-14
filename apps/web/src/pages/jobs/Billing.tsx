@@ -1,6 +1,8 @@
 import { useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { ApiError } from '../../api/errors';
-import { useRecordBilling, useVisitBilling } from '../../api/queries';
+import { useCreateInvoice, useMe, useRecordBilling, useVisitBilling } from '../../api/queries';
+import { hasRole } from '../../roles';
 import { TextField, type FieldErrors } from '../../components/fields';
 import { formatDate } from '../../legalEntities';
 import { centsToInput, formatEuro, parseEuro } from '../../money';
@@ -264,6 +266,51 @@ function workText(billing: VisitBilling): string {
   return `${formatVisitStart(billing.workStartedAt)}–${isoToVienna(billing.workEndedAt).time} (${billing.workMinutes ?? 0} Min.)`;
 }
 
+/** Ausstellen mit Rückfrage: ab der Nummer ist die Rechnung unveränderlich. */
+function CreateInvoice({ jobId, visitId }: { jobId: string; visitId: string }) {
+  const [confirming, setConfirming] = useState(false);
+  const create = useCreateInvoice(jobId, visitId);
+  const problem =
+    create.error instanceof ApiError && create.error.status === 409
+      ? (create.error.problem?.detail ?? 'Das ist nicht möglich.')
+      : create.error
+        ? 'Ausstellen hat nicht geklappt. Bitte erneut versuchen.'
+        : undefined;
+  if (!confirming) {
+    return (
+      <button type="button" className="button-primary" onClick={() => setConfirming(true)}>
+        Rechnung erstellen
+      </button>
+    );
+  }
+  return (
+    <div className="confirm" role="group" aria-label="Rechnung ausstellen">
+      <p>
+        Rechnung jetzt ausstellen? Sie bekommt eine Nummer und ist danach unveränderlich;
+        Korrekturen gehen nur über ein Storno.
+      </p>
+      {problem && (
+        <p className="notice" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="row-actions">
+        <button
+          type="button"
+          className="button-primary"
+          disabled={create.isPending}
+          onClick={() => create.mutate(undefined, { onSuccess: () => setConfirming(false) })}
+        >
+          {create.isPending ? 'Wird ausgestellt …' : 'Ausstellen'}
+        </button>
+        <button type="button" className="button-link" onClick={() => setConfirming(false)}>
+          Abbrechen
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Abrechnung eines Einsatzes: erfasste Angaben, berechnete Positionen und Summe. */
 export function Billing({
   visit,
@@ -275,7 +322,9 @@ export function Billing({
   canEdit: boolean;
 }) {
   const billing = useVisitBilling(visit.id);
+  const me = useMe();
   const [editing, setEditing] = useState(false);
+  const canInvoice = hasRole(me.data?.roles ?? [], 'dispatcher', 'accounting');
   const headingId = useId();
 
   if (billing.isPending) return <p role="status">Abrechnung wird geladen …</p>;
@@ -337,11 +386,22 @@ export function Billing({
               </tfoot>
             </table>
           )}
-          {canEdit && (
-            <button type="button" onClick={() => setEditing(true)}>
-              {data.recorded ? 'Abrechnung ändern' : 'Abrechnung erfassen'}
-            </button>
+          {data.invoice && (
+            <p className="invoice-ref">
+              <Link to={`/rechnungen/${data.invoice.id}`}>Rechnung {data.invoice.number}</Link>
+              {data.invoice.issueDate && ` vom ${formatDate(data.invoice.issueDate)}`}
+            </p>
           )}
+          <div className="row-actions">
+            {canEdit && !data.invoice && (
+              <button type="button" onClick={() => setEditing(true)}>
+                {data.recorded ? 'Abrechnung ändern' : 'Abrechnung erfassen'}
+              </button>
+            )}
+            {canInvoice && data.recorded && data.priceList && !data.invoice && (
+              <CreateInvoice jobId={jobId} visitId={visit.id} />
+            )}
+          </div>
         </>
       )}
     </section>

@@ -10,6 +10,7 @@ import * as m0007 from './migrations/0007_visits.js';
 import * as m0008 from './migrations/0008_price_lists.js';
 import * as m0009 from './migrations/0009_visit_billing.js';
 import * as m0010 from './migrations/0010_customer_pricing.js';
+import * as m0011 from './migrations/0011_invoices.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -26,6 +27,7 @@ const migrations: Record<string, Migration> = {
   '0008_price_lists': m0008,
   '0009_visit_billing': m0009,
   '0010_customer_pricing': m0010,
+  '0011_invoices': m0011,
 };
 
 const provider: MigrationProvider = {

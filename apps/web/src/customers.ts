@@ -39,3 +39,12 @@ export function formatAddress(address: Address): string {
   const country = address.country === 'AT' ? '' : `, ${address.country}`;
   return `${address.street}, ${place}${country}`;
 }
+
+/** Address block lines: street, postcode and city, country only abroad. */
+export function formatAddressLines(address: Address): string[] {
+  return [
+    address.street,
+    `${address.postalCode} ${address.city}`,
+    ...(address.country === 'AT' ? [] : [address.country]),
+  ];
+}

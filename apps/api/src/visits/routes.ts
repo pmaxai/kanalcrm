@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
+import { invoiceOfVisit } from '../billing/routes.js';
 import { writeAudit } from '../audit.js';
 import type { Database } from '../db/schema.js';
 import { optionalText } from '../fields.js';
@@ -451,6 +452,8 @@ export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Dat
           .forUpdate()
           .executeTakeFirst();
         if (!row) return undefined;
+        if (row.status === 'planned' && (await invoiceOfVisit(trx, row.id)))
+          return 'invoiced' as const;
         if (row.status === 'planned') {
           await trx
             .updateTable('visit')
@@ -480,6 +483,14 @@ export function registerVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Dat
       });
 
       if (!visit) return sendProblem(reply, 404, 'Einsatz nicht gefunden');
+      if (visit === 'invoiced') {
+        return sendProblem(
+          reply,
+          409,
+          'Rechnung vorhanden',
+          'Für diesen Einsatz gibt es eine Rechnung. Bitte zuerst stornieren.',
+        );
+      }
       return reply.send(visit);
     },
   );

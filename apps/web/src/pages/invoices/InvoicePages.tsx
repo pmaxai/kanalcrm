@@ -1,0 +1,247 @@
+import { Link, useParams } from 'react-router';
+import { ApiError } from '../../api/errors';
+import { useInvoice, useInvoices } from '../../api/queries';
+import { formatAddressLines } from '../../customers';
+import { formatDateTime } from '../../format';
+import {
+  INVOICE_KIND_LABELS,
+  INVOICE_STATUS_LABELS,
+  formatIban,
+  type Invoice,
+  type InvoiceSummary,
+} from '../../invoices';
+import { formatDate } from '../../legalEntities';
+import { formatEuro } from '../../money';
+
+function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boolean }) {
+  return (
+    <table className="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Nummer</th>
+          <th scope="col">Datum</th>
+          <th scope="col">Empfänger</th>
+          {showJob && <th scope="col">Auftrag</th>}
+          <th scope="col">Betrag</th>
+          <th scope="col">Fällig</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((invoice) => (
+          <tr key={invoice.id}>
+            <th scope="row">
+              <Link to={`/rechnungen/${invoice.id}`}>{invoice.number}</Link>
+              {invoice.kind === 'cancellation' && <span className="badge">Storno</span>}
+            </th>
+            <td>{invoice.issueDate ? formatDate(invoice.issueDate) : '–'}</td>
+            <td>{invoice.recipientName}</td>
+            {showJob && (
+              <td>
+                <Link to={`/auftraege/${invoice.jobId}`}>{invoice.jobNumber}</Link>
+              </td>
+            )}
+            <td>{formatEuro(invoice.grossTotalCents)}</td>
+            <td>{invoice.dueDate ? formatDate(invoice.dueDate) : '–'}</td>
+            <td>{INVOICE_STATUS_LABELS[invoice.status]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Rechnungen eines Auftrags auf der Auftragskarte. */
+export function JobInvoices({ jobId }: { jobId: string }) {
+  const invoices = useInvoices(jobId);
+  if (invoices.isPending) return <p role="status">Rechnungen werden geladen …</p>;
+  if (invoices.isError) return <p role="alert">Die Rechnungen konnten nicht geladen werden.</p>;
+  if (invoices.data.items.length === 0) return <p>Noch keine Rechnung.</p>;
+  return <InvoiceRows items={invoices.data.items} showJob={false} />;
+}
+
+export function InvoiceListPage() {
+  const invoices = useInvoices();
+  return (
+    <section>
+      <div className="page-header">
+        <h1>Rechnungen</h1>
+      </div>
+      <p className="lead">
+        Rechnungen entstehen aus der Abrechnung eines Einsatzes auf der Auftragskarte. Ab der Nummer
+        sind sie unveränderlich.
+      </p>
+      {invoices.isPending && <p role="status">Rechnungen werden geladen …</p>}
+      {invoices.isError && (
+        <p role="alert" className="notice">
+          Die Rechnungen konnten nicht geladen werden. Bitte später erneut versuchen.
+        </p>
+      )}
+      {invoices.data && invoices.data.items.length === 0 && <p>Noch keine Rechnung ausgestellt.</p>}
+      {invoices.data && invoices.data.items.length > 0 && (
+        <InvoiceRows items={invoices.data.items} showJob />
+      )}
+    </section>
+  );
+}
+
+function Party({ heading, party }: { heading: string; party: Invoice['recipient'] }) {
+  return (
+    <div>
+      <h2>{heading}</h2>
+      <address>
+        {party.name}
+        {formatAddressLines(party.address).map((line) => (
+          <span key={line}>
+            <br />
+            {line}
+          </span>
+        ))}
+      </address>
+      {party.customerNumber !== undefined && (
+        <p className="hint">Kundennummer {party.customerNumber}</p>
+      )}
+      {party.vatId && <p className="hint">UID {party.vatId}</p>}
+    </div>
+  );
+}
+
+export function InvoicePage() {
+  const { invoiceId = '' } = useParams();
+  const invoice = useInvoice(invoiceId);
+
+  if (invoice.isPending) return <p role="status">Rechnung wird geladen …</p>;
+  if (invoice.isError) {
+    const missing = invoice.error instanceof ApiError && [400, 404].includes(invoice.error.status);
+    return (
+      <section>
+        <h1>{missing ? 'Diese Rechnung gibt es nicht' : 'Rechnung nicht verfügbar'}</h1>
+        <p role="alert">
+          {missing
+            ? 'Vielleicht ist der Link veraltet.'
+            : 'Die Rechnung konnte nicht geladen werden. Bitte später erneut versuchen.'}
+        </p>
+        <p>
+          <Link to="/rechnungen">Zur Liste</Link>
+        </p>
+      </section>
+    );
+  }
+  const data = invoice.data;
+  const location = data.serviceLocation;
+
+  return (
+    <section className="invoice">
+      <p>
+        <Link to="/rechnungen">← Rechnungen</Link>
+      </p>
+      <div className="page-header">
+        <div>
+          <h1>
+            {INVOICE_KIND_LABELS[data.kind]} {data.number}
+          </h1>
+          <p className="meta">
+            <span className="badge">{INVOICE_STATUS_LABELS[data.status]}</span>
+            {data.issuedAt && <> Ausgestellt am {formatDateTime(data.issuedAt)}</>}
+          </p>
+        </div>
+      </div>
+
+      <div className="card-grid">
+        <Party heading="Rechnungsempfänger" party={data.recipient} />
+        {data.client && <Party heading="Auftraggeber" party={data.client} />}
+        <div>
+          <h2>Angaben</h2>
+          <dl className="details">
+            <dt>Rechnungsdatum</dt>
+            <dd>{data.issueDate ? formatDate(data.issueDate) : '–'}</dd>
+            <dt>Leistungsdatum</dt>
+            <dd>{formatDate(data.serviceDate)}</dd>
+            <dt>Auftrag</dt>
+            <dd>
+              <Link to={`/auftraege/${data.jobId}`}>{data.jobNumber}</Link>
+            </dd>
+            {data.purchaseOrderNumber && (
+              <>
+                <dt>Bestellnummer</dt>
+                <dd>{data.purchaseOrderNumber}</dd>
+              </>
+            )}
+            <dt>Leistungsort</dt>
+            <dd>
+              {formatAddressLines(location.address).join(', ')}
+              {location.unit && `, ${location.unit}`}
+              {location.managerReference && ` (Objektnummer ${location.managerReference})`}
+            </dd>
+          </dl>
+        </div>
+      </div>
+
+      <h2>Positionen</h2>
+      <table className="data-table billing-table">
+        <thead>
+          <tr>
+            <th scope="col">Position</th>
+            <th scope="col">Menge</th>
+            <th scope="col">Einzelpreis</th>
+            <th scope="col">Betrag</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.lineItems.map((item, index) => (
+            <tr key={index}>
+              <th scope="row">{item.description}</th>
+              <td>{item.quantity}</td>
+              <td>{formatEuro(item.unitPriceCents)}</td>
+              <td>{formatEuro(item.amountCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          {data.vat.ratePercent > 0 && (
+            <>
+              <tr>
+                <th scope="row" colSpan={3}>
+                  Summe netto
+                </th>
+                <td>{formatEuro(data.netTotalCents)}</td>
+              </tr>
+              <tr>
+                <th scope="row" colSpan={3}>
+                  Umsatzsteuer {data.vat.ratePercent} %
+                </th>
+                <td>{formatEuro(data.vatCents)}</td>
+              </tr>
+            </>
+          )}
+          <tr>
+            <th scope="row" colSpan={3}>
+              Gesamtbetrag
+            </th>
+            <td>{formatEuro(data.grossTotalCents)}</td>
+          </tr>
+        </tfoot>
+      </table>
+      {data.vat.note && <p>{data.vat.note}</p>}
+      {data.dueDate && (
+        <p>
+          Zahlbar ohne Abzug bis {formatDate(data.dueDate)}
+          {data.paymentTermDays !== undefined && ` (${data.paymentTermDays} Tage)`}.
+        </p>
+      )}
+
+      <h2>Rechnungssteller</h2>
+      <p>
+        {data.seller.name}, {formatAddressLines(data.seller.address).join(', ')}
+        {data.seller.vatId && `, UID ${data.seller.vatId}`}
+      </p>
+      {data.bankAccount && (
+        <p>
+          Bankverbindung: IBAN {formatIban(data.bankAccount.iban)}
+          {data.bankAccount.bic && `, BIC ${data.bankAccount.bic}`}
+          {data.bankAccount.bankName && `, ${data.bankAccount.bankName}`}
+        </p>
+      )}
+    </section>
+  );
+}
