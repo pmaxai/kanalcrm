@@ -43,6 +43,7 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `PUT /visits/{visitId}/billing`                                              | Dispatcher, Techniker der Besetzung                                | Arbeitszeit, Ergebnis, Kilometer und freie Positionen erfassen, mit `version` des Einsatzes (409)                         |
 | `POST /visits/{visitId}/invoice`                                             | Dispatcher, Buchhaltung                                            | Rechnung aus der Abrechnung ausstellen: Nummer, Kopie aller Angaben, Umsatzsteuer nach Rechtsträger                       |
 | `GET /invoices`, `GET /invoices/{invoiceId}`                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnungen, neueste zuerst, optional `jobId`                                                                              |
+| `GET /invoices/{invoiceId}/pdf`                                              | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnung als PDF mit Bezahl-QR-Code, nur aus den festgeschriebenen Angaben                                                |
 | `GET /technicians`                                                           | Admin, Dispatcher, Buchhaltung, Geschäftsführung                   | Benutzer mit der Rolle Techniker                                                                                          |
 | `GET /teams`, `POST /teams`, `PUT /teams/{teamId}`, `DELETE /teams/{teamId}` | Lesen Admin und Dispatcher, schreiben Admin                        | Teams als Vorlage für die Besetzung                                                                                       |
 
@@ -57,6 +58,8 @@ Umsatzsteuer-Status und Bankverbindungen eines Rechtsträgers haben nur ein „g
 Rechnungsnummern vergibt nur `issueInvoiceNumber` in `src/legal-entities/invoice-numbers.ts`, innerhalb der Transaktion der Rechnung: Die Zeilensperre reiht gleichzeitige Rechnungen hintereinander, und eine abgebrochene Transaktion gibt ihre Nummer zurück. So bleiben die Nummern lückenlos.
 
 Rechnungen entstehen in `src/invoices/issue.ts`: erst als Entwurf mit allen kopierten Angaben, dann bekommen sie in derselben Transaktion ihre Nummer. Ab der Nummer verweigern Trigger in der Datenbank jede Änderung an Rechnung und Positionen, außer dem Wechsel von ausgestellt auf storniert. `settleJob` setzt einen erledigten Auftrag auf „Verrechnet“, sobald jeder abgerechnete Einsatz eine Rechnung hat.
+
+Das PDF setzt `src/invoices/pdf.ts` mit pdfkit (A4, Anschriftfeld nach DIN 5008 Form B, Standardschrift Helvetica). Den Bezahl-QR-Code nach EPC069-12 (Version 002, UTF-8) baut `src/invoices/epc-qr.ts`; Tests lesen den Text des PDFs mit unpdf.
 
 Preise kommen aus dem Preisstand, der am Tag der Auftragsanlage gilt. Beim ersten Erfassen der Abrechnung hält der Einsatz die Konditionen des Rechnungsempfängers fest (`conditionsFor` in `src/billing/routes.ts`): dessen eigene Preisliste, sonst die Standard-Preisliste (`visit.price_list_id`), und einen Abschlag (`visit.discount_percent`). `calculate` in `src/billing/calculate.ts` rechnet die Positionen; den Zuschlag bestimmt allein der Arbeitsbeginn in Wiener Zeit, Feiertage kommen aus `src/holidays.ts`. Beträge sind ganze Cent, Prozente werden kaufmännisch gerundet (`percentOf`).
 

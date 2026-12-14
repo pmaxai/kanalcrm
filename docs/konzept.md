@@ -241,7 +241,7 @@ Das CRM rechnet mit der Preisliste der Website und erlaubt Sonderkonditionen pro
 - Ab der Rechnungsnummer ist die Rechnung unveränderlich, auch vor dem Versand. Korrekturen laufen über eine Stornorechnung mit eigener Nummer im selben Nummernkreis und eine neue Rechnung.
 - Jeder Einsatz bekommt seine eigene Rechnung. Bis die App den Einsatzabschluss meldet, stellt das Büro sie per Knopf aus der Abrechnung aus. Alles, was die Rechnung zeigt, wird dabei kopiert: Rechtsträger samt Bankkonto, Rechnungsempfänger, abweichender Auftraggeber, Leistungsort mit Objektnummer, Auftrags- und Bestellnummer, Positionen.
 - Ein Auftrag ist „Verrechnet“, wenn er erledigt ist und jeder abgerechnete Einsatz eine Rechnung hat.
-- Der Versand erfolgt über Microsoft 365 per E-Mail als PDF, zusammen mit dem Schadensbericht. Ein Bezahl-QR-Code enthält IBAN, Betrag und Rechnungsnummer als Verwendungszweck.
+- Der Versand erfolgt über Microsoft 365 per E-Mail als PDF, zusammen mit dem Schadensbericht. Ein Bezahl-QR-Code nach EPC-Standard („Zahlen mit Code“) enthält IBAN, Betrag und Rechnungsnummer als Verwendungszweck. Bis der Mailversand steht, lädt das Büro das PDF auf der Rechnungskarte herunter. Das PDF entsteht immer aus den festgeschriebenen Angaben der Rechnung.
 - Kunden mit Sammelrechnung bekommen eine Rechnung pro Monat über alle Einsätze.
 - Das Mahnwesen verschickt Zahlungserinnerung und Mahnstufen nach einstellbaren Fristen. Zahlungseingänge werden zunächst im Büro markiert.
 

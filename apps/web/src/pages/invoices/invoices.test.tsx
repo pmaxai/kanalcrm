@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Invoice } from '../../invoices';
 import type { Job } from '../../jobs';
 import type { Role } from '../../roles';
@@ -296,5 +296,49 @@ describe('Rechnungen', () => {
     api(['technician']);
     renderApp('/rechnungen');
     expect(await screen.findByRole('heading', { name: 'Kein Zugriff' })).toBeTruthy();
+  });
+});
+
+describe('PDF', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lädt das PDF mit Anmeldung und bietet es unter Art und Nummer zum Speichern an', async () => {
+    const blobs: Blob[] = [];
+    const created = vi.fn((blob: Blob) => {
+      blobs.push(blob);
+      return 'blob:rechnung';
+    });
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(`${this.download} ${this.href}`);
+    });
+    const { requests } = api(['accounting'], {
+      [`GET /invoices/${invoice.id}/pdf`]: () =>
+        new Response('%PDF-1.7', { headers: { 'content-type': 'application/pdf' } }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'PDF herunterladen' }));
+
+    await waitFor(() => expect(names).toEqual(['Rechnung-2026-0001.pdf blob:rechnung']));
+    expect(await blobs[0]?.text()).toBe('%PDF-1.7');
+    expect(
+      requests()
+        .find((r) => r.url.endsWith('/pdf'))
+        ?.headers.get('Authorization'),
+    ).toMatch(/^Bearer /);
+  });
+
+  it('meldet, wenn das PDF nicht kommt', async () => {
+    api(['accounting'], {
+      [`GET /invoices/${invoice.id}/pdf`]: () => new Response(null, { status: 500 }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'PDF herunterladen' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'PDF konnte nicht erstellt werden',
+    );
   });
 });
