@@ -7,6 +7,8 @@ import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { requiredText } from '../fields.js';
+import { balance, paidByInvoice } from '../payments/balance.js';
+import { viennaDate } from '../time.js';
 import { parseOrReject } from '../validation.js';
 import { cancelInvoice } from './cancel.js';
 import { discardInvoice, issueInvoiceForVisit, loadInvoice, releaseInvoice } from './issue.js';
@@ -24,6 +26,10 @@ const cancelInput = z.object({ reason: requiredText(500) }).strict();
 const listQuery = z.object({
   jobId: z.uuid().optional(),
   status: z.enum(['in_review', 'issued', 'cancelled', 'discarded']).optional(),
+  open: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
@@ -72,15 +78,39 @@ export function registerInvoiceRoutes(
         ])
         .where('status', 'in', query.status ? [query.status] : ['issued', 'cancelled']);
       if (query.jobId) select = select.where('job_id', '=', query.jobId);
+      if (query.open) {
+        // Offene Posten: issued invoices whose payments do not cover them, oldest due date first.
+        select = select
+          .where('kind', '=', 'invoice')
+          .where('status', '=', 'issued')
+          .where(
+            (eb) =>
+              eb
+                .selectFrom('payment')
+                .select((sub) =>
+                  sub.fn.coalesce(sub.fn.sum<number>('amount_cents'), sub.lit(0)).as('paid'),
+                )
+                .whereRef('payment.invoice_id', '=', 'invoice.id'),
+            '<',
+            (eb) => eb.ref('gross_total_cents'),
+          )
+          .orderBy('due_date');
+      }
       const rows = await select
         .orderBy('issued_at', (order) => order.desc().nullsFirst())
         .orderBy('created_at', 'desc')
         .limit(query.limit)
         .execute();
+      const paid = await paidByInvoice(
+        db,
+        rows.map((row) => row.id),
+      );
+      const today = viennaDate(clock());
       return {
         items: rows.map(
           (row) =>
             present({
+              ...balance(row, paid.get(row.id) ?? 0, today),
               id: row.id,
               kind: row.kind,
               status: row.status,
@@ -104,7 +134,7 @@ export function registerInvoiceRoutes(
     async (request, reply) => {
       const params = parseOrReject(invoiceParams, request.params, reply);
       if (!params) return reply;
-      const invoice = await loadInvoice(db, params.invoiceId);
+      const invoice = await loadInvoice(db, params.invoiceId, viennaDate(clock()));
       if (!invoice) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       return reply.send(invoice);
     },
@@ -116,7 +146,7 @@ export function registerInvoiceRoutes(
     async (request, reply) => {
       const params = parseOrReject(invoiceParams, request.params, reply);
       if (!params) return reply;
-      const invoice = await loadInvoice(db, params.invoiceId);
+      const invoice = await loadInvoice(db, params.invoiceId, viennaDate(clock()));
       if (!invoice?.number) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       const pdf = await renderInvoicePdf(invoice);
       return reply

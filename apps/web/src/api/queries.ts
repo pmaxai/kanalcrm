@@ -42,8 +42,9 @@ export const queryKeys = {
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
   invoices: ['invoices'] as const,
-  invoiceList: (jobId?: string, status?: string) =>
-    ['invoices', 'list', { jobId, status }] as const,
+  invoiceList: (jobId?: string, status?: string, open?: boolean) =>
+    ['invoices', 'list', { jobId, status, open }] as const,
+  payments: (invoiceId: string) => ['invoices', 'payments', invoiceId] as const,
   reviewRules: ['review-rules'] as const,
   mails: ['mails'] as const,
   mailTemplates: ['mail-templates'] as const,
@@ -673,17 +674,72 @@ export function useRecordBilling(jobId: string, visitId: string) {
 }
 
 /** Rechnungen, neueste zuerst; optional nur die eines Auftrags. */
-export function useInvoices(jobId?: string, status?: 'in_review' | 'issued' | 'cancelled') {
+export function useInvoices(
+  jobId?: string,
+  status?: 'in_review' | 'issued' | 'cancelled',
+  open = false,
+) {
   const api = useApi();
   return useQuery({
-    queryKey: queryKeys.invoiceList(jobId, status),
+    queryKey: queryKeys.invoiceList(jobId, status, open),
     queryFn: async ({ signal }) =>
       unwrap(
         await api.GET('/invoices', {
-          params: { query: { ...(jobId ? { jobId } : {}), ...(status ? { status } : {}) } },
+          params: {
+            query: {
+              ...(jobId ? { jobId } : {}),
+              ...(status ? { status } : {}),
+              ...(open ? { open: true } : {}),
+            },
+          },
           signal,
         }),
       ),
+  });
+}
+
+/** Zahlungen einer Rechnung, die älteste zuerst. */
+export function usePayments(invoiceId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.payments(invoiceId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/invoices/{invoiceId}/payments', {
+          params: { path: { invoiceId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Zahlung erfassen oder entfernen: ändert offene Beträge, Listen und Verlauf. */
+export function usePaymentChange(invoice: { id: string; jobId: string }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      change:
+        { record: { paidOn: string; amountCents: number; note?: string } } | { remove: string },
+    ) => {
+      if ('remove' in change) {
+        const { response } = await api.DELETE('/payments/{paymentId}', {
+          params: { path: { paymentId: change.remove } },
+        });
+        if (!response.ok) throw new ApiError(response.status);
+        return;
+      }
+      unwrap(
+        await api.POST('/invoices/{invoiceId}/payments', {
+          params: { path: { invoiceId: invoice.id } },
+          body: change.record,
+        }),
+      );
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+    },
   });
 }
 

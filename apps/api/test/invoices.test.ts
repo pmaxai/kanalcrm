@@ -383,6 +383,10 @@ describe('Rechnungen', () => {
           jobId,
           jobNumber: invoice.jobNumber,
           grossTotalCents: 31090,
+          paidCents: 0,
+          openCents: 31090,
+          paymentStatus: 'open',
+          overdue: false,
         },
       ],
     });
@@ -512,8 +516,16 @@ describe('Rechnungen', () => {
       ).json() as Invoice & {
         cancelledBy: { number: string };
       };
+      // Ohne Zahlung schuldet eine stornierte Rechnung nichts mehr; Zahlungsangaben entfallen.
+      const {
+        paidCents: _paid,
+        openCents: _open,
+        paymentStatus: _status,
+        overdue: _overdue,
+        ...unpaid
+      } = original as Invoice & Record<string, unknown>;
       expect(after).toEqual({
-        ...original,
+        ...unpaid,
         status: 'cancelled',
         cancelledBy: {
           id: storno.id,

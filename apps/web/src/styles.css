@@ -744,3 +744,8 @@ h2 {
   font-family: inherit;
   width: 100%;
 }
+
+.badge-overdue {
+  background: var(--color-alert-background);
+  color: var(--color-alert);
+}

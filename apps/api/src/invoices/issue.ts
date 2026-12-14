@@ -7,6 +7,7 @@ import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
+import { balance, paidByInvoice } from '../payments/balance.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { addDays, validOn, viennaDate } from '../time.js';
@@ -104,7 +105,12 @@ async function invoiceRef(db: Db, where: { id?: string; cancels?: string }) {
   );
 }
 
-export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | undefined> {
+/** The invoice with its lines and, for one with a number, what is paid and open on `today`. */
+export async function loadInvoice(
+  db: Db,
+  invoiceId: string,
+  today: string,
+): Promise<Invoice | undefined> {
   const row = await db
     .selectFrom('invoice')
     .selectAll()
@@ -132,7 +138,13 @@ export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | 
       amountCents: line.amount_cents,
     })),
   );
-  return { ...invoice, ...(cancels ? { cancels } : {}), ...(cancelledBy ? { cancelledBy } : {}) };
+  const paid = (await paidByInvoice(db, [row.id])).get(row.id) ?? 0;
+  return {
+    ...invoice,
+    ...(cancels ? { cancels } : {}),
+    ...(cancelledBy ? { cancelledBy } : {}),
+    ...balance(row, paid, today),
+  };
 }
 
 export type IssueResult = Invoice | 'not-found' | { conflict: string; detail: string };
@@ -336,7 +348,7 @@ export async function issueInvoiceForVisit(
       entityId: draft.id,
       changes: { jobId: job.id, visitId: visit.id, reasons: reasons.map((reason) => reason.text) },
     });
-    return (await loadInvoice(trx, draft.id)) as Invoice;
+    return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
   }
   return issueDraft(trx, draft.id, actor, now, mail);
 }
@@ -393,7 +405,7 @@ export async function issueDraft(
   await settleJob(trx, draft.job_id, actor);
   // Without an address or mail sending the invoice card says so; the PDF goes by post.
   await queueInvoiceMail(trx, draft.id, { actor, now, mail });
-  return (await loadInvoice(trx, draft.id)) as Invoice;
+  return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
 }
 
 export type ReviewResult = Invoice | 'not-found' | { conflict: string; detail: string };
@@ -449,5 +461,5 @@ export async function discardInvoice(
     entityId: row.id,
     changes: { jobId: row.job_id },
   });
-  return (await loadInvoice(trx, row.id)) as Invoice;
+  return (await loadInvoice(trx, row.id, viennaDate(now))) as Invoice;
 }

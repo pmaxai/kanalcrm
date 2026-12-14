@@ -1562,6 +1562,12 @@ paths:
           description: Nur Rechnungen mit diesem Status; ohne Angabe ausgestellte und stornierte.
           schema:
             $ref: '#/components/schemas/InvoiceStatus'
+        - name: open
+          in: query
+          required: false
+          description: Nur ausgestellte Rechnungen mit offenem Betrag, die älteste Fälligkeit zuerst.
+          schema:
+            type: boolean
         - name: limit
           in: query
           required: false
@@ -1783,6 +1789,97 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /invoices/{invoiceId}/payments:
+    get:
+      tags:
+        - invoices
+      operationId: listPayments
+      summary: Zahlungen einer Rechnung
+      description: Alle erfassten Zahlungen, die älteste zuerst.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Die Zahlungen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - invoices
+      operationId: recordPayment
+      summary: Zahlung erfassen
+      description: |
+        Erfasst einen Zahlungseingang; Teilzahlungen sind möglich. Die Rechnung selbst ändert sich
+        nicht. 409 für Entwürfe, Stornorechnungen und stornierte Rechnungen.
+      x-roles:
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInput'
+      responses:
+        '201':
+          description: Erfasst.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/{paymentId}:
+    delete:
+      tags:
+        - invoices
+      operationId: removePayment
+      summary: Zahlung entfernen
+      description: Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten.
+      x-roles:
+        - accounting
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: Kennung der Zahlung.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Entfernt.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /mails:
     get:
       tags:
@@ -3463,7 +3560,8 @@ components:
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
             `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
-            `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt).
+            `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
+            `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt).
           enum:
             - created
             - updated
@@ -3477,6 +3575,8 @@ components:
             - invoice_held
             - invoice_discarded
             - mail_queued
+            - payment_recorded
+            - payment_removed
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3504,6 +3604,9 @@ components:
         recipient:
           type: string
           description: Bei E-Mails der Empfänger.
+        amountCents:
+          type: integer
+          description: Bei Zahlungen der Betrag in Cent.
     JobHistory:
       type: object
       additionalProperties: false
@@ -4128,6 +4231,78 @@ components:
         - issued
         - cancelled
         - discarded
+    PaymentStatus:
+      type: string
+      description: |
+        `open` (nichts bezahlt), `partially_paid` (teilweise bezahlt), `paid` (bezahlt),
+        `overpaid` (mehr bezahlt als geschuldet, z. B. nach einem Storno).
+      enum:
+        - open
+        - partially_paid
+        - paid
+        - overpaid
+    Payment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - invoiceId
+        - paidOn
+        - amountCents
+        - recordedBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        paidOn:
+          type: string
+          format: date
+          description: Tag des Zahlungseingangs.
+        amountCents:
+          type: integer
+          minimum: 1
+          description: Betrag in Cent.
+        note:
+          type: string
+          description: Z. B. „Überweisung“ oder „bar“.
+        recordedBy:
+          type: string
+          description: Wer die Zahlung erfasst hat.
+        createdAt:
+          type: string
+          format: date-time
+    PaymentList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+    PaymentInput:
+      type: object
+      additionalProperties: false
+      required:
+        - paidOn
+        - amountCents
+      properties:
+        paidOn:
+          type: string
+          format: date
+          description: Tag des Zahlungseingangs, nicht in der Zukunft.
+        amountCents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        note:
+          type: string
+          maxLength: 200
     InvoiceKind:
       type: string
       description: '`invoice` (Rechnung), `cancellation` (Stornorechnung).'
@@ -4357,6 +4532,18 @@ components:
           description: Warum die Rechnung in den Prüfkorb ging.
           items:
             $ref: '#/components/schemas/ReviewReason'
+        paidCents:
+          type: integer
+          description: Summe der erfassten Zahlungen in Cent; nur bei Rechnungen mit Nummer.
+        openCents:
+          type: integer
+          minimum: 0
+          description: Noch offen in Cent; bei stornierten Rechnungen 0.
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+        overdue:
+          type: boolean
+          description: Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen.
     InvoiceSummary:
       type: object
       additionalProperties: false
@@ -4402,6 +4589,18 @@ components:
           description: Bei Entwürfen im Prüfkorb die Gründe.
           items:
             $ref: '#/components/schemas/ReviewReason'
+        paidCents:
+          type: integer
+          description: Summe der erfassten Zahlungen in Cent; nur bei Rechnungen mit Nummer.
+        openCents:
+          type: integer
+          minimum: 0
+          description: Noch offen in Cent; bei stornierten Rechnungen 0.
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+        overdue:
+          type: boolean
+          description: Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen.
     InvoiceList:
       type: object
       additionalProperties: false

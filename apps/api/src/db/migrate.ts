@@ -16,6 +16,7 @@ import * as m0013 from './migrations/0013_review_queue.js';
 import * as m0014 from './migrations/0014_outgoing_mail.js';
 import * as m0015 from './migrations/0015_visit_mail.js';
 import * as m0016 from './migrations/0016_mail_templates.js';
+import * as m0017 from './migrations/0017_payments.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -38,6 +39,7 @@ const migrations: Record<string, Migration> = {
   '0014_outgoing_mail': m0014,
   '0015_visit_mail': m0015,
   '0016_mail_templates': m0016,
+  '0017_payments': m0017,
 };
 
 const provider: MigrationProvider = {
