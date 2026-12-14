@@ -17,6 +17,7 @@ import {
   formatIban,
   type LegalEntity,
 } from '../../legalEntities';
+import { ExternalRevenues } from './ExternalRevenues';
 import { LegalEntityForm, emptyLegalEntity, fromLegalEntity } from './LegalEntityForm';
 
 const BASE = '/admin/rechtstraeger';
@@ -228,6 +229,8 @@ function LegalEntityCard({ entity }: { entity: LegalEntity }) {
           </tbody>
         </table>
       )}
+
+      <ExternalRevenues legalEntityId={entity.id} />
     </section>
   );
 }

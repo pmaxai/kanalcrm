@@ -749,3 +749,13 @@ h2 {
   background: var(--color-alert-background);
   color: var(--color-alert);
 }
+
+.limit {
+  margin-bottom: 1.5rem;
+}
+
+.limit meter {
+  width: 100%;
+  max-width: 32rem;
+  height: 1rem;
+}

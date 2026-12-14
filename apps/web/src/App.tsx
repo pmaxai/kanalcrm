@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes } from 'react-router';
 import { isUnauthorized } from './api/errors';
 import { useMe } from './api/queries';
 import { RequireRole } from './auth/RequireRole';
+import { SmallBusinessWarning } from './components/SmallBusinessLimits';
 import { displayName } from './format';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DispatchPage } from './pages/dispatch/DispatchPage';
@@ -103,6 +104,7 @@ export function App() {
             </button>
           </div>
         )}
+        {me.data && <SmallBusinessWarning roles={roles} />}
         {me.data && (
           <Routes>
             <Route path="/" element={<StartPage roles={roles} />} />

@@ -21,6 +21,7 @@ import * as m0018 from './migrations/0018_dunning.js';
 import * as m0019 from './migrations/0019_dunning_mail.js';
 import * as m0020 from './migrations/0020_dunning_hold.js';
 import * as m0021 from './migrations/0021_accounting_export.js';
+import * as m0022 from './migrations/0022_external_revenue.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -48,6 +49,7 @@ const migrations: Record<string, Migration> = {
   '0019_dunning_mail': m0019,
   '0020_dunning_hold': m0020,
   '0021_accounting_export': m0021,
+  '0022_external_revenue': m0022,
 };
 
 const provider: MigrationProvider = {

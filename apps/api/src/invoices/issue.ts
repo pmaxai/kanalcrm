@@ -6,6 +6,7 @@ import type { MailSettings } from '../config.js';
 import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable, LegalEntityTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
+import { checkSmallBusinessLimit } from '../vat/small-business-limit.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { activeHolds } from '../dunning/holds.js';
 import { balance, paidByInvoice } from '../payments/balance.js';
@@ -270,6 +271,13 @@ export async function issueInvoiceForVisit(
   const net = billing.netTotalCents;
   const small = vatStatus === 'small_business';
   const vatCents = small ? 0 : percentOf(net, STANDARD_VAT_PERCENT);
+  const overLimit = await checkSmallBusinessLimit(trx, {
+    legalEntityId: entity.id,
+    serviceDate,
+    grossCents: net + vatCents,
+    vatStatus,
+  });
+  if (overLimit) return overLimit;
   const paymentTermDays = billTo.payment_term_days ?? entity.default_payment_term_days;
 
   const draft = await trx
@@ -444,6 +452,19 @@ export async function releaseInvoice(
 ): Promise<ReviewResult> {
   const row = await heldInvoice(trx, invoiceId);
   if (row === 'not-found' || 'conflict' in row) return row;
+  const draft = await trx
+    .selectFrom('invoice')
+    .select(['legal_entity_id', 'service_date', 'gross_total_cents', 'vat'])
+    .where('id', '=', row.id)
+    .executeTakeFirstOrThrow();
+  const overLimit = await checkSmallBusinessLimit(trx, {
+    legalEntityId: draft.legal_entity_id,
+    serviceDate: draft.service_date,
+    grossCents: draft.gross_total_cents,
+    vatStatus: (draft.vat as { status: string }).status,
+    held: true,
+  });
+  if (overLimit) return overLimit;
   return issueDraft(trx, row.id, actor, now, mail);
 }
 

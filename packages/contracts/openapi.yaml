@@ -714,6 +714,108 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /legal-entities/{legalEntityId}/external-revenues:
+    get:
+      tags:
+        - legal-entities
+      operationId: listExternalRevenues
+      summary: Umsätze außerhalb des CRM
+      description: Je Jahr ein Betrag, der für die Kleinunternehmergrenze zu den Rechnungen dazuzählt.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+      responses:
+        '200':
+          description: Die Umsätze, das neueste Jahr zuerst.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalRevenueList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /legal-entities/{legalEntityId}/external-revenues/{year}:
+    put:
+      tags:
+        - legal-entities
+      operationId: setExternalRevenue
+      summary: Umsatz außerhalb des CRM eines Jahres eintragen
+      description: Ersetzt den Betrag des Jahres; 0 € heißt kein Umsatz außerhalb. Höchstens das laufende Jahr.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalEntityId'
+        - name: year
+          in: path
+          required: true
+          description: Kalenderjahr.
+          schema:
+            type: integer
+            minimum: 2000
+            maximum: 2999
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalRevenueInput'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalRevenue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /small-business-limits:
+    get:
+      tags:
+        - legal-entities
+      operationId: listSmallBusinessLimits
+      summary: Jahresumsatz gegen die Kleinunternehmergrenze
+      description: |
+        Für jeden aktiven Rechtsträger, der im Jahr Kleinunternehmer ist: ausgestellte Rechnungen und
+        Stornorechnungen des Jahres nach Leistungsdatum (brutto) plus Umsatz außerhalb des CRM,
+        dazu das Vorjahr und die Stufe der Warnung.
+      x-roles:
+        - accounting
+        - management
+        - admin
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: Kalenderjahr; ohne Angabe das laufende Jahr in Wien.
+          schema:
+            type: integer
+            minimum: 2000
+            maximum: 2999
+      responses:
+        '200':
+          description: Je Rechtsträger der Stand.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmallBusinessLimitList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /price-lists:
     get:
       tags:
@@ -1517,8 +1619,9 @@ paths:
         Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
         alle Angaben werden festgeschrieben. Greift eine Prüfregel, entsteht stattdessen ein Entwurf
         ohne Nummer im Prüfkorb (`status` `in_review`). 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
-        Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
-        der Rechtsträger kein Bankkonto hat.
+        Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist,
+        der Rechtsträger kein Bankkonto hat oder eine Rechnung ohne Umsatzsteuer die
+        Kleinunternehmergrenze überschreiten würde (siehe `/small-business-limits`).
       x-roles:
         - dispatcher
         - accounting
@@ -1700,7 +1803,8 @@ paths:
       summary: Rechnung aus dem Prüfkorb freigeben
       description: |
         Stellt einen geprüften Rechnungsentwurf aus: Nummer und Rechnungsdatum von heute, danach
-        unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist.
+        unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist oder als Rechnung ohne
+        Umsatzsteuer die Kleinunternehmergrenze überschreiten würde.
       x-roles:
         - dispatcher
         - accounting
@@ -5014,6 +5118,117 @@ components:
           type: string
           pattern: '^[0-9]{1,3}$'
           description: BMD-Steuercode für steuerfreie Rechnungen als Kleinunternehmer.
+    SmallBusinessLimit:
+      type: object
+      additionalProperties: false
+      required:
+        - legalEntityId
+        - legalEntityName
+        - year
+        - revenueCents
+        - externalRevenueCents
+        - totalCents
+        - previousYearTotalCents
+        - noticeCents
+        - limitCents
+        - toleranceCents
+        - level
+      properties:
+        legalEntityId:
+          type: string
+          format: uuid
+        legalEntityName:
+          type: string
+        year:
+          type: integer
+        revenueCents:
+          type: integer
+          description: Ausgestellte Rechnungen und Stornorechnungen des Jahres nach Leistungsdatum, brutto.
+        externalRevenueCents:
+          type: integer
+          description: Umsatz außerhalb des CRM.
+        totalCents:
+          type: integer
+          description: Jahresumsatz für die Grenze.
+        previousYearTotalCents:
+          type: integer
+        noticeCents:
+          type: integer
+          description: Ab hier ein Hinweis (80 % der Grenze).
+        limitCents:
+          type: integer
+          description: Kleinunternehmergrenze (55.000 €).
+        toleranceCents:
+          type: integer
+          description: Toleranzgrenze (60.500 €); darüber ist jeder weitere Umsatz steuerpflichtig.
+        level:
+          type: string
+          enum:
+            - below
+            - notice
+            - over_limit
+            - over_tolerance
+            - previous_year_over
+          description: |
+            `below` unter dem Hinweis, `notice` ab 80 %, `over_limit` über der Grenze (ab dem nächsten
+            Jahr steuerpflichtig), `over_tolerance` über der Toleranzgrenze, `previous_year_over` das
+            Vorjahr lag über der Grenze, also gilt die Befreiung im Jahr nicht.
+    SmallBusinessLimitList:
+      type: object
+      additionalProperties: false
+      required:
+        - year
+        - items
+      properties:
+        year:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SmallBusinessLimit'
+    ExternalRevenue:
+      type: object
+      additionalProperties: false
+      required:
+        - year
+        - amountCents
+        - updatedAt
+      properties:
+        year:
+          type: integer
+        amountCents:
+          type: integer
+          minimum: 0
+        note:
+          type: string
+          description: Z. B. „Jänner bis März vor dem CRM“.
+        updatedAt:
+          type: string
+          format: date-time
+    ExternalRevenueList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalRevenue'
+    ExternalRevenueInput:
+      type: object
+      additionalProperties: false
+      required:
+        - amountCents
+      properties:
+        amountCents:
+          type: integer
+          minimum: 0
+          maximum: 2000000000
+          description: Betrag in Cent, brutto.
+        note:
+          type: string
+          maxLength: 500
     MailRequest:
       type: object
       additionalProperties: false
