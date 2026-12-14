@@ -712,3 +712,26 @@ h2 {
 .invoice address {
   font-style: normal;
 }
+
+.mail-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.mail-list li {
+  margin-bottom: 0.25rem;
+}
+
+.mail-list .badge {
+  margin-left: 0;
+}
+
+.badge-mail-sent {
+  background: #dff3e4;
+}
+
+.badge-mail-failed {
+  background: var(--color-alert-background);
+  color: var(--color-alert);
+}

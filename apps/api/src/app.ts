@@ -2,9 +2,11 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
+import type { MailSettings } from './config.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerJobRoutes } from './jobs/routes.js';
+import { registerMailRoutes } from './mail/routes.js';
 import { registerLegalEntityRoutes } from './legal-entities/routes.js';
 import { registerPriceListRoutes } from './price-lists/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
@@ -52,6 +54,8 @@ export interface AppDependencies {
   initialAdmins?: ReadonlySet<string>;
   /** Current time; tests pass a fixed one */
   clock?: () => Date;
+  /** Mail sending over Microsoft 365; off when no sender is set */
+  mail?: MailSettings;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -157,7 +161,9 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerTeamRoutes(app, { db: deps.db });
   registerVisitRoutes(app, { db: deps.db });
   registerBillingRoutes(app, { db: deps.db });
-  registerInvoiceRoutes(app, { db: deps.db, clock });
+  const mail = deps.mail ?? { sender: undefined };
+  registerInvoiceRoutes(app, { db: deps.db, clock, mail });
+  registerMailRoutes(app, { db: deps.db, clock, mail });
   registerReviewRuleRoutes(app, { db: deps.db });
 
   return app;

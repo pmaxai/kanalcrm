@@ -233,6 +233,29 @@ export interface ReviewRuleTable {
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** Queue of the worker: mails to send over Microsoft 365, and what became of them. */
+export interface OutgoingMailTable {
+  id: Generated<string>;
+  kind: string;
+  status: ColumnType<string, string | undefined, string>;
+  /** Copied when the mail is queued */
+  recipient: string;
+  subject: string;
+  body: string;
+  job_id: string;
+  invoice_id: string | null;
+  attempts: ColumnType<number, number | undefined, number>;
+  next_attempt_at: ColumnType<Date, Date | undefined, Date>;
+  /** While a worker sends: until when no other worker takes the mail */
+  locked_until: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  /** HTTP status and error code only, never addresses or text */
+  last_error: ColumnType<string | null, string | null | undefined, string | null>;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+  sent_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -345,6 +368,7 @@ export interface Database {
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
   review_rule: ReviewRuleTable;
+  outgoing_mail: OutgoingMailTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

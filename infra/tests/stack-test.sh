@@ -179,6 +179,17 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-
 
 expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE name = '0001_audit_log'")" "1" \
   "API hat beim Start die Datenbank migriert"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/mails")" "403" \
+  "Ohne passende Rolle keine E-Mails"
+
+# --- Worker für den Mailversand ------------------------------------------------
+expect_eq "$(docker compose ps --format '{{.Health}}' worker)" "healthy" "Worker läuft und meldet sich gesund"
+if docker compose exec -T api printenv MAIL_CLIENT_SECRET >/dev/null 2>&1; then
+  fail "API kennt den Clientschlüssel für Microsoft 365"
+fi
+ok "Zugangsdaten für Microsoft 365 hat nur der Worker"
+expect_eq "$(docker compose exec -T worker printenv MAIL_SENDER)" "$MAIL_SENDER" \
+  "Worker sendet aus dem Postfach laut .env"
 
 # --- Weboberfläche unter / -----------------------------------------------------
 headers_file="$(mktemp)"

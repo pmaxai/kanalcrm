@@ -4,11 +4,16 @@ import { useApi } from '../../api/ApiProvider';
 import { ApiError } from '../../api/errors';
 import {
   useCancelInvoice,
+  useCustomer,
   useInvoice,
   useInvoices,
+  useJob,
+  useMails,
   useMe,
   useReviewDecision,
+  useSendInvoiceMail,
 } from '../../api/queries';
+import { MailList } from '../../components/MailList';
 import { formatAddressLines } from '../../customers';
 import { formatDateTime } from '../../format';
 import {
@@ -308,6 +313,95 @@ function CancelInvoice({ invoice }: { invoice: Invoice }) {
   );
 }
 
+/** Adresse vorbelegt mit der aktuellen des Rechnungsempfängers. */
+function SendMailForm({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
+  const job = useJob(invoice.jobId);
+  const customer = useCustomer(job.data?.billTo.id ?? '');
+  const [to, setTo] = useState<string>();
+  const send = useSendInvoiceMail(invoice);
+  const inputId = useId();
+  const address = to ?? customer.data?.email ?? '';
+  const problem =
+    send.error instanceof ApiError && send.error.status === 400
+      ? 'Bitte eine gültige E-Mail-Adresse eingeben.'
+      : send.error instanceof ApiError && send.error.status === 409
+        ? (send.error.problem?.detail ?? 'Das ist nicht möglich.')
+        : send.error
+          ? 'Das hat nicht geklappt. Bitte erneut versuchen.'
+          : undefined;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    send.mutate(address.trim(), { onSuccess: onClose });
+  }
+  return (
+    <form className="confirm" aria-label="Rechnung per E-Mail senden" onSubmit={submit} noValidate>
+      <label htmlFor={inputId}>E-Mail-Adresse</label>
+      <input
+        id={inputId}
+        type="email"
+        autoComplete="off"
+        value={address}
+        onChange={(event) => setTo(event.target.value)}
+      />
+      {problem && (
+        <p className="notice" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="row-actions">
+        <button type="submit" className="button-primary" disabled={send.isPending}>
+          {send.isPending ? 'Wird angelegt …' : 'Senden'}
+        </button>
+        <button type="button" className="button-link" onClick={onClose}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Versand per E-Mail: was hinausging, warum nichts, und noch einmal senden. */
+function InvoiceMails({ invoice }: { invoice: Invoice }) {
+  const mails = useMails({ invoiceId: invoice.id });
+  const me = useMe();
+  const [open, setOpen] = useState(false);
+  const canSend = hasRole(me.data?.roles ?? [], 'dispatcher', 'accounting');
+
+  if (mails.isPending) return <p role="status">E-Mail-Versand wird geladen …</p>;
+  if (mails.isError) {
+    return <p role="alert">Der E-Mail-Versand konnte nicht geladen werden.</p>;
+  }
+  const { items, sendingEnabled } = mails.data;
+  return (
+    <section aria-label="E-Mail-Versand">
+      <h2>E-Mail-Versand</h2>
+      {!sendingEnabled ? (
+        <p className="notice" role="status">
+          Der Mailversand ist noch nicht eingerichtet. Bitte das PDF herunterladen und per Post oder
+          selbst per E-Mail schicken.
+        </p>
+      ) : items.length === 0 ? (
+        <p className="notice" role="status">
+          Nicht per E-Mail verschickt, z. B. weil beim Rechnungsempfänger keine E-Mail-Adresse
+          hinterlegt war. Bitte per Post schicken oder per E-Mail senden.
+        </p>
+      ) : (
+        <MailList items={items} />
+      )}
+      {sendingEnabled &&
+        canSend &&
+        (open ? (
+          <SendMailForm invoice={invoice} onClose={() => setOpen(false)} />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)}>
+            Per E-Mail senden
+          </button>
+        ))}
+    </section>
+  );
+}
+
 export function InvoicePage() {
   const { invoiceId = '' } = useParams();
   const invoice = useInvoice(invoiceId);
@@ -388,6 +482,8 @@ export function InvoicePage() {
           {data.cancellationReason && ` Grund: ${data.cancellationReason}`}
         </p>
       )}
+
+      {data.number && <InvoiceMails invoice={data} />}
 
       <div className="card-grid">
         <Party heading="Rechnungsempfänger" party={data.recipient} />

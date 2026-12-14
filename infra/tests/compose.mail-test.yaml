@@ -1,0 +1,24 @@
+# Nur für den Server-Stack der CI: Der Worker sendet an eine Attrappe statt an Microsoft 365.
+# Pfade gelten relativ zu infra/, dem Verzeichnis von compose.yaml.
+services:
+  graph-stub:
+    image: node:22-alpine
+    command: ['node', '/stub/graph-stub.mjs']
+    environment:
+      STUB_CLIENT_SECRET: ${MAIL_CLIENT_SECRET:?MAIL_CLIENT_SECRET für den Test setzen}
+    volumes:
+      - ./tests/graph-stub.mjs:/stub/graph-stub.mjs:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/health']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    environment:
+      MAIL_LOGIN_URL: http://graph-stub:8080/login
+      MAIL_GRAPH_URL: http://graph-stub:8080/graph/v1.0
+      WORKER_POLL_SECONDS: '2'
+    depends_on:
+      graph-stub:
+        condition: service_healthy

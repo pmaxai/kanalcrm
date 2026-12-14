@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Browser-Test der Weboberfläche gegen den laufenden Server-Stack (Issue #11):
-# Anmeldung über Keycloak, Startseite mit dem Benutzer laut API, Abmelden.
+# Anmeldung über Keycloak, Startseite mit dem Benutzer laut API, Abmelden, dazu alle Abläufe in
+# apps/web/e2e. Danach: Hat die Attrappe von Microsoft 365 die Rechnungen als PDF bekommen?
 # Voraussetzung wie bei stack-test.sh, dazu `pnpm install` und Chromium für Playwright.
 set -euo pipefail
 
@@ -41,3 +42,14 @@ E2E_BASE_URL="$base" \
   E2E_PASSWORD="$password" \
   E2E_DISPLAY_NAME="CI Büro" \
   pnpm --filter @kanalcrm/web test:e2e
+
+# Was der Worker an die Attrappe von Microsoft 365 geschickt hat (Issue #43)
+sent="$(docker compose exec -T graph-stub wget -qO- http://127.0.0.1:8080/sent)"
+invoices="$(jq --arg from "$MAIL_SENDER" '[.[] | select(.from == $from and .saveToSentItems == true
+  and (.subject | test("^Rechnung [0-9]{4}-[0-9]{4}$"))
+  and (.attachments | length == 1 and .[0].contentType == "application/pdf" and .[0].start == "%PDF-"))] | length' <<<"$sent")"
+if [[ "$invoices" -lt 1 ]]; then
+  echo "FEHLER: Keine Rechnung mit PDF bei Microsoft 365 angekommen: $(jq -c '[.[] | {subject, attachments}]' <<<"$sent")" >&2
+  exit 1
+fi
+echo "OK:     $invoices Rechnung(en) mit PDF aus dem Büro-Postfach bei Microsoft 365 angekommen"

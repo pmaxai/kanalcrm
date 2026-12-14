@@ -22,3 +22,12 @@ export function phoneSearchForms(e164: string): string[] {
     return [e164];
   }
 }
+
+/** Stored number for people to read: "+436641234567" → "+43 664 1234567". */
+export function formatPhone(e164: string): string {
+  try {
+    return parsePhoneNumberWithError(e164).formatInternational();
+  } catch {
+    return e164;
+  }
+}

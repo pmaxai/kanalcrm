@@ -874,6 +874,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{invoiceId}/mails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechnung per E-Mail senden
+         * @description Legt eine E-Mail mit der Rechnung als PDF in die Warteschlange, z. B. nach einem Fehler oder
+         *     wenn der Kunde die Rechnung noch einmal braucht. Beim Ausstellen geht die Rechnung ohnehin
+         *     automatisch an den Rechnungsempfänger. 409, wenn die Rechnung keine Nummer hat oder der
+         *     Mailversand nicht eingerichtet ist.
+         */
+        post: operations["sendInvoiceMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * E-Mails auflisten
+         * @description Neueste zuerst, mit Status des Versands. Sagt auch, ob der Mailversand eingerichtet ist.
+         */
+        get: operations["listMails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review-rules": {
         parameters: {
             query?: never;
@@ -1682,10 +1725,10 @@ export interface components {
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
              *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
-             *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen).
+             *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1701,6 +1744,9 @@ export interface components {
             invoiceNumber?: string;
             /** @description Bei Stornos die Nummer der Stornorechnung. */
             cancellationNumber?: string;
+            mailKind?: components["schemas"]["MailKind"];
+            /** @description Bei E-Mails der Empfänger. */
+            recipient?: string;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -1908,6 +1954,71 @@ export interface components {
         };
         ReviewRuleList: {
             items: components["schemas"]["ReviewRule"][];
+        };
+        /**
+         * @description `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung).
+         * @enum {string}
+         */
+        MailKind: "invoice" | "cancellation_invoice";
+        /**
+         * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
+         *     `failed` (fehlgeschlagen, wird nicht mehr versucht).
+         * @enum {string}
+         */
+        MailStatus: "queued" | "sending" | "sent" | "failed";
+        Mail: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MailKind"];
+            status: components["schemas"]["MailStatus"];
+            /**
+             * Format: email
+             * @description Empfänger, beim Anlegen festgeschrieben.
+             */
+            recipient: string;
+            subject: string;
+            /** @description Text samt Signatur, ohne Anhang. */
+            body: string;
+            /** Format: uuid */
+            jobId: string;
+            /**
+             * Format: uuid
+             * @description Bei Rechnungen die Rechnung, deren PDF angehängt wird.
+             */
+            invoiceId?: string;
+            /** @description Bisherige Versuche. */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description Nächster Versuch, solange die E-Mail wartet.
+             */
+            nextAttemptAt?: string;
+            /** @description Grund des letzten Fehlschlags, nur Status und Fehlercode von Microsoft 365. */
+            lastError?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Wann Microsoft 365 die E-Mail angenommen hat.
+             */
+            sentAt?: string;
+        };
+        MailList: {
+            items: components["schemas"]["Mail"][];
+            /** @description Ob der Mailversand über Microsoft 365 eingerichtet ist. */
+            sendingEnabled: boolean;
+            /**
+             * Format: email
+             * @description Postfach, aus dem gesendet wird.
+             */
+            sender?: string;
+        };
+        MailRequest: {
+            /**
+             * Format: email
+             * @description Empfänger.
+             */
+            to: string;
         };
         ReviewReason: {
             rule: components["schemas"]["ReviewRuleKey"];
@@ -3763,6 +3874,66 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    sendInvoiceMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRequest"];
+            };
+        };
+        responses: {
+            /** @description In der Warteschlange. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listMails: {
+        parameters: {
+            query?: {
+                /** @description Nur E-Mails zu diesem Auftrag. */
+                jobId?: string;
+                /** @description Nur E-Mails mit dieser Rechnung. */
+                invoiceId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die E-Mails. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listReviewRules: {

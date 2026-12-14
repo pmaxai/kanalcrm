@@ -15,6 +15,7 @@ const app = buildApp({
     keys: remoteSigningKeys(config.oidc.jwksUrl),
   }),
   initialAdmins: config.initialAdmins,
+  mail: config.mail,
   logger: { level: config.logLevel, ...redactedLogging },
 });
 

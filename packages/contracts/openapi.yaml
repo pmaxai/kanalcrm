@@ -37,6 +37,8 @@ tags:
     description: Rechnungen aus der Abrechnung der Einsätze
   - name: jobs
     description: Aufträge vom Anruf bis zur Erledigung
+  - name: mails
+    description: E-Mails, die das CRM über Microsoft 365 verschickt
   - name: visits
     description: Einsätze mit Termin und Besetzung
   - name: teams
@@ -1735,6 +1737,84 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /invoices/{invoiceId}/mails:
+    post:
+      tags:
+        - mails
+      operationId: sendInvoiceMail
+      summary: Rechnung per E-Mail senden
+      description: |
+        Legt eine E-Mail mit der Rechnung als PDF in die Warteschlange, z. B. nach einem Fehler oder
+        wenn der Kunde die Rechnung noch einmal braucht. Beim Ausstellen geht die Rechnung ohnehin
+        automatisch an den Rechnungsempfänger. 409, wenn die Rechnung keine Nummer hat oder der
+        Mailversand nicht eingerichtet ist.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailRequest'
+      responses:
+        '201':
+          description: In der Warteschlange.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /mails:
+    get:
+      tags:
+        - mails
+      operationId: listMails
+      summary: E-Mails auflisten
+      description: Neueste zuerst, mit Status des Versands. Sagt auch, ob der Mailversand eingerichtet ist.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: jobId
+          in: query
+          required: false
+          description: Nur E-Mails zu diesem Auftrag.
+          schema:
+            type: string
+            format: uuid
+        - name: invoiceId
+          in: query
+          required: false
+          description: Nur E-Mails mit dieser Rechnung.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Die E-Mails.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /review-rules:
     get:
       tags:
@@ -3285,7 +3365,7 @@ components:
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
             `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
-            `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen).
+            `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt).
           enum:
             - created
             - updated
@@ -3298,6 +3378,7 @@ components:
             - invoice_cancelled
             - invoice_held
             - invoice_discarded
+            - mail_queued
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3320,6 +3401,11 @@ components:
         cancellationNumber:
           type: string
           description: Bei Stornos die Nummer der Stornorechnung.
+        mailKind:
+          $ref: '#/components/schemas/MailKind'
+        recipient:
+          type: string
+          description: Bei E-Mails der Empfänger.
     JobHistory:
       type: object
       additionalProperties: false
@@ -3724,6 +3810,107 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/ReviewRule'
+    MailKind:
+      type: string
+      description: |
+        `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung).
+      enum:
+        - invoice
+        - cancellation_invoice
+    MailStatus:
+      type: string
+      description: |
+        `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
+        `failed` (fehlgeschlagen, wird nicht mehr versucht).
+      enum:
+        - queued
+        - sending
+        - sent
+        - failed
+    Mail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+        - recipient
+        - subject
+        - body
+        - jobId
+        - attempts
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/MailKind'
+        status:
+          $ref: '#/components/schemas/MailStatus'
+        recipient:
+          type: string
+          format: email
+          description: Empfänger, beim Anlegen festgeschrieben.
+        subject:
+          type: string
+        body:
+          type: string
+          description: Text samt Signatur, ohne Anhang.
+        jobId:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+          description: Bei Rechnungen die Rechnung, deren PDF angehängt wird.
+        attempts:
+          type: integer
+          minimum: 0
+          description: Bisherige Versuche.
+        nextAttemptAt:
+          type: string
+          format: date-time
+          description: Nächster Versuch, solange die E-Mail wartet.
+        lastError:
+          type: string
+          description: Grund des letzten Fehlschlags, nur Status und Fehlercode von Microsoft 365.
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+          description: Wann Microsoft 365 die E-Mail angenommen hat.
+    MailList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - sendingEnabled
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mail'
+        sendingEnabled:
+          type: boolean
+          description: Ob der Mailversand über Microsoft 365 eingerichtet ist.
+        sender:
+          type: string
+          format: email
+          description: Postfach, aus dem gesendet wird.
+    MailRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - to
+      properties:
+        to:
+          type: string
+          format: email
+          maxLength: 200
+          description: Empfänger.
     ReviewReason:
       type: object
       additionalProperties: false

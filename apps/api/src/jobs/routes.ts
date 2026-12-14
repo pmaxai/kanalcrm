@@ -605,6 +605,15 @@ export function registerJobRoutes(
             invoiceNumber: changes.number as string,
           };
         }
+        if (row.action.endsWith('.mail_queued')) {
+          return present({
+            ...base,
+            action: 'mail_queued' as const,
+            mailKind: changes.kind as JobHistoryEntry['mailKind'],
+            recipient: changes.recipient as string,
+            invoiceNumber: changes.invoiceNumber as string | undefined,
+          });
+        }
         if (row.action === 'visit.billing_recorded') {
           return {
             ...base,

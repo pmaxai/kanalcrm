@@ -1,0 +1,83 @@
+import type { Transaction } from 'kysely';
+import type { components } from '@kanalcrm/contracts';
+import type { MailSettings } from '../config.js';
+import type { Database } from '../db/schema.js';
+import { formatDate, formatEuro } from '../format.js';
+import { queueMail } from './outbox.js';
+import { compose, DEFAULT_TEMPLATES, greeting, type MailKind } from './templates.js';
+
+type Mail = components['schemas']['Mail'];
+type Seller = components['schemas']['InvoiceSeller'];
+type ServiceLocation = components['schemas']['InvoiceServiceLocation'];
+
+export type InvoiceMailResult = Mail | 'not-found' | 'not-issued' | 'disabled' | 'no-address';
+
+/** "Testgasse 12, Stiege 2, Top 5, 2485 Testdorf" */
+export function placeText(location: ServiceLocation): string {
+  const { street, postalCode, city } = location.address;
+  return [street, location.unit, `${postalCode} ${city}`].filter(Boolean).join(', ');
+}
+
+/**
+ * Queues the invoice as PDF for the bill-to customer, or for `to` if given. Called when an invoice
+ * or a cancellation invoice is issued, and when the office sends one again.
+ */
+export async function queueInvoiceMail(
+  trx: Transaction<Database>,
+  invoiceId: string,
+  options: { actor: string; now: Date; mail: MailSettings; to?: string },
+): Promise<InvoiceMailResult> {
+  const invoice = await trx
+    .selectFrom('invoice as i')
+    .innerJoin('job as j', 'j.id', 'i.job_id')
+    .innerJoin('customer as c', 'c.id', 'j.bill_to_id')
+    .leftJoin('invoice as o', 'o.id', 'i.cancels_invoice_id')
+    .select([
+      'i.id',
+      'i.kind',
+      'i.number',
+      'i.issue_date',
+      'i.due_date',
+      'i.service_date',
+      'i.gross_total_cents',
+      'i.job_id',
+      'i.job_number',
+      'i.seller',
+      'i.service_location',
+      'o.number as cancels_number',
+      'c.email',
+      'c.type',
+      'c.salutation',
+      'c.title',
+      'c.first_name',
+      'c.last_name',
+    ])
+    .where('i.id', '=', invoiceId)
+    .executeTakeFirst();
+  if (!invoice) return 'not-found';
+  if (!invoice.number || !invoice.issue_date) return 'not-issued';
+  if (!options.mail.sender) return 'disabled';
+  const recipient = options.to ?? invoice.email;
+  if (!recipient) return 'no-address';
+
+  const kind: MailKind = invoice.kind === 'cancellation' ? 'cancellation_invoice' : 'invoice';
+  const values: Record<string, string> = {
+    anrede: greeting(invoice),
+    rechnungsnummer: invoice.number,
+    rechnungsdatum: formatDate(invoice.issue_date),
+    betrag: formatEuro(invoice.gross_total_cents),
+    faellig: invoice.due_date ? formatDate(invoice.due_date) : '',
+    leistungsdatum: formatDate(invoice.service_date),
+    leistungsort: placeText(invoice.service_location as ServiceLocation),
+    auftragsnummer: invoice.job_number,
+    stornierte_rechnung: invoice.cancels_number ?? '',
+  };
+  const { subject, body } = compose(DEFAULT_TEMPLATES[kind], values, invoice.seller as Seller);
+  return queueMail(
+    trx,
+    { kind, recipient, subject, body, jobId: invoice.job_id, invoiceId: invoice.id },
+    { entityType: 'invoice', entityId: invoice.id, invoiceNumber: invoice.number },
+    options.actor,
+    options.now,
+  );
+}

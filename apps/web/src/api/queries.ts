@@ -4,6 +4,7 @@ import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
 import type { ReviewRule } from '../invoices';
+import { isPending } from '../mails';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { PriceList, PriceListInput } from '../priceLists';
 import type { Property, PropertyInput } from '../properties';
@@ -44,6 +45,8 @@ export const queryKeys = {
   invoiceList: (jobId?: string, status?: string) =>
     ['invoices', 'list', { jobId, status }] as const,
   reviewRules: ['review-rules'] as const,
+  mails: ['mails'] as const,
+  mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
   teams: ['teams'] as const,
@@ -700,6 +703,7 @@ export function useCreateInvoice(jobId: string, visitId: string) {
     onSuccess: (invoice) => {
       queryClient.setQueryData(queryKeys.invoice(invoice.id), invoice);
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(visitId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
@@ -723,6 +727,7 @@ export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: 
     onSuccess: (cancellation) => {
       queryClient.setQueryData(queryKeys.invoice(cancellation.id), cancellation);
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
@@ -747,10 +752,41 @@ export function useReviewDecision(invoice: { id: string; jobId: string; visitId:
     onSuccess: (result) => {
       queryClient.setQueryData(queryKeys.invoice(result.id), result);
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+    },
+  });
+}
+
+/** E-Mails eines Auftrags oder einer Rechnung; fragt nach, solange eine noch unterwegs ist. */
+export function useMails(filter: { jobId?: string; invoiceId?: string }) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.mailList(filter),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/mails', { params: { query: filter }, signal })),
+    refetchInterval: (query) => (query.state.data?.items.some(isPending) ? 5000 : false),
+  });
+}
+
+/** Rechnung noch einmal per E-Mail, an eine angegebene Adresse. */
+export function useSendInvoiceMail(invoice: { id: string; jobId: string }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (to: string) =>
+      unwrap(
+        await api.POST('/invoices/{invoiceId}/mails', {
+          params: { path: { invoiceId: invoice.id } },
+          body: { to },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
     },
   });
 }

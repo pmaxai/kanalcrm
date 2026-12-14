@@ -98,7 +98,12 @@ jobs:
             echo "CRM_VERSION=ci"
             echo "KEYCLOAK_ADMIN_USER=ci-admin"
             echo "CRM_INITIAL_ADMINS=ci-buero"
-            for name in POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD CRM_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do
+            # Mailversand gegen eine Attrappe von Microsoft 365 (tests/compose.mail-test.yaml)
+            echo "COMPOSE_FILE=compose.yaml:tests/compose.mail-test.yaml"
+            echo "MAIL_SENDER=buero@example.test"
+            echo "MAIL_TENANT_ID=00000000-0000-4000-8000-00000000c001"
+            echo "MAIL_CLIENT_ID=00000000-0000-4000-8000-00000000c002"
+            for name in POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD CRM_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD MAIL_CLIENT_SECRET; do
               echo "$name=$(openssl rand -hex 24)"
             done
           } > .env
