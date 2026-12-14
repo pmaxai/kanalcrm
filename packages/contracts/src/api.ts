@@ -923,6 +923,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mailtexte
+         * @description Betreff und Text jeder Art von E-Mail mit den erlaubten Platzhaltern, ob geändert oder
+         *     Standard. Sagt auch, ob der Mailversand eingerichtet ist und aus welchem Postfach.
+         */
+        get: operations["listMailTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail-templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mailtext ändern
+         * @description Gilt für E-Mails, die danach entstehen. Unbekannte Platzhalter ergeben 400. Die Signatur des
+         *     Rechtsträgers kommt immer darunter.
+         */
+        put: operations["updateMailTemplate"];
+        post?: never;
+        /**
+         * Mailtext auf Standard zurücksetzen
+         * @description Danach gilt wieder der Standardtext.
+         */
+        delete: operations["resetMailTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review-rules": {
         parameters: {
             query?: never;
@@ -2031,6 +2077,41 @@ export interface components {
              */
             sender?: string;
         };
+        MailPlaceholder: {
+            /** @description Name ohne Klammern, z. B. `rechnungsnummer`. */
+            name: string;
+            /** @description Wofür er steht. */
+            description: string;
+        };
+        MailTemplate: {
+            kind: components["schemas"]["MailKind"];
+            /** @description Betreff mit Platzhaltern in geschweiften Klammern. */
+            subject: string;
+            /** @description Text mit Platzhaltern; die Signatur kommt darunter. */
+            body: string;
+            /** @description Ob der Admin den Text geändert hat; sonst gilt der Standard. */
+            custom: boolean;
+            placeholders: components["schemas"]["MailPlaceholder"][];
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert, nur bei geänderten Texten.
+             */
+            updatedAt?: string;
+        };
+        MailTemplateList: {
+            items: components["schemas"]["MailTemplate"][];
+            /** @description Ob der Mailversand über Microsoft 365 eingerichtet ist. */
+            sendingEnabled: boolean;
+            /**
+             * Format: email
+             * @description Postfach, aus dem gesendet wird.
+             */
+            sender?: string;
+        };
+        MailTemplateInput: {
+            subject: string;
+            body: string;
+        };
         MailRequest: {
             /**
              * Format: email
@@ -2377,6 +2458,8 @@ export interface components {
         JobId: string;
         /** @description Kennung des Rechtsträgers im CRM. */
         LegalEntityId: string;
+        /** @description Art der E-Mail. */
+        MailKindParam: components["schemas"]["MailKind"];
         /** @description Kennung der Rechnung im CRM. */
         InvoiceId: string;
         /** @description Kennung der Preisliste im CRM. */
@@ -3947,6 +4030,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MailList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMailTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Mailtexte. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTemplateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateMailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Art der E-Mail. */
+                kind: components["parameters"]["MailKindParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    resetMailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Art der E-Mail. */
+                kind: components["parameters"]["MailKindParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zurückgesetzt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTemplate"];
                 };
             };
             400: components["responses"]["BadRequest"];

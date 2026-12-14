@@ -13,6 +13,8 @@ interface TextFieldProps {
   type?: 'text' | 'email' | 'tel' | 'number' | 'date';
   autoComplete?: string;
   multiline?: boolean;
+  /** Lines of a multiline field */
+  rows?: number;
   className?: string;
 }
 
@@ -27,6 +29,7 @@ export function TextField({
   type = 'text',
   autoComplete,
   multiline,
+  rows = 3,
   className,
 }: TextFieldProps) {
   const id = useId();
@@ -45,7 +48,7 @@ export function TextField({
         {required && <span aria-hidden="true"> *</span>}
       </label>
       {multiline ? (
-        <textarea {...shared} rows={3} onChange={(event) => onChange(event.target.value)} />
+        <textarea {...shared} rows={rows} onChange={(event) => onChange(event.target.value)} />
       ) : (
         <input
           {...shared}

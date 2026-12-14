@@ -7,6 +7,7 @@ import { registerCustomerRoutes } from './customers/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
+import { registerMailTemplateRoutes } from './mail/template-routes.js';
 import { registerLegalEntityRoutes } from './legal-entities/routes.js';
 import { registerPriceListRoutes } from './price-lists/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
@@ -164,6 +165,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerBillingRoutes(app, { db: deps.db });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
+  registerMailTemplateRoutes(app, { db: deps.db, mail });
   registerReviewRuleRoutes(app, { db: deps.db });
 
   return app;

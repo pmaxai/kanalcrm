@@ -49,6 +49,7 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                        |
 | `GET /mails`                                                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnungs- und Terminmails mit Stand des Versands, optional `jobId` oder `invoiceId`; sagt, ob der Versand eingerichtet ist |
 | `POST /invoices/{invoiceId}/mails`                                           | Dispatcher, Buchhaltung                                            | Rechnung noch einmal per E-Mail an eine Adresse; beim Ausstellen geht sie automatisch an den Rechnungsempfänger             |
+| `GET /mail-templates`, `PUT /mail-templates/{kind}`, `DELETE …`              | Admin                                                              | Mailtexte mit Platzhaltern ändern oder auf den Standard zurücksetzen; unbekannte Platzhalter ergeben 400                    |
 | `GET /technicians`                                                           | Admin, Dispatcher, Buchhaltung, Geschäftsführung                   | Benutzer mit der Rolle Techniker                                                                                            |
 | `GET /teams`, `POST /teams`, `PUT /teams/{teamId}`, `DELETE /teams/{teamId}` | Lesen Admin und Dispatcher, schreiben Admin                        | Teams als Vorlage für die Besetzung                                                                                         |
 
@@ -80,7 +81,7 @@ Die vollständige Beschreibung steht im [Vertrag](../../packages/contracts/opena
 
 ## Mailversand
 
-Wird eine Rechnung oder Stornorechnung ausgestellt, legt `src/mail/invoice-mail.ts` in derselben Transaktion eine E-Mail an die Adresse des Rechnungsempfängers in die Tabelle `outgoing_mail`, sofern es eine gibt und `MAIL_SENDER` gesetzt ist. Betreff und Text samt Signatur des Rechtsträgers entstehen dabei aus `src/mail/templates.ts`.
+Wird eine Rechnung oder Stornorechnung ausgestellt, legt `src/mail/invoice-mail.ts` in derselben Transaktion eine E-Mail an die Adresse des Rechnungsempfängers in die Tabelle `outgoing_mail`, sofern es eine gibt und `MAIL_SENDER` gesetzt ist. Betreff und Text samt Signatur des Rechtsträgers entstehen dabei aus dem Mailtext, den der Admin eingestellt hat (Tabelle `mail_template`), sonst aus dem Standardtext in `src/mail/templates.ts`.
 
 Wird ein künftiger Einsatz geplant, verschoben (Beginn oder Dauer) oder abgesagt, legt `src/mail/visit-mail.ts` E-Mails an Auftraggeber und Ansprechpartner vor Ort an, je Adresse eine. Sie warten zwei Minuten (`APPOINTMENT_HOLD_MS`); eine neuere Terminmail für denselben Einsatz und dieselbe Adresse ersetzt eine wartende (`superseded`) und nennt den zuletzt mitgeteilten Termin. Eine Terminmail, die erst nach Terminbeginn dran wäre, verfällt (`expired`).
 

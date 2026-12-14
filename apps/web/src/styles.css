@@ -735,3 +735,12 @@ h2 {
   background: var(--color-alert-background);
   color: var(--color-alert);
 }
+
+.mail-template {
+  margin-bottom: 2rem;
+}
+
+.mail-template textarea {
+  font-family: inherit;
+  width: 100%;
+}

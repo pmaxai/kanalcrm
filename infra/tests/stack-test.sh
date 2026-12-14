@@ -181,6 +181,8 @@ expect_eq "$(psql_admin -d crm -c "SELECT count(*) FROM kysely_migration WHERE n
   "API hat beim Start die Datenbank migriert"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/mails")" "403" \
   "Ohne passende Rolle keine E-Mails"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/mail-templates")" "403" \
+  "Ohne Rolle Admin keine E-Mail-Vorlagen"
 
 # --- Worker für den Mailversand ------------------------------------------------
 expect_eq "$(docker compose ps --format '{{.Health}}' worker)" "healthy" "Worker läuft und meldet sich gesund"

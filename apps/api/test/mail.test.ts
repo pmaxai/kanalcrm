@@ -371,6 +371,121 @@ describe('Mailversand', () => {
     });
   });
 
+  describe('Vorlagen', () => {
+    type Template = {
+      kind: string;
+      subject: string;
+      body: string;
+      custom: boolean;
+      placeholders: { name: string }[];
+      updatedAt?: string;
+    };
+    const ownText = {
+      subject: 'Ihre Rechnung {rechnungsnummer} von KanalMax',
+      body: 'Grüß Gott,\n\nanbei Rechnung {rechnungsnummer} über {betrag}, zahlbar bis {faellig}.   \n\nDanke!',
+    };
+
+    it('zeigt Admins alle Mailtexte mit Platzhaltern und ob der Versand eingerichtet ist', async () => {
+      const response = await as('admin', 'GET', '/mail-templates');
+      expect(response.statusCode).toBe(200);
+      expectMatchesContract('/mail-templates', 'get', response);
+      const list = response.json() as {
+        items: Template[];
+        sendingEnabled: boolean;
+        sender: string;
+      };
+      expect(list).toMatchObject({ sendingEnabled: true, sender: SENDER });
+      expect(list.items.map((item) => [item.kind, item.custom])).toEqual([
+        ['invoice', false],
+        ['cancellation_invoice', false],
+        ['visit_planned', false],
+        ['visit_changed', false],
+        ['visit_cancelled', false],
+      ]);
+      expect(list.items[0]).toMatchObject({ subject: 'Rechnung {rechnungsnummer}' });
+      expect(list.items[3]?.placeholders.map((placeholder) => placeholder.name)).toContain(
+        'alter_termin',
+      );
+      expect(list.items[2]?.placeholders.map((placeholder) => placeholder.name)).not.toContain(
+        'alter_termin',
+      );
+    });
+
+    it('nimmt einen geänderten Text für neue E-Mails und setzt ihn auf Standard zurück', async () => {
+      const saved = await as('admin', 'PUT', '/mail-templates/invoice', ownText);
+      expect(saved.statusCode).toBe(200);
+      expectMatchesContract('/mail-templates/{kind}', 'put', saved);
+      expect(saved.json()).toMatchObject({
+        kind: 'invoice',
+        custom: true,
+        subject: ownText.subject,
+        body: 'Grüß Gott,\n\nanbei Rechnung {rechnungsnummer} über {betrag}, zahlbar bis {faellig}.\n\nDanke!',
+      });
+
+      const invoice = await issuedInvoice();
+      const [mail] = (await mailsOf(`invoiceId=${invoice.id}`)).items as [Mail];
+      expect(mail.subject).toBe('Ihre Rechnung 2026-0001 von KanalMax');
+      expect(mail.body).toBe(
+        'Grüß Gott,\n\nanbei Rechnung 2026-0001 über 310,90 €, zahlbar bis 28.12.2026.\n\nDanke!\n\n' +
+          'Beispiel Kanalservice GmbH\nTestgasse 1, 2485 Testdorf\nTel. +43 664 1234567\n' +
+          'office@example.test · https://www.example.test\n' +
+          'FN 123456a, Landesgericht Testdorf · UID ATU12345678\n',
+      );
+      const audit = await database.db
+        .selectFrom('audit_log')
+        .select(['action', 'entity_id'])
+        .where('entity_type', '=', 'mail_template')
+        .execute();
+      expect(audit).toEqual([{ action: 'mail_template.updated', entity_id: 'invoice' }]);
+
+      const reset = await as('admin', 'DELETE', '/mail-templates/invoice');
+      expect(reset.statusCode).toBe(200);
+      expectMatchesContract('/mail-templates/{kind}', 'delete', reset);
+      expect(reset.json()).toMatchObject({ custom: false, subject: 'Rechnung {rechnungsnummer}' });
+      expect(reset.json()).not.toHaveProperty('updatedAt');
+      const again = await issuedInvoice();
+      expect((await mailsOf(`invoiceId=${again.id}`)).items[0]?.subject).toBe('Rechnung 2026-0002');
+    });
+
+    it('lehnt unbekannte Platzhalter, Zeilenumbrüche im Betreff und leere Texte ab', async () => {
+      const unknown = await as('admin', 'PUT', '/mail-templates/visit_planned', {
+        subject: 'Termin {datum}',
+        body: 'Hallo {name}, wir kommen {termin}. Statt {alter_termin}.',
+      });
+      expect(unknown.statusCode).toBe(400);
+      expect((unknown.json() as { errors: { pointer: string; detail: string }[] }).errors).toEqual([
+        {
+          pointer: '/body',
+          detail:
+            'Enthält einen unbekannten Platzhalter. Erlaubt sind: {anrede}, {termin}, {datum}, {leistungsort}, {auftragsnummer}.',
+        },
+      ]);
+      const pointers = async (payload: object) =>
+        (
+          (await as('admin', 'PUT', '/mail-templates/invoice', payload)).json() as {
+            errors: { pointer: string }[];
+          }
+        ).errors.map((error) => error.pointer);
+      expect(await pointers({ subject: 'Rechnung\n{rechnungsnummer}', body: 'Text' })).toEqual([
+        '/subject',
+      ]);
+      expect(await pointers({ subject: ' ', body: '' })).toEqual(['/subject', '/body']);
+      expect((await as('admin', 'PUT', '/mail-templates/brief', ownText)).statusCode).toBe(400);
+      const { items } = (await as('admin', 'GET', '/mail-templates')).json() as {
+        items: Template[];
+      };
+      expect(items.filter((item) => item.custom)).toEqual([]);
+    });
+
+    it('gibt es nur für Admins', async () => {
+      for (const who of ['dispatcher', 'accounting', 'management', 'technician'] as const) {
+        expect((await as(who, 'GET', '/mail-templates')).statusCode).toBe(403);
+        expect((await as(who, 'PUT', '/mail-templates/invoice', ownText)).statusCode).toBe(403);
+        expect((await as(who, 'DELETE', '/mail-templates/invoice')).statusCode).toBe(403);
+      }
+    });
+  });
+
   describe('Worker', () => {
     it('schickt die E-Mail mit dem PDF der Rechnung und hält den Versand fest', async () => {
       const invoice = await issuedInvoice();
