@@ -134,7 +134,11 @@ function toJob(row: JobRow): Job {
     property: propertyRef(row),
     unit: unitRef(row),
     siteContact: row.site_contact_name
-      ? present({ name: row.site_contact_name, phone: row.site_contact_phone })
+      ? present({
+          name: row.site_contact_name,
+          phone: row.site_contact_phone,
+          email: row.site_contact_email,
+        })
       : undefined,
     problemArea: row.problem_area,
     description: row.description,
@@ -229,6 +233,7 @@ function columns(input: JobInput, legalEntityId: string) {
     unit_id: input.unitId ?? null,
     site_contact_name: input.siteContact?.name ?? null,
     site_contact_phone: input.siteContact?.phone ?? null,
+    site_contact_email: input.siteContact?.email ?? null,
     problem_area: input.problemArea,
     description: input.description,
     urgency: input.urgency,

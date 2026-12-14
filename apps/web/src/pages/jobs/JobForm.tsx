@@ -27,6 +27,7 @@ export interface JobFormValues {
   unitId: string;
   siteContactName: string;
   siteContactPhone: string;
+  siteContactEmail: string;
   problemArea: ProblemArea | '';
   description: string;
   urgency: Urgency;
@@ -44,6 +45,7 @@ export const emptyJob = (): JobFormValues => ({
   unitId: '',
   siteContactName: '',
   siteContactPhone: '',
+  siteContactEmail: '',
   problemArea: '',
   description: '',
   urgency: 'normal',
@@ -62,6 +64,7 @@ export function fromJob(job: Job): JobFormValues {
     unitId: job.unit?.id ?? '',
     siteContactName: job.siteContact?.name ?? '',
     siteContactPhone: job.siteContact?.phone ?? '',
+    siteContactEmail: job.siteContact?.email ?? '',
     problemArea: job.problemArea,
     description: job.description,
     urgency: job.urgency,
@@ -83,7 +86,11 @@ export function toInput(values: JobFormValues): JobInput {
     propertyId: values.property?.id ?? '',
     unitId: given(values.unitId),
     siteContact: given(values.siteContactName)
-      ? { name: values.siteContactName.trim(), phone: given(values.siteContactPhone) }
+      ? {
+          name: values.siteContactName.trim(),
+          phone: given(values.siteContactPhone),
+          email: given(values.siteContactEmail),
+        }
       : undefined,
     problemArea: values.problemArea || undefined,
     description: values.description.trim(),
@@ -215,6 +222,15 @@ export function JobForm({ initial, onSubmit, pending, error, cancelTo }: JobForm
             value={values.siteContactPhone}
             onChange={set('siteContactPhone')}
             error={errors['/siteContact/phone']}
+            autoComplete="off"
+          />
+          <TextField
+            label="E-Mail vor Ort"
+            hint="Bekommt Terminbestätigungen"
+            type="email"
+            value={values.siteContactEmail}
+            onChange={set('siteContactEmail')}
+            error={errors['/siteContact/email']}
             autoComplete="off"
           />
         </div>

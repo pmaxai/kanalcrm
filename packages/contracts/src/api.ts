@@ -625,7 +625,8 @@ export interface paths {
          *     werden in `conflicts` gemeldet, aber nicht verhindert. Ein offener Auftrag wird „Geplant“.
          *     Techniker planen nur eigene Folgetermine: mit sich selbst in der Besetzung und für Aufträge,
          *     die sie angelegt haben oder bei denen sie schon im Einsatz waren. Erledigte, verrechnete und
-         *     stornierte Aufträge ergeben 409.
+         *     stornierte Aufträge ergeben 409. Liegt der Termin in der Zukunft, bekommen Auftraggeber und
+         *     Ansprechpartner vor Ort eine Terminbestätigung per E-Mail.
          */
         post: operations["planVisit"];
         delete?: never;
@@ -665,7 +666,9 @@ export interface paths {
         get?: never;
         /**
          * Einsatz ändern
-         * @description Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409.
+         * @description Neuer Termin oder neue Besetzung; mit `version`. Abgesagte Einsätze ergeben 409. Ändern sich
+         *     Beginn oder Dauer eines künftigen Termins, bekommen Auftraggeber und Ansprechpartner vor Ort
+         *     eine E-Mail.
          */
         put: operations["updateVisit"];
         post?: never;
@@ -686,7 +689,9 @@ export interface paths {
         put?: never;
         /**
          * Einsatz absagen
-         * @description Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter Auftrag wieder „Offen“.
+         * @description Sagt den Einsatz ab, gelöscht wird nichts. Ist kein Einsatz mehr geplant, wird ein geplanter
+         *     Auftrag wieder „Offen“. War der künftige Termin schon bestätigt, bekommen Auftraggeber und
+         *     Ansprechpartner vor Ort eine Absage per E-Mail, ohne Grund.
          */
         post: operations["cancelVisit"];
         delete?: never;
@@ -906,7 +911,8 @@ export interface paths {
         };
         /**
          * E-Mails auflisten
-         * @description Neueste zuerst, mit Status des Versands. Sagt auch, ob der Mailversand eingerichtet ist.
+         * @description Neueste zuerst, mit Status des Versands: Rechnungen und Terminmails. Sagt auch, ob der
+         *     Mailversand eingerichtet ist.
          */
         get: operations["listMails"];
         put?: never;
@@ -1566,6 +1572,11 @@ export interface components {
             /** @description Name. */
             name: string;
             phone?: components["schemas"]["PhoneNumber"];
+            /**
+             * Format: email
+             * @description E-Mail-Adresse; bekommt Terminbestätigungen.
+             */
+            email?: string;
         };
         LegalEntityRef: {
             /**
@@ -1956,16 +1967,18 @@ export interface components {
             items: components["schemas"]["ReviewRule"][];
         };
         /**
-         * @description `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung).
+         * @description `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung), `visit_planned`
+         *     (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage).
          * @enum {string}
          */
-        MailKind: "invoice" | "cancellation_invoice";
+        MailKind: "invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled";
         /**
          * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
-         *     `failed` (fehlgeschlagen, wird nicht mehr versucht).
+         *     `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
+         *     nicht gesendet), `superseded` (von einer neueren Terminmail ersetzt, nicht gesendet).
          * @enum {string}
          */
-        MailStatus: "queued" | "sending" | "sent" | "failed";
+        MailStatus: "queued" | "sending" | "sent" | "failed" | "expired" | "superseded";
         Mail: {
             /** Format: uuid */
             id: string;
@@ -1986,6 +1999,11 @@ export interface components {
              * @description Bei Rechnungen die Rechnung, deren PDF angehängt wird.
              */
             invoiceId?: string;
+            /**
+             * Format: uuid
+             * @description Bei Terminmails der Einsatz.
+             */
+            visitId?: string;
             /** @description Bisherige Versuche. */
             attempts: number;
             /**

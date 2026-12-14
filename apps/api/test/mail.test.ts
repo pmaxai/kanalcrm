@@ -517,6 +517,296 @@ describe('Mailversand', () => {
   });
 });
 
+describe('Terminmails', () => {
+  let database: TestDatabase;
+  let signer: TestSigner;
+  let app: FastifyInstance;
+  let as: ReturnType<typeof requestAs>;
+  let technician: string;
+  let customerId: string;
+  let propertyId: string;
+  let now: Date;
+  const { transport } = fakeTransport();
+
+  beforeAll(async () => {
+    signer = await createTestSigner();
+  });
+  beforeEach(async () => {
+    now = NOW;
+    database = await createMigratedDatabase();
+    await addStaff(database.db);
+    technician = (
+      await database.db
+        .selectFrom('app_user')
+        .select('id')
+        .where('username', '=', 'techniker')
+        .executeTakeFirstOrThrow()
+    ).id;
+    app = buildApp({
+      db: database.db,
+      verifyToken: signer.verifier,
+      clock: () => now,
+      mail: { sender: SENDER },
+    });
+    as = requestAs(app, signer);
+    await as('admin', 'POST', '/legal-entities', entity);
+    customerId = ((await as('dispatcher', 'POST', '/customers', mia)).json() as { id: string }).id;
+    propertyId = (
+      (await as('dispatcher', 'POST', '/properties', { address, units: [] })).json() as {
+        id: string;
+      }
+    ).id;
+  });
+  afterEach(async () => {
+    await app.close();
+    await database.drop();
+  });
+
+  async function newJob(siteContact?: object) {
+    const response = await as('dispatcher', 'POST', '/jobs', {
+      clientId: customerId,
+      billToId: customerId,
+      propertyId,
+      problemArea: 'kitchen',
+      description: 'Abfluss verstopft',
+      urgency: 'normal',
+      channel: 'phone',
+      ...(siteContact ? { siteContact } : {}),
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json() as { id: string; number: string };
+  }
+  /** Dienstag, 15.12.2026, 08:00 Wiener Zeit */
+  const tuesday = '2026-12-15T07:00:00Z';
+  async function plan(jobId: string, plannedStart = tuesday, durationMinutes = 60) {
+    const response = await as('dispatcher', 'POST', `/jobs/${jobId}/visits`, {
+      plannedStart,
+      durationMinutes,
+      crewIds: [technician],
+      leadTechnicianId: technician,
+      notes: 'Schlüssel beim Hausbesorger',
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json() as { id: string; version: number };
+  }
+  async function move(visit: { id: string; version: number }, patch: object) {
+    const response = await as('dispatcher', 'PUT', `/visits/${visit.id}`, {
+      plannedStart: tuesday,
+      durationMinutes: 60,
+      crewIds: [technician],
+      leadTechnicianId: technician,
+      notes: 'Schlüssel beim Hausbesorger',
+      version: visit.version,
+      ...patch,
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json() as { id: string; version: number };
+  }
+  const mailsOf = async (jobId: string) => {
+    const response = await as('dispatcher', 'GET', `/mails?jobId=${jobId}`);
+    expectMatchesContract('/mails', 'get', response);
+    return (response.json() as { items: Mail[] }).items.reverse();
+  };
+  /** Lets the hold pass and the worker send everything due. */
+  const sendAll = async () => {
+    now = new Date(now.getTime() + 3 * 60_000);
+    await sendDueMails(database.db, transport, quietLog, () => now);
+  };
+
+  it('bestätigt Auftraggeber und Ansprechpartner vor Ort den Termin, je mit eigener E-Mail', async () => {
+    const job = await newJob({
+      name: 'Herr Hausbesorger',
+      phone: '0664 7654321',
+      email: 'hausbesorger@example.test',
+    });
+    const fetched = await as('dispatcher', 'GET', `/jobs/${job.id}`);
+    expectMatchesContract('/jobs/{jobId}', 'get', fetched);
+    expect(fetched.json()).toMatchObject({
+      siteContact: { name: 'Herr Hausbesorger', email: 'hausbesorger@example.test' },
+    });
+
+    const visit = await plan(job.id);
+    const mails = await mailsOf(job.id);
+    expect(mails.map((mail) => [mail.kind, mail.recipient, mail.status])).toEqual([
+      ['visit_planned', 'mia@example.test', 'queued'],
+      ['visit_planned', 'hausbesorger@example.test', 'queued'],
+    ]);
+    const [client, contact] = mails as [Mail, Mail];
+    expect(client).toMatchObject({
+      visitId: visit.id,
+      subject: `Terminbestätigung für 15.12.2026 – Auftrag ${job.number}`,
+      nextAttemptAt: '2026-12-14T10:02:00.000Z',
+    });
+    expect(client.body).toBe(
+      [
+        'Sehr geehrte Frau Mag. Mieterin,',
+        '',
+        'wir bestätigen Ihren Termin:',
+        '',
+        'Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr',
+        'Testgasse 12, 2485 Testdorf',
+        '',
+        'Falls der Termin nicht passt, rufen Sie uns bitte an oder antworten Sie auf diese E-Mail.',
+        '',
+        'Mit freundlichen Grüßen',
+        '',
+        signature({
+          name: entity.name,
+          address: entity.address,
+          phone: '+436641234567',
+          email: entity.email,
+          website: entity.website,
+          vatId: entity.vatId,
+          companyRegisterNumber: entity.companyRegisterNumber,
+          companyRegisterCourt: entity.companyRegisterCourt,
+        }),
+        '',
+      ].join('\n'),
+    );
+    expect(contact.body.startsWith('Guten Tag Herr Hausbesorger,\n')).toBe(true);
+    for (const internal of ['techniker', 'Schlüssel', '0664']) {
+      expect(client.body).not.toContain(internal);
+    }
+
+    const history = (await as('dispatcher', 'GET', `/jobs/${job.id}/history`)).json() as {
+      items: object[];
+    };
+    expect(history.items.slice(-2)).toMatchObject([
+      { action: 'mail_queued', mailKind: 'visit_planned', recipient: 'mia@example.test' },
+      { action: 'mail_queued', mailKind: 'visit_planned', recipient: 'hausbesorger@example.test' },
+    ]);
+
+    // Eine gemeinsame Adresse bekommt nur eine E-Mail, mit der Anrede des Auftraggebers.
+    const shared = await newJob({ name: 'Mia', email: 'MIA@example.test' });
+    await plan(shared.id, '2026-12-16T07:00:00Z');
+    expect((await mailsOf(shared.id)).map((mail) => mail.recipient)).toEqual(['mia@example.test']);
+
+    expect(
+      (
+        await as('dispatcher', 'POST', '/jobs', {
+          ...{
+            clientId: customerId,
+            billToId: customerId,
+            propertyId,
+            problemArea: 'kitchen',
+            description: 'x',
+            urgency: 'normal',
+            channel: 'phone',
+          },
+          siteContact: { name: 'X', email: 'kaputt' },
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('meldet eine Verschiebung mit altem und neuem Termin, aber keine Änderung an Besetzung oder Notiz', async () => {
+    const job = await newJob();
+    let visit = await plan(job.id);
+    await sendAll();
+    visit = await move(visit, { notes: 'Hund im Garten' });
+    expect((await mailsOf(job.id)).map((mail) => [mail.kind, mail.status])).toEqual([
+      ['visit_planned', 'sent'],
+    ]);
+
+    await move(visit, { plannedStart: '2026-12-15T09:00:00Z', durationMinutes: 90 });
+    const [, changed] = (await mailsOf(job.id)) as [Mail, Mail];
+    expect(changed).toMatchObject({
+      kind: 'visit_changed',
+      status: 'queued',
+      subject: `Neuer Termin am 15.12.2026 – Auftrag ${job.number}`,
+    });
+    expect(changed.body).toContain(
+      'Ihr Termin hat sich geändert. Statt Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr kommen wir:\n\nDienstag, 15.12.2026, 10:00 bis 11:30 Uhr\nTestgasse 12, 2485 Testdorf',
+    );
+  });
+
+  it('ersetzt eine noch wartende Terminmail und schreibt nur, was sich für den Kunden ändert', async () => {
+    const job = await newJob();
+    let visit = await plan(job.id);
+    // Gleich korrigiert: Die Bestätigung nennt einfach den neuen Termin.
+    visit = await move(visit, { plannedStart: '2026-12-15T08:00:00Z' });
+    expect((await mailsOf(job.id)).map((mail) => [mail.kind, mail.status])).toEqual([
+      ['visit_planned', 'superseded'],
+      ['visit_planned', 'queued'],
+    ]);
+    expect((await mailsOf(job.id))[1]?.body).toContain('Dienstag, 15.12.2026, 09:00 bis 10:00 Uhr');
+    await sendAll();
+
+    // Zweimal verschoben, bevor die erste Änderung hinausging: Es zählt der zuletzt mitgeteilte Termin.
+    visit = await move(visit, { plannedStart: '2026-12-15T10:00:00Z' });
+    visit = await move(visit, { plannedStart: '2026-12-15T12:00:00Z' });
+    let mails = await mailsOf(job.id);
+    expect(mails.map((mail) => [mail.kind, mail.status])).toEqual([
+      ['visit_planned', 'superseded'],
+      ['visit_planned', 'sent'],
+      ['visit_changed', 'superseded'],
+      ['visit_changed', 'queued'],
+    ]);
+    expect(mails[3]?.body).toContain(
+      'Statt Dienstag, 15.12.2026, 09:00 bis 10:00 Uhr kommen wir:\n\nDienstag, 15.12.2026, 13:00 bis 14:00 Uhr',
+    );
+
+    // Zurück auf den mitgeteilten Termin: keine E-Mail.
+    await move(visit, { plannedStart: '2026-12-15T08:00:00Z' });
+    mails = await mailsOf(job.id);
+    expect(mails.map((mail) => mail.status)).toEqual([
+      'superseded',
+      'sent',
+      'superseded',
+      'superseded',
+    ]);
+  });
+
+  it('sagt einen bestätigten Termin ab, einen unbestätigten nicht', async () => {
+    const job = await newJob();
+    const confirmed = await plan(job.id);
+    await sendAll();
+    const cancel = await as('dispatcher', 'POST', `/visits/${confirmed.id}/cancel`, {
+      reason: 'Kunde krank',
+    });
+    expect(cancel.statusCode).toBe(200);
+    const cancelled = (await mailsOf(job.id))[1] as Mail;
+    expect(cancelled).toMatchObject({
+      kind: 'visit_cancelled',
+      subject: `Termin am 15.12.2026 abgesagt – Auftrag ${job.number}`,
+    });
+    expect(cancelled.body).toContain(
+      'der Termin Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr in Testgasse 12, 2485 Testdorf ist abgesagt.',
+    );
+    expect(cancelled.body).not.toContain('krank');
+
+    const other = await newJob();
+    const unconfirmed = await plan(other.id);
+    await as('dispatcher', 'POST', `/visits/${unconfirmed.id}/cancel`, {});
+    expect((await mailsOf(other.id)).map((mail) => [mail.kind, mail.status])).toEqual([
+      ['visit_planned', 'superseded'],
+    ]);
+  });
+
+  it('schreibt nichts zu begonnenen Terminen, und Terminmails verfallen mit Terminbeginn', async () => {
+    const job = await newJob();
+    await plan(job.id, '2026-12-14T07:00:00Z');
+    expect(await mailsOf(job.id)).toEqual([]);
+
+    // In einer Stunde; der Worker kommt erst danach dran.
+    await plan(job.id, '2026-12-14T11:00:00Z');
+    now = new Date('2026-12-14T11:00:00Z');
+    const { sent, transport: counting } = fakeTransport();
+    expect(await sendNextMail(database.db, counting, quietLog, () => now)).toBe('expired');
+    expect(sent).toEqual([]);
+    expect((await mailsOf(job.id)).map((mail) => mail.status)).toEqual(['expired']);
+  });
+
+  it('schreibt ohne eingerichteten Mailversand keine Terminmails', async () => {
+    await app.close();
+    app = buildApp({ db: database.db, verifyToken: signer.verifier, clock: () => now });
+    as = requestAs(app, signer);
+    const job = await newJob({ name: 'Herr Hausbesorger', email: 'hausbesorger@example.test' });
+    await plan(job.id);
+    expect(await mailsOf(job.id)).toEqual([]);
+  });
+});
+
 describe('Microsoft Graph', () => {
   const config: GraphConfig = {
     sender: 'buero@example.test',

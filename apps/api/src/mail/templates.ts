@@ -3,13 +3,27 @@ import { formatPhone } from '../phone.js';
 
 type Seller = components['schemas']['InvoiceSeller'];
 
-export const MAIL_KINDS = ['invoice', 'cancellation_invoice'] as const;
+export const MAIL_KINDS = [
+  'invoice',
+  'cancellation_invoice',
+  'visit_planned',
+  'visit_changed',
+  'visit_cancelled',
+] as const;
 export type MailKind = (typeof MAIL_KINDS)[number];
 
 export interface MailTemplate {
   subject: string;
   body: string;
 }
+
+const APPOINTMENT: Record<string, string> = {
+  anrede: 'Anrede, z. B. „Sehr geehrte Frau Mag. Musterfrau“ oder „Guten Tag …“',
+  termin: 'Termin, z. B. „Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr“',
+  datum: 'Tag des Termins, z. B. 15.12.2026',
+  leistungsort: 'Adresse des Einsatzes',
+  auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
+};
 
 /** Placeholders each kind of mail knows, with what they stand for. */
 export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
@@ -30,6 +44,13 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
     rechnungsdatum: 'Datum der Stornorechnung',
     auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
   },
+  visit_planned: APPOINTMENT,
+  visit_changed: {
+    ...APPOINTMENT,
+    termin: 'Neuer Termin, z. B. „Dienstag, 15.12.2026, 08:00 bis 09:00 Uhr“',
+    alter_termin: 'Bisheriger Termin, wie zuletzt mitgeteilt',
+  },
+  visit_cancelled: { ...APPOINTMENT, termin: 'Abgesagter Termin' },
 };
 
 /** Short standard texts; the signature of the legal entity follows below the text. */
@@ -56,6 +77,48 @@ export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
       'anbei erhalten Sie die Stornorechnung {rechnungsnummer}. Sie hebt unsere Rechnung {stornierte_rechnung} vollständig auf.',
       '',
       'Bei Fragen antworten Sie einfach auf diese E-Mail.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  visit_planned: {
+    subject: 'Terminbestätigung für {datum} – Auftrag {auftragsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'wir bestätigen Ihren Termin:',
+      '',
+      '{termin}',
+      '{leistungsort}',
+      '',
+      'Falls der Termin nicht passt, rufen Sie uns bitte an oder antworten Sie auf diese E-Mail.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  visit_changed: {
+    subject: 'Neuer Termin am {datum} – Auftrag {auftragsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'Ihr Termin hat sich geändert. Statt {alter_termin} kommen wir:',
+      '',
+      '{termin}',
+      '{leistungsort}',
+      '',
+      'Falls der neue Termin nicht passt, rufen Sie uns bitte an oder antworten Sie auf diese E-Mail.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  visit_cancelled: {
+    subject: 'Termin am {datum} abgesagt – Auftrag {auftragsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'der Termin {termin} in {leistungsort} ist abgesagt.',
+      '',
+      'Für einen neuen Termin rufen Sie uns bitte an oder antworten Sie auf diese E-Mail.',
       '',
       'Mit freundlichen Grüßen',
     ].join('\n'),

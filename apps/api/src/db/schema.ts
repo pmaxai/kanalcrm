@@ -244,6 +244,13 @@ export interface OutgoingMailTable {
   body: string;
   job_id: string;
   invoice_id: string | null;
+  visit_id: ColumnType<string | null, string | null | undefined, never>;
+  /** Appointment mails: not sent once the appointment has begun */
+  expires_at: ColumnType<Date | null, Date | null | undefined, never>;
+  /** Appointment mails: what the recipient is told, { start, end, previousStart?, previousEnd? } */
+  appointment: ColumnType<unknown, string | null | undefined, never>;
+  /** Order of creation; bigint identity, pg returns int8 as string */
+  position: Generated<string>;
   attempts: ColumnType<number, number | undefined, number>;
   next_attempt_at: ColumnType<Date, Date | undefined, Date>;
   /** While a worker sends: until when no other worker takes the mail */
@@ -279,6 +286,7 @@ export interface JobTable {
   site_contact_name: string | null;
   /** E.164 */
   site_contact_phone: string | null;
+  site_contact_email: ColumnType<string | null, string | null | undefined, string | null>;
   problem_area: string;
   description: string;
   urgency: string;

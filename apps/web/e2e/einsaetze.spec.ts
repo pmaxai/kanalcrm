@@ -32,7 +32,12 @@ test('Dispatcher plant Einsätze mit Team-Vorlage, sieht Überschneidungen und s
   await expect(page.getByRole('rowheader', { name: teamName })).toBeVisible();
 
   // Erster Auftrag: Einsatz mit dem Team als Vorlage
-  const first = await createJobForNewCustomer(page, `Einsatzkundin${stamp}`);
+  const customerEmail = `kundin.${stamp}@example.test`;
+  const contactEmail = `huber.${stamp}@example.test`;
+  const first = await createJobForNewCustomer(page, `Einsatzkundin${stamp}`, {
+    email: customerEmail,
+    siteContact: { name: 'Hausbesorger Huber', email: contactEmail },
+  });
   await page.getByRole('button', { name: 'Einsatz planen' }).click();
   await page.getByLabel('Datum').fill('2027-03-15');
   await page.getByRole('combobox', { name: 'Beginn' }).selectOption('08:00');
@@ -44,6 +49,13 @@ test('Dispatcher plant Einsätze mit Team-Vorlage, sieht Überschneidungen und s
   await expect(page.getByText(`${displayName} (Einsatzleiter)`)).toBeVisible();
   await expect(page.getByText('Geplant', { exact: true })).toBeVisible();
   await expect(page.getByText('Einsatz geplant für Mo., 15.03.2027, 08:00')).toBeVisible();
+
+  // Terminbestätigung an Auftraggeberin und Ansprechpartner vor Ort, je eine eigene E-Mail
+  const mails = page.getByRole('region', { name: 'E-Mails' });
+  await expect(mails.getByRole('listitem')).toHaveCount(2);
+  await expect(mails).toContainText(`Wartet auf Versand Terminbestätigung an ${customerEmail}`);
+  await expect(mails).toContainText(`Wartet auf Versand Terminbestätigung an ${contactEmail}`);
+  await expect(page.getByText(`Terminbestätigung per E-Mail an ${contactEmail}`)).toBeVisible();
 
   // Zweiter Auftrag zur selben Zeit: Warnung, aber erlaubt
   await createJobForNewCustomer(page, `Nachbarin${stamp}`);

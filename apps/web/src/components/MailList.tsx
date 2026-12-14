@@ -5,6 +5,8 @@ import { MAIL_KIND_LABELS, MAIL_STATUS_LABELS, type Mail } from '../mails';
 function detail(mail: Mail): string | undefined {
   if (mail.status === 'sent' && mail.sentAt) return `am ${formatDateTime(mail.sentAt)}`;
   if (mail.status === 'failed') return mail.lastError;
+  if (mail.status === 'expired') return 'der Termin hatte schon begonnen';
+  if (mail.status === 'superseded') return 'durch eine neuere E-Mail, nicht gesendet';
   if (mail.status === 'queued' && mail.attempts > 0 && mail.nextAttemptAt) {
     return `nächster Versuch ${formatDateTime(mail.nextAttemptAt)}${mail.lastError ? ` (${mail.lastError})` : ''}`;
   }

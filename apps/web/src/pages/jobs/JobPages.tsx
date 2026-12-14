@@ -7,10 +7,12 @@ import {
   useJob,
   useJobHistory,
   useJobs,
+  useMails,
   useUpdateJob,
   type JobFilters,
 } from '../../api/queries';
 import { formatAddress, formatPhone } from '../../customers';
+import { MailList } from '../../components/MailList';
 import { MAIL_KIND_LABELS } from '../../mails';
 import { formatDateTime } from '../../format';
 import {
@@ -309,6 +311,29 @@ function historyText(entry: JobHistoryEntry): string {
   return `Status ${from} → ${to}${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
 }
 
+/** Alle E-Mails des Auftrags: Terminmails und Rechnungen. */
+function JobMails({ jobId }: { jobId: string }) {
+  const mails = useMails({ jobId });
+  return (
+    <section aria-label="E-Mails">
+      <h2>E-Mails</h2>
+      {mails.isPending ? (
+        <p role="status">E-Mails werden geladen …</p>
+      ) : mails.isError ? (
+        <p role="alert">Die E-Mails konnten nicht geladen werden.</p>
+      ) : mails.data.items.length > 0 ? (
+        <MailList items={mails.data.items} showKind />
+      ) : (
+        <p className="meta">
+          {mails.data.sendingEnabled
+            ? 'Noch keine E-Mails.'
+            : 'Der Mailversand ist noch nicht eingerichtet.'}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function History({ jobId }: { jobId: string }) {
   const history = useJobHistory(jobId);
   if (history.isPending) return <p role="status">Verlauf wird geladen …</p>;
@@ -385,6 +410,11 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
                     </a>
                   </>
                 )}
+                {job.siteContact.email && (
+                  <>
+                    , <a href={`mailto:${job.siteContact.email}`}>{job.siteContact.email}</a>
+                  </>
+                )}
               </>
             ) : (
               '–'
@@ -412,6 +442,8 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
 
       <h2>Rechnungen</h2>
       <JobInvoices jobId={job.id} />
+
+      <JobMails jobId={job.id} />
 
       <h2>Beschreibung</h2>
       <p className="notes">{job.description}</p>

@@ -85,14 +85,14 @@ export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
 export async function createJobForNewCustomer(
   page: Page,
   lastName: string,
-  customer: { email?: string } = {},
+  options: { email?: string; siteContact?: { name: string; email?: string } } = {},
 ): Promise<string> {
   const nav = page.getByRole('navigation', { name: 'Bereiche' });
   const field = (name: string) => page.getByRole('textbox', { name, exact: true });
   await nav.getByRole('link', { name: 'Kunden' }).click();
   await page.getByRole('link', { name: 'Neuer Kunde' }).click();
   await field('Nachname').fill(lastName);
-  if (customer.email) await field('E-Mail').fill(customer.email);
+  if (options.email) await field('E-Mail').fill(options.email);
   await field('Straße und Hausnummer').fill('Einsatzgasse 5');
   await field('PLZ').fill('2485');
   await field('Ort').fill('Testdorf');
@@ -107,6 +107,10 @@ export async function createJobForNewCustomer(
     .click();
   await page.getByRole('button', { name: /Neues Objekt an der Adresse des Auftraggebers/ }).click();
   await expect(page.getByRole('button', { name: 'Objekt ändern' })).toBeVisible();
+  if (options.siteContact) {
+    await field('Ansprechpartner vor Ort').fill(options.siteContact.name);
+    if (options.siteContact.email) await field('E-Mail vor Ort').fill(options.siteContact.email);
+  }
   await page.getByRole('combobox', { name: 'Problem' }).selectOption('kitchen');
   await field('Beschreibung').fill('Küchenabfluss rinnt langsam ab');
   await page.getByRole('button', { name: 'Speichern' }).click();

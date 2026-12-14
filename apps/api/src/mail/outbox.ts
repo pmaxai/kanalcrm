@@ -8,6 +8,14 @@ import type { MailKind } from './templates.js';
 type Mail = components['schemas']['Mail'];
 type Db = Kysely<Database> | Transaction<Database>;
 
+/** What the recipient of an appointment mail is told; instants as ISO strings. */
+export interface Appointment {
+  start: string;
+  end: string;
+  previousStart?: string;
+  previousEnd?: string;
+}
+
 export interface NewMail {
   kind: MailKind;
   recipient: string;
@@ -15,11 +23,17 @@ export interface NewMail {
   body: string;
   jobId: string;
   invoiceId?: string;
+  visitId?: string;
+  appointment?: Appointment;
+  /** Not sent from then on, e.g. once the appointment has begun */
+  expiresAt?: Date;
+  /** Not sent before, e.g. to let a quick correction replace it */
+  notBefore?: Date;
 }
 
-/** Where the audit entry goes: the invoice (later also the visit) the mail belongs to. */
+/** Where the audit entry goes: the invoice or the visit the mail belongs to. */
 export interface MailOwner {
-  entityType: 'invoice';
+  entityType: 'invoice' | 'visit';
   entityId: string;
   /** Shown in the job history, e.g. the invoice number */
   invoiceNumber?: string;
@@ -35,6 +49,7 @@ export function toMail(row: Selectable<OutgoingMailTable>): Mail {
     body: row.body,
     jobId: row.job_id,
     invoiceId: row.invoice_id,
+    visitId: row.visit_id,
     attempts: row.attempts,
     nextAttemptAt: row.status === 'queued' ? row.next_attempt_at.toISOString() : undefined,
     lastError: row.last_error,
@@ -64,7 +79,10 @@ export async function queueMail(
       body: mail.body,
       job_id: mail.jobId,
       invoice_id: mail.invoiceId ?? null,
-      next_attempt_at: now,
+      visit_id: mail.visitId ?? null,
+      appointment: mail.appointment ? JSON.stringify(mail.appointment) : null,
+      expires_at: mail.expiresAt ?? null,
+      next_attempt_at: mail.notBefore ?? now,
       created_by: actor,
       created_at: now,
       updated_at: now,
@@ -95,6 +113,10 @@ export async function loadMails(
   let select = db.selectFrom('outgoing_mail').selectAll();
   if (where.jobId) select = select.where('job_id', '=', where.jobId);
   if (where.invoiceId) select = select.where('invoice_id', '=', where.invoiceId);
-  const rows = await select.orderBy('created_at', 'desc').orderBy('id').limit(limit).execute();
+  const rows = await select
+    .orderBy('created_at', 'desc')
+    .orderBy('position', 'desc')
+    .limit(limit)
+    .execute();
   return rows.map(toMail);
 }
