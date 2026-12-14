@@ -1,6 +1,6 @@
 # API
 
-TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fastify-kysely.md)). Läuft im Stack hinter dem Reverse Proxy unter `/api`.
+TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fastify-kysely.md)). Läuft im Stack hinter dem Reverse Proxy unter `/api`. Aus demselben Image läuft der Worker, der E-Mails über Microsoft 365 verschickt ([ADR 0015](../../docs/adr/0015-mailversand-worker.md)).
 
 ## Endpunkte
 
@@ -47,6 +47,8 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `POST /invoices/{invoiceId}/cancel`                                          | Buchhaltung                                                        | Stornorechnung mit eigener Nummer und Grund; gibt die Abrechnung wieder frei                                              |
 | `POST /invoices/{invoiceId}/release`, `…/discard`                            | Dispatcher, Buchhaltung                                            | Entwurf aus dem Prüfkorb ausstellen oder verwerfen                                                                        |
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                      |
+| `GET /mails`                                                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | E-Mails mit Stand des Versands, optional `jobId` oder `invoiceId`; sagt, ob der Mailversand eingerichtet ist              |
+| `POST /invoices/{invoiceId}/mails`                                           | Dispatcher, Buchhaltung                                            | Rechnung noch einmal per E-Mail an eine Adresse; beim Ausstellen geht sie automatisch an den Rechnungsempfänger           |
 | `GET /technicians`                                                           | Admin, Dispatcher, Buchhaltung, Geschäftsführung                   | Benutzer mit der Rolle Techniker                                                                                          |
 | `GET /teams`, `POST /teams`, `PUT /teams/{teamId}`, `DELETE /teams/{teamId}` | Lesen Admin und Dispatcher, schreiben Admin                        | Teams als Vorlage für die Besetzung                                                                                       |
 
@@ -76,11 +78,19 @@ Den ersten Admin legt `CRM_INITIAL_ADMINS` fest (Benutzernamen, durch Komma getr
 
 Die vollständige Beschreibung steht im [Vertrag](../../packages/contracts/openapi.yaml).
 
+## Mailversand
+
+Wird eine Rechnung oder Stornorechnung ausgestellt, legt `src/mail/invoice-mail.ts` in derselben Transaktion eine E-Mail an die Adresse des Rechnungsempfängers in die Tabelle `outgoing_mail`, sofern es eine gibt und `MAIL_SENDER` gesetzt ist. Betreff und Text samt Signatur des Rechtsträgers entstehen dabei aus `src/mail/templates.ts`.
+
+Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails mit `FOR UPDATE SKIP LOCKED` (`src/mail/worker.ts`), hängt das PDF an und sendet über Microsoft Graph (`src/mail/graph.ts`). Vorübergehende Fehler wiederholt er nach 1, 2, 4, 8, 16, 32 und 60 Minuten, nach acht Versuchen ist die E-Mail fehlgeschlagen. Fehlertexte und Log enthalten nur Status und Fehlercode, nie Adressen oder Text.
+
 ## Aufbau
 
 | Datei           | Inhalt                                                 |
 | --------------- | ------------------------------------------------------ |
 | `src/main.ts`   | Start: Konfiguration, Migrationen, Server              |
+| `src/worker.ts` | Start des Workers für den Mailversand                  |
+| `src/mail/`     | Warteschlange, Mailtexte, Microsoft Graph              |
 | `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
 | `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
 | `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |
@@ -118,3 +128,13 @@ pnpm --filter @kanalcrm/api build      # Build nach dist/
 | `OIDC_ISSUER`                                  | nein    | Standard `https://<CRM_HOST>/auth/realms/kanalcrm`                 |
 | `OIDC_AUDIENCE`                                | nein    | Standard `crm-api`                                                 |
 | `PORT`, `HOST`, `LOG_LEVEL`                    | nein    | Standard 3000, 0.0.0.0, info                                       |
+| `MAIL_SENDER`                                  | nein    | Büro-Postfach für den Mailversand; leer = keine E-Mails            |
+
+Der Worker braucht die Datenbank wie die API, dazu:
+
+| Variable                                                 | Pflicht           | Bedeutung                                                            |
+| -------------------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
+| `MAIL_SENDER`                                            | nein              | Büro-Postfach; leer = der Worker sendet nichts                       |
+| `MAIL_TENANT_ID`, `MAIL_CLIENT_ID`, `MAIL_CLIENT_SECRET` | mit `MAIL_SENDER` | App-Registrierung in Entra ID, siehe `infra/README.md`               |
+| `MAIL_LOGIN_URL`, `MAIL_GRAPH_URL`                       | nein              | Nur für Tests gegen eine Attrappe; Standard sind Microsofts Adressen |
+| `WORKER_POLL_SECONDS`, `LOG_LEVEL`                       | nein              | Standard 5 Sekunden, info                                            |

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
+import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
@@ -28,9 +29,9 @@ const listQuery = z.object({
 
 export function registerInvoiceRoutes(
   app: FastifyInstance,
-  deps: { db: Kysely<Database>; clock: () => Date },
+  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings },
 ): void {
-  const { db, clock } = deps;
+  const { db, clock, mail } = deps;
 
   app.post<{ Reply: Invoice | Problem }>(
     '/visits/:visitId/invoice',
@@ -41,7 +42,7 @@ export function registerInvoiceRoutes(
       const actor = request.identity?.subject ?? 'unbekannt';
       const result = await db
         .transaction()
-        .execute((trx) => issueInvoiceForVisit(trx, params.visitId, actor, clock()));
+        .execute((trx) => issueInvoiceForVisit(trx, params.visitId, actor, clock(), mail));
       if (result === 'not-found') return sendProblem(reply, 404, 'Einsatz nicht gefunden');
       if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
       return reply.code(201).send(result);
@@ -137,7 +138,7 @@ export function registerInvoiceRoutes(
       const actor = request.identity?.subject ?? 'unbekannt';
       const result = await db
         .transaction()
-        .execute((trx) => cancelInvoice(trx, params.invoiceId, input.reason, actor, clock()));
+        .execute((trx) => cancelInvoice(trx, params.invoiceId, input.reason, actor, clock(), mail));
       if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
       return reply.code(201).send(result);
@@ -157,7 +158,7 @@ export function registerInvoiceRoutes(
         const actor = request.identity?.subject ?? 'unbekannt';
         const result = await db
           .transaction()
-          .execute((trx) => run(trx, params.invoiceId, actor, clock()));
+          .execute((trx) => run(trx, params.invoiceId, actor, clock(), mail));
         if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
         if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
         return reply.send(result);

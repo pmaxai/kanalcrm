@@ -1,21 +1,67 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(3000),
-  HOST: z.string().min(1).default('0.0.0.0'),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  CRM_HOST: z.string().min(1),
+/** Empty values in .env count as not set. */
+const optional = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value ? value : undefined));
+
+const databaseEnv = {
   PGHOST: z.string().min(1),
   PGPORT: z.coerce.number().int().positive().default(5432),
   PGDATABASE: z.string().min(1),
   PGUSER: z.string().min(1),
   PGPASSWORD: z.string().min(1),
+};
+
+const logLevel = z
+  .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+  .default('info');
+
+/** Mailbox the CRM sends from; empty switches mail sending off. */
+const mailSender = optional.pipe(z.email('keine gültige E-Mail-Adresse').optional());
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(3000),
+  HOST: z.string().min(1).default('0.0.0.0'),
+  LOG_LEVEL: logLevel,
+  CRM_HOST: z.string().min(1),
+  ...databaseEnv,
   OIDC_ISSUER: z.url().optional(),
   OIDC_JWKS_URL: z.url(),
   OIDC_AUDIENCE: z.string().min(1).default('crm-api'),
   /** Comma-separated usernames that become admin on sign-in while there is no admin yet */
   CRM_INITIAL_ADMINS: z.string().default(''),
+  MAIL_SENDER: mailSender,
 });
+
+const workerEnvSchema = z
+  .object({
+    LOG_LEVEL: logLevel,
+    ...databaseEnv,
+    MAIL_SENDER: mailSender,
+    /** App registration in Entra ID: directory (tenant) ID, application (client) ID, secret */
+    MAIL_TENANT_ID: optional,
+    MAIL_CLIENT_ID: optional,
+    MAIL_CLIENT_SECRET: optional,
+    /** Only for tests against a stand-in; production uses Microsoft's addresses. */
+    MAIL_LOGIN_URL: z.url().default('https://login.microsoftonline.com'),
+    MAIL_GRAPH_URL: z.url().default('https://graph.microsoft.com/v1.0'),
+    WORKER_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
+  })
+  .superRefine((env, ctx) => {
+    if (!env.MAIL_SENDER) return;
+    for (const name of ['MAIL_TENANT_ID', 'MAIL_CLIENT_ID', 'MAIL_CLIENT_SECRET'] as const) {
+      if (!env[name]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'nötig, wenn MAIL_SENDER gesetzt ist',
+        });
+      }
+    }
+  });
 
 export interface DatabaseConfig {
   host: string;
@@ -31,43 +77,72 @@ export interface OidcConfig {
   audience: string;
 }
 
+/** What the API knows about mail: whether it is on, and from which mailbox. No credentials. */
+export interface MailSettings {
+  sender: string | undefined;
+}
+
 export interface Config {
   port: number;
   host: string;
-  logLevel: z.infer<typeof envSchema>['LOG_LEVEL'];
+  logLevel: z.infer<typeof logLevel>;
   database: DatabaseConfig;
   oidc: OidcConfig;
   initialAdmins: ReadonlySet<string>;
+  mail: MailSettings;
+}
+
+export interface GraphConfig {
+  sender: string;
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
+  loginUrl: string;
+  graphUrl: string;
+}
+
+export interface WorkerConfig {
+  logLevel: z.infer<typeof logLevel>;
+  database: DatabaseConfig;
+  /** Undefined when mail sending is not set up */
+  graph: GraphConfig | undefined;
+  pollSeconds: number;
 }
 
 export class ConfigError extends Error {
   override name = 'ConfigError';
 }
 
-/**
- * Reads the configuration from environment variables and fails fast with a readable message.
- * The message names the variables but never contains their values.
- */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const result = envSchema.safeParse(env);
+/** The message names the variables but never contains their values. */
+function parse<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
+  const result = schema.safeParse(env);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.')}: ${issue.message}`,
     );
     throw new ConfigError(`Ungültige Konfiguration: ${problems.join('; ')}`);
   }
-  const e = result.data;
+  return result.data;
+}
+
+function database(e: z.infer<z.ZodObject<typeof databaseEnv>>): DatabaseConfig {
+  return {
+    host: e.PGHOST,
+    port: e.PGPORT,
+    database: e.PGDATABASE,
+    user: e.PGUSER,
+    password: e.PGPASSWORD,
+  };
+}
+
+/** Reads the configuration of the API from environment variables and fails fast with a readable message. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const e = parse(envSchema, env);
   return {
     port: e.PORT,
     host: e.HOST,
     logLevel: e.LOG_LEVEL,
-    database: {
-      host: e.PGHOST,
-      port: e.PGPORT,
-      database: e.PGDATABASE,
-      user: e.PGUSER,
-      password: e.PGPASSWORD,
-    },
+    database: database(e),
     oidc: {
       issuer: e.OIDC_ISSUER ?? `https://${e.CRM_HOST}/auth/realms/kanalcrm`,
       jwksUrl: e.OIDC_JWKS_URL,
@@ -78,5 +153,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         .map((name) => name.trim())
         .filter((name) => name.length > 0),
     ),
+    mail: { sender: e.MAIL_SENDER },
+  };
+}
+
+/** Reads the configuration of the worker; credentials for Microsoft 365 only it gets. */
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  const e = parse(workerEnvSchema, env);
+  return {
+    logLevel: e.LOG_LEVEL,
+    database: database(e),
+    graph: e.MAIL_SENDER
+      ? {
+          sender: e.MAIL_SENDER,
+          tenantId: e.MAIL_TENANT_ID ?? '',
+          clientId: e.MAIL_CLIENT_ID ?? '',
+          clientSecret: e.MAIL_CLIENT_SECRET ?? '',
+          loginUrl: e.MAIL_LOGIN_URL.replace(/\/+$/, ''),
+          graphUrl: e.MAIL_GRAPH_URL.replace(/\/+$/, ''),
+        }
+      : undefined,
+    pollSeconds: e.WORKER_POLL_SECONDS,
   };
 }

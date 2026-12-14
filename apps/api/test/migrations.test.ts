@@ -28,6 +28,7 @@ describe('database migrations', () => {
       '0011_invoices',
       '0012_invoice_cancellation',
       '0013_review_queue',
+      '0014_outgoing_mail',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

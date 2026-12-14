@@ -2,9 +2,11 @@ import type { Kysely, Selectable, Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
 import { percentOf } from '../billing/calculate.js';
+import type { MailSettings } from '../config.js';
 import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
+import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { addDays, validOn, viennaDate } from '../time.js';
@@ -144,6 +146,7 @@ export async function issueInvoiceForVisit(
   visitId: string,
   actor: string,
   now: Date,
+  mail: MailSettings,
 ): Promise<IssueResult> {
   const found = await billingForInvoice(trx, visitId);
   if (!found) return 'not-found';
@@ -335,18 +338,19 @@ export async function issueInvoiceForVisit(
     });
     return (await loadInvoice(trx, draft.id)) as Invoice;
   }
-  return issueDraft(trx, draft.id, actor, now);
+  return issueDraft(trx, draft.id, actor, now, mail);
 }
 
 /**
  * Gives a draft its number and makes it immutable (CLAUDE.md, rules 1 and 2): number, invoice date
- * and due date of the day it is issued.
+ * and due date of the day it is issued. Then it goes to the bill-to customer by mail, if possible.
  */
 export async function issueDraft(
   trx: Transaction<Database>,
   invoiceId: string,
   actor: string,
   now: Date,
+  mail: MailSettings,
 ): Promise<Invoice> {
   const draft = await trx
     .selectFrom('invoice')
@@ -387,6 +391,8 @@ export async function issueDraft(
     },
   });
   await settleJob(trx, draft.job_id, actor);
+  // Without an address or mail sending the invoice card says so; the PDF goes by post.
+  await queueInvoiceMail(trx, draft.id, { actor, now, mail });
   return (await loadInvoice(trx, draft.id)) as Invoice;
 }
 
@@ -415,10 +421,11 @@ export async function releaseInvoice(
   invoiceId: string,
   actor: string,
   now: Date,
+  mail: MailSettings,
 ): Promise<ReviewResult> {
   const row = await heldInvoice(trx, invoiceId);
   if (row === 'not-found' || 'conflict' in row) return row;
-  return issueDraft(trx, row.id, actor, now);
+  return issueDraft(trx, row.id, actor, now, mail);
 }
 
 /** Discard a held draft; it keeps no number, and the billing of the visit is free again. */

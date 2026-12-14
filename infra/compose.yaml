@@ -84,6 +84,8 @@ services:
       # Signaturschlüssel direkt bei Keycloak im privaten Netz, ohne Umweg über den Reverse Proxy.
       OIDC_JWKS_URL: http://keycloak:8080/auth/realms/kanalcrm/protocol/openid-connect/certs
       CRM_INITIAL_ADMINS: ${CRM_INITIAL_ADMINS:-}
+      # Nur das Postfach: Ob der Versand eingerichtet ist. Die Zugangsdaten bekommt nur der Worker.
+      MAIL_SENDER: ${MAIL_SENDER:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,6 +98,40 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+      start_period: 10s
+
+  # Verschickt E-Mails aus der Warteschlange über Microsoft 365. Gleiches Image wie die API, nur
+  # ausgehende Verbindungen, kein Port (ADR 0015). Ohne MAIL_SENDER wartet er, ohne zu senden.
+  worker:
+    image: ghcr.io/pmaxai/kanalcrm-api:${CRM_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    command: ['node', 'dist/worker.js']
+    environment:
+      PGHOST: postgres
+      PGDATABASE: crm
+      PGUSER: crm
+      PGPASSWORD: ${CRM_DB_PASSWORD}
+      MAIL_SENDER: ${MAIL_SENDER:-}
+      MAIL_TENANT_ID: ${MAIL_TENANT_ID:-}
+      MAIL_CLIENT_ID: ${MAIL_CLIENT_ID:-}
+      MAIL_CLIENT_SECRET: ${MAIL_CLIENT_SECRET:-}
+    depends_on:
+      # Die API migriert die Datenbank beim Start.
+      api:
+        condition: service_healthy
+    healthcheck:
+      # Der Worker schreibt bei jeder Runde eine Herzschlag-Datei.
+      test:
+        - CMD
+        - node
+        - -e
+        - "process.exit(Date.now() - require('fs').statSync('/tmp/kanalcrm-worker.alive').mtimeMs < 60000 ? 0 : 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
       start_period: 10s
 
   web:

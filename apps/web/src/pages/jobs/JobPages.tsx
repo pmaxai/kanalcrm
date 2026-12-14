@@ -11,6 +11,7 @@ import {
   type JobFilters,
 } from '../../api/queries';
 import { formatAddress, formatPhone } from '../../customers';
+import { MAIL_KIND_LABELS } from '../../mails';
 import { formatDateTime } from '../../format';
 import {
   ACTIVE_STATUSES,
@@ -290,6 +291,10 @@ function historyText(entry: JobHistoryEntry): string {
     return `Rechnung ${entry.invoiceNumber ?? ''} storniert mit Stornorechnung ${entry.cancellationNumber ?? ''}${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }
   if (entry.action === 'invoice_issued') return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt`;
+  if (entry.action === 'mail_queued') {
+    const what = entry.mailKind ? MAIL_KIND_LABELS[entry.mailKind] : 'E-Mail';
+    return `${what}${entry.invoiceNumber ? ` ${entry.invoiceNumber}` : ''} per E-Mail an ${entry.recipient ?? ''}`;
+  }
   if (entry.action === 'billing_recorded')
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'visit_cancelled') {

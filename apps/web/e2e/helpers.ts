@@ -82,12 +82,17 @@ export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
 }
 
 /** Legt eine erfundene Kundin und einen Auftrag an ihrer Adresse an und bleibt auf der Auftragskarte. */
-export async function createJobForNewCustomer(page: Page, lastName: string): Promise<string> {
+export async function createJobForNewCustomer(
+  page: Page,
+  lastName: string,
+  customer: { email?: string } = {},
+): Promise<string> {
   const nav = page.getByRole('navigation', { name: 'Bereiche' });
   const field = (name: string) => page.getByRole('textbox', { name, exact: true });
   await nav.getByRole('link', { name: 'Kunden' }).click();
   await page.getByRole('link', { name: 'Neuer Kunde' }).click();
   await field('Nachname').fill(lastName);
+  if (customer.email) await field('E-Mail').fill(customer.email);
   await field('Straße und Hausnummer').fill('Einsatzgasse 5');
   await field('PLZ').fill('2485');
   await field('Ort').fill('Testdorf');

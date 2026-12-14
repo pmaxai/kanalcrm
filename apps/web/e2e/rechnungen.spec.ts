@@ -21,7 +21,8 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await ensureDefaultLegalEntity(page);
   await createWebsitePriceList(page);
   const lastName = `Rechnungskundin${Date.now()}`;
-  const jobNumber = await createJobForNewCustomer(page, lastName);
+  const email = `kundin.${Date.now()}@example.test`;
+  const jobNumber = await createJobForNewCustomer(page, lastName, { email });
 
   // Einsatz planen und abrechnen: Montag 08:05 bis 09:10, 28 km = 310,90 €
   await page.getByRole('button', { name: 'Einsatz planen' }).click();
@@ -69,7 +70,14 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   ).toBeVisible();
   await expect(page.getByText(/IBAN AT61 1904 3002 3457 3201/)).toBeVisible();
 
-  // Das PDF zum Verschicken, bis der Mailversand steht
+  // Automatisch per E-Mail an den Kunden: Der Worker schickt sie über Microsoft 365 (im Test eine Attrappe).
+  const mails = page.getByRole('region', { name: 'E-Mail-Versand' });
+  await expect(mails.getByRole('listitem')).toHaveCount(1);
+  await expect(mails.getByRole('listitem')).toContainText(`Gesendet an ${email} – am `, {
+    timeout: 30_000,
+  });
+
+  // Das PDF zum Herunterladen, z. B. für den Postweg
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'PDF herunterladen' }).click();
   const download = await downloading;
@@ -98,6 +106,9 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await expect(
     page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Gesamtbetrag' }) }),
   ).toContainText('−310,90 €');
+  await expect(
+    page.getByRole('region', { name: 'E-Mail-Versand' }).getByRole('listitem'),
+  ).toContainText(`an ${email}`);
 
   await page.getByRole('link', { name: jobNumber }).click();
   await expect(page.getByText('Erledigt', { exact: true })).toBeVisible();

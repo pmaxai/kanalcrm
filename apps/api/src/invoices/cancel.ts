@@ -1,8 +1,10 @@
 import type { Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
+import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
+import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { viennaDate } from '../time.js';
 import { loadInvoice } from './issue.js';
 import { unsettleJob } from './settle.js';
@@ -22,6 +24,7 @@ export async function cancelInvoice(
   reason: string,
   actor: string,
   now: Date,
+  mail: MailSettings,
 ): Promise<CancelResult> {
   const original = await trx
     .selectFrom('invoice')
@@ -115,5 +118,6 @@ export async function cancelInvoice(
     },
   });
   await unsettleJob(trx, original.job_id, actor);
+  await queueInvoiceMail(trx, draft.id, { actor, now, mail });
   return (await loadInvoice(trx, draft.id)) as Invoice;
 }

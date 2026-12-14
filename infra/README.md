@@ -10,6 +10,7 @@ Alles, was auf der App-VM läuft: Docker Compose, Reverse Proxy, Datenbank, Logi
 | `postgres` | `postgres:18`                              | Datenbanken `crm` und `keycloak`, Sortierung de-AT                                | nein                 |
 | `keycloak` | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen) | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht                            | nur über `proxy`     |
 | `api`      | `ghcr.io/pmaxai/kanalcrm-api` (eigen)      | API des CRM unter `/api`, migriert die Datenbank beim Start                       | nur über `proxy`     |
+| `worker`   | `ghcr.io/pmaxai/kanalcrm-api` (eigen)      | Verschickt E-Mails aus der Warteschlange über Microsoft 365, nur ausgehend        | nein                 |
 | `web`      | `ghcr.io/pmaxai/kanalcrm-web` (eigen)      | Weboberfläche unter `/`, statische Dateien mit Content-Security-Policy            | nur über `proxy`     |
 
 ## Erstinstallation auf der App-VM
@@ -22,6 +23,34 @@ Voraussetzungen: Docker mit Compose-Plugin, git, und die VM ist über das VPN er
 4. Stammzertifikat verteilen: `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt kanalcrm-root.crt`. Die Datei kommt als Zertifikat-Profil in Mosyle und auf die Büro-PCs. Sie bleibt gleich, solange das Volume `caddy-data` erhalten bleibt.
 5. Keycloak einrichten: `https://<CRM_HOST>/auth/admin` mit dem Admin aus `.env` öffnen, im Realm `master` einen dauerhaften Admin anlegen und den ersten Admin löschen. Mitarbeiter im Realm `kanalcrm` anlegen; beim ersten Login richten sie die Zwei-Faktor-App ein.
 6. Erster Admin im CRM: Den eigenen Benutzernamen aus dem Realm `kanalcrm` in `.env` bei `CRM_INITIAL_ADMINS` eintragen und `./neustart.sh` ausführen. Bei der ersten Anmeldung unter `https://<CRM_HOST>/` bekommt dieses Konto die Rolle Admin, solange es noch keinen Admin gibt. Alle weiteren Rollen vergibt der Admin im Admin-Portal unter „Benutzer“.
+
+## Mailversand einrichten
+
+Das CRM sendet Rechnungen aus dem Büro-Postfach über Microsoft 365 ([ADR 0015](../docs/adr/0015-mailversand-worker.md)). Dafür braucht es eine App-Registrierung, die nur aus diesem einen Postfach senden darf. Solange `MAIL_SENDER` leer ist, verschickt das CRM nichts, und die Rechnungskarte sagt das.
+
+Im [Microsoft Entra Admin Center](https://entra.microsoft.com) mit einem Konto, das Anwendungen registrieren darf:
+
+1. „App-Registrierungen“ → „Neue Registrierung“: Name z. B. `KanalMax CRM Mailversand`, nur Konten in diesem Verzeichnis, keine Umleitungs-URI.
+2. Auf der Übersicht der App die **Verzeichnis-ID (Mandant)** nach `MAIL_TENANT_ID` und die **Anwendungs-ID (Client)** nach `MAIL_CLIENT_ID` in `.env` übernehmen.
+3. „Zertifikate & Geheimnisse“ → „Neuer geheimer Clientschlüssel“, Ablauf 12 Monate. Den **Wert** sofort nach `MAIL_CLIENT_SECRET` übernehmen; er wird nur einmal angezeigt. Ablaufdatum in den Kalender eintragen.
+4. Unter „API-Berechtigungen“ **nichts** hinzufügen. Eine dort erteilte Berechtigung `Mail.Send` gälte für alle Postfächer des Unternehmens.
+5. „Unternehmensanwendungen“ → die App öffnen und dort **Anwendungs-ID** und **Objekt-ID** notieren. Die Objekt-ID unterscheidet sich von der in den App-Registrierungen.
+
+In der Exchange Online PowerShell mit einem Exchange-Administrator (`Connect-ExchangeOnline`), Platzhalter ersetzen:
+
+```powershell
+New-ServicePrincipal -AppId <Anwendungs-ID> -ObjectId <Objekt-ID aus Unternehmensanwendungen> -DisplayName "KanalMax CRM Mailversand"
+New-ManagementScope -Name "KanalMax CRM Büro-Postfach" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<büro-postfach>'"
+New-ManagementRoleAssignment -App <Anwendungs-ID> -Role "Application Mail.Send" -CustomResourceScope "KanalMax CRM Büro-Postfach"
+Test-ServicePrincipalAuthorization -Identity <Anwendungs-ID> -Resource <büro-postfach>
+Test-ServicePrincipalAuthorization -Identity <Anwendungs-ID> -Resource <ein-anderes-postfach>
+```
+
+Der erste Test muss `InScope` `True` zeigen, der zweite `False`. Microsoft übernimmt die Berechtigung nach 30 Minuten bis 2 Stunden.
+
+Zum Schluss in `.env` `MAIL_SENDER` auf das Büro-Postfach setzen und `./neustart.sh` ausführen. Die erste Rechnung danach zeigt auf ihrer Karte „Gesendet an …“, und die E-Mail liegt in „Gesendete Elemente“ des Büro-Postfachs. Steht dort „Fehlgeschlagen“ oder „nächster Versuch“, nennt die Karte Status und Fehlercode von Microsoft, z. B. `403 ErrorAccessDenied` bei fehlender Berechtigung.
+
+Ausgehend braucht der Worker nur `login.microsoftonline.com` und `graph.microsoft.com` über HTTPS. Eingehend braucht der Mailversand nichts.
 
 ## Neustart und Update
 

@@ -156,6 +156,7 @@ function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
     [`GET /invoices/${invoice.id}`]: () => json(invoice),
     'GET /technicians': () => json({ items: [anna] }),
     'GET /teams': () => json({ items: [] }),
+    'GET /mails': () => json({ items: [], sendingEnabled: false }),
     ...routes,
   });
 }
@@ -567,5 +568,155 @@ describe('Prüfregeln', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText('Bitte einen Betrag wie 400,00 eingeben.')).toBeTruthy();
     expect(requests().some((r) => r.method === 'PUT')).toBe(false);
+  });
+});
+
+describe('E-Mail-Versand', () => {
+  const sent = {
+    id: '9c3a0000-0000-4000-8000-000000000401',
+    kind: 'invoice',
+    status: 'sent',
+    recipient: 'mia@example.test',
+    subject: 'Rechnung 2026-0001',
+    body: 'Text',
+    jobId: job.id,
+    invoiceId: invoice.id,
+    attempts: 1,
+    createdAt: '2026-12-14T10:00:00Z',
+    sentAt: '2026-12-14T10:00:30Z',
+  };
+  const failed = {
+    ...sent,
+    id: '9c3a0000-0000-4000-8000-000000000402',
+    status: 'failed',
+    recipient: 'alt@example.test',
+    lastError: 'Microsoft 365 hat die E-Mail abgelehnt (400 ErrorInvalidRecipients)',
+    sentAt: undefined,
+  };
+  const customer = {
+    id: job.billTo.id,
+    number: 10001,
+    type: 'private',
+    firstName: 'Mia',
+    lastName: 'Mieterin',
+    displayName: 'Mia Mieterin',
+    billingAddress: address,
+    phones: [],
+    email: 'mia@example.test',
+    collectiveInvoice: false,
+    purchaseOrderRequired: false,
+    contacts: [],
+    version: 1,
+    createdAt: '2026-12-10T08:00:00Z',
+    updatedAt: '2026-12-10T08:00:00Z',
+  };
+
+  it('zeigt gesendete und fehlgeschlagene E-Mails und sendet an die Adresse des Kunden', async () => {
+    let queued = false;
+    const { requests } = api(['accounting'], {
+      'GET /mails': () =>
+        json({
+          items: queued
+            ? [
+                {
+                  ...sent,
+                  id: '9c3a0000-0000-4000-8000-000000000403',
+                  status: 'queued',
+                  sentAt: undefined,
+                },
+                sent,
+                failed,
+              ]
+            : [sent, failed],
+          sendingEnabled: true,
+          sender: 'buero@example.test',
+        }),
+      [`GET /customers/${customer.id}`]: () => json(customer),
+      [`POST /invoices/${invoice.id}/mails`]: () => {
+        queued = true;
+        return json({ ...sent, status: 'queued' }, 201);
+      },
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'E-Mail-Versand' });
+    const items = await within(section).findAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Gesendet an mia@example.test – am 14.12.2026, 11:00',
+      'Fehlgeschlagen an alt@example.test – Microsoft 365 hat die E-Mail abgelehnt (400 ErrorInvalidRecipients)',
+    ]);
+    expect(
+      requests()
+        .find((r) => r.url.includes('/mails'))
+        ?.url.endsWith(`/mails?invoiceId=${invoice.id}`),
+    ).toBe(true);
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Per E-Mail senden' }));
+    const address = await within(section).findByRole('textbox', { name: 'E-Mail-Adresse' });
+    await waitFor(() => expect(address).toHaveProperty('value', 'mia@example.test'));
+    await userEvent.clear(address);
+    await userEvent.type(address, 'buchhaltung@example.test');
+    await userEvent.click(within(section).getByRole('button', { name: 'Senden' }));
+    await waitFor(() => expect(within(section).getAllByRole('listitem')).toHaveLength(3));
+    expect(within(section).getAllByRole('listitem')[0]?.textContent).toBe(
+      'Wartet auf Versand an mia@example.test',
+    );
+    const body = (await requests()
+      .find((r) => r.method === 'POST')
+      ?.json()) as { to: string };
+    expect(body).toEqual({ to: 'buchhaltung@example.test' });
+  });
+
+  it('sagt, wenn nichts per E-Mail hinausging oder der Versand nicht eingerichtet ist', async () => {
+    api(['dispatcher'], {
+      'GET /mails': () => json({ items: [], sendingEnabled: true, sender: 'buero@example.test' }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'E-Mail-Versand' });
+    expect((await within(section).findByRole('status')).textContent).toContain(
+      'keine E-Mail-Adresse',
+    );
+    expect(within(section).getByRole('button', { name: 'Per E-Mail senden' })).toBeTruthy();
+  });
+
+  it('bietet ohne eingerichteten Versand kein Senden an', async () => {
+    api(['accounting']);
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'E-Mail-Versand' });
+    expect((await within(section).findByRole('status')).textContent).toContain(
+      'Mailversand ist noch nicht eingerichtet',
+    );
+    expect(within(section).queryByRole('button', { name: 'Per E-Mail senden' })).toBeNull();
+  });
+
+  it('zeigt der Geschäftsführung den Versand ohne Knopf', async () => {
+    api(['management'], {
+      'GET /mails': () => json({ items: [sent], sendingEnabled: true }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'E-Mail-Versand' });
+    expect(await within(section).findByText(/an mia@example\.test/)).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: 'Per E-Mail senden' })).toBeNull();
+  });
+
+  it('nennt die E-Mail im Verlauf des Auftrags', async () => {
+    api(['dispatcher'], {
+      [`GET /jobs/${job.id}/history`]: () =>
+        json({
+          items: [
+            {
+              occurredAt: '2026-12-14T10:00:00Z',
+              actor: 'Erika Musterfrau',
+              action: 'mail_queued',
+              mailKind: 'invoice',
+              recipient: 'mia@example.test',
+              invoiceNumber: '2026-0001',
+            },
+          ],
+        }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    expect(
+      await screen.findByText(/Rechnung 2026-0001 per E-Mail an mia@example\.test/),
+    ).toBeTruthy();
   });
 });
