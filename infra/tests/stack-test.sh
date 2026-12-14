@@ -198,6 +198,11 @@ expect_eq "$(status_of -X PUT -H "Authorization: Bearer $user_token" -H 'Content
   --data '{"amountCents":1}' \
   "$base/api/legal-entities/00000000-0000-4000-8000-000000000000/external-revenues/2026")" "403" \
   "Ohne Rolle Admin kein Umsatz außerhalb des CRM"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/collective-invoices/pending?month=2026-12")" "403" \
+  "Ohne passende Rolle keine Sammelrechnungen"
+expect_eq "$(status_of -X POST -H "Authorization: Bearer $user_token" -H 'Content-Type: application/json' \
+  --data '{}' "$base/api/collective-invoices")" "403" \
+  "Ohne Rolle Buchhaltung keine neue Sammelrechnung"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-rules")" "403" \
   "Ohne passende Rolle keine Prüfregeln"
 

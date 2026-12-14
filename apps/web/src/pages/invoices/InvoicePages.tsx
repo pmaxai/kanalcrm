@@ -31,6 +31,7 @@ import {
   type InvoiceSummary,
 } from '../../invoices';
 import { formatDate } from '../../legalEntities';
+import { monthLabel } from '../../accountingExport';
 import { centsToInput, formatEuro, parseEuro } from '../../money';
 import { isoToVienna } from '../../viennaTime';
 import { hasRole } from '../../roles';
@@ -74,12 +75,17 @@ function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boo
             <th scope="row">
               <Link to={`/rechnungen/${invoice.id}`}>{invoice.number ?? 'Entwurf'}</Link>
               {invoice.kind === 'cancellation' && <span className="badge">Storno</span>}
+              {invoice.billingMonth && <span className="badge">Sammelrechnung</span>}
             </th>
             <td>{invoice.issueDate ? formatDate(invoice.issueDate) : '–'}</td>
             <td>{invoice.recipientName}</td>
             {showJob && (
               <td>
-                <Link to={`/auftraege/${invoice.jobId}`}>{invoice.jobNumber}</Link>
+                {invoice.jobId ? (
+                  <Link to={`/auftraege/${invoice.jobId}`}>{invoice.jobNumber}</Link>
+                ) : (
+                  `${monthLabel(invoice.billingMonth ?? '')}, ${invoice.sectionCount ?? 0} Einsätze`
+                )}
               </td>
             )}
             <td>{formatEuro(invoice.grossTotalCents)}</td>
@@ -167,7 +173,7 @@ function DownloadPdf({ invoice }: { invoice: Invoice }) {
   const api = useApi();
   return (
     <PdfButton
-      fileName={`${INVOICE_KIND_LABELS[invoice.kind]}-${invoice.number ?? ''}.pdf`}
+      fileName={`${invoiceTitle(invoice).replace(/\s+/g, '-')}.pdf`}
       load={() =>
         api.GET('/invoices/{invoiceId}/pdf', {
           params: { path: { invoiceId: invoice.id } },
@@ -326,7 +332,8 @@ function CancelInvoice({ invoice }: { invoice: Invoice }) {
 
 /** Adresse vorbelegt mit der aktuellen des Rechnungsempfängers. */
 function SendMailForm({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
-  const job = useJob(invoice.jobId);
+  // A collective invoice: all its jobs share the bill-to customer.
+  const job = useJob(invoice.jobId ?? invoice.sections?.[0]?.jobId ?? '');
   const customer = useCustomer(job.data?.billTo.id ?? '');
   const [to, setTo] = useState<string>();
   const send = useSendInvoiceMail(invoice);
@@ -665,12 +672,23 @@ export function InvoicePage() {
           <dl className="details">
             <dt>Rechnungsdatum</dt>
             <dd>{data.issueDate ? formatDate(data.issueDate) : '–'}</dd>
-            <dt>Leistungsdatum</dt>
-            <dd>{formatDate(data.serviceDate)}</dd>
-            <dt>Auftrag</dt>
-            <dd>
-              <Link to={`/auftraege/${data.jobId}`}>{data.jobNumber}</Link>
-            </dd>
+            {data.billingMonth ? (
+              <>
+                <dt>Abrechnungsmonat</dt>
+                <dd>{monthLabel(data.billingMonth)}</dd>
+                <dt>Einsätze</dt>
+                <dd>{data.sections?.length ?? 0}</dd>
+              </>
+            ) : (
+              <>
+                <dt>Leistungsdatum</dt>
+                <dd>{formatDate(data.serviceDate)}</dd>
+                <dt>Auftrag</dt>
+                <dd>
+                  <Link to={`/auftraege/${data.jobId}`}>{data.jobNumber}</Link>
+                </dd>
+              </>
+            )}
             {data.purchaseOrderNumber && (
               <>
                 <dt>Bestellnummer</dt>
@@ -697,16 +715,49 @@ export function InvoicePage() {
             <th scope="col">Betrag</th>
           </tr>
         </thead>
-        <tbody>
-          {data.lineItems.map((item, index) => (
-            <tr key={index}>
-              <th scope="row">{item.description}</th>
-              <td>{item.quantity}</td>
-              <td>{formatEuro(item.unitPriceCents)}</td>
-              <td>{formatEuro(item.amountCents)}</td>
-            </tr>
-          ))}
-        </tbody>
+        {data.sections ? (
+          data.sections.map((section) => (
+            <tbody
+              key={section.visitId}
+              aria-label={`Einsatz am ${formatDate(section.serviceDate)}`}
+            >
+              <tr className="section-heading">
+                <th scope="rowgroup" colSpan={4}>
+                  {formatDate(section.serviceDate)} ·{' '}
+                  <Link to={`/auftraege/${section.jobId}`}>Auftrag {section.jobNumber}</Link>
+                  {section.unit && ` · ${section.unit}`}
+                  {section.purchaseOrderNumber && ` · Bestellnummer ${section.purchaseOrderNumber}`}
+                  {section.client && ` · Im Auftrag von ${section.client.name}`}
+                </th>
+              </tr>
+              {section.lineItems.map((item, index) => (
+                <tr key={index}>
+                  <th scope="row">{item.description}</th>
+                  <td>{item.quantity}</td>
+                  <td>{formatEuro(item.unitPriceCents)}</td>
+                  <td>{formatEuro(item.amountCents)}</td>
+                </tr>
+              ))}
+              <tr className="subtotal">
+                <th scope="row" colSpan={3}>
+                  Zwischensumme netto
+                </th>
+                <td>{formatEuro(section.netTotalCents)}</td>
+              </tr>
+            </tbody>
+          ))
+        ) : (
+          <tbody>
+            {data.lineItems.map((item, index) => (
+              <tr key={index}>
+                <th scope="row">{item.description}</th>
+                <td>{item.quantity}</td>
+                <td>{formatEuro(item.unitPriceCents)}</td>
+                <td>{formatEuro(item.amountCents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        )}
         <tfoot>
           {data.vat.ratePercent > 0 && (
             <>

@@ -541,6 +541,15 @@ export function registerJobRoutes(
               eb('a.entity_type', 'in', ['visit', 'invoice']),
               eb(sql<string>`a.changes->>'jobId'`, '=', params.jobId),
             ]),
+            // A collective invoice names all its jobs.
+            eb.and([
+              eb('a.entity_type', '=', 'invoice'),
+              eb(
+                sql<boolean>`a.changes->'jobIds' @> jsonb_build_array(${params.jobId}::text)`,
+                '=',
+                true,
+              ),
+            ]),
           ]),
         )
         .orderBy('a.id')

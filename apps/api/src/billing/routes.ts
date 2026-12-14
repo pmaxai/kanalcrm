@@ -72,6 +72,7 @@ async function selectVisit(db: Db, visitId: string, lock = false) {
   let select = db
     .selectFrom('visit as v')
     .innerJoin('job as j', 'j.id', 'v.job_id')
+    .innerJoin('customer as c', 'c.id', 'j.bill_to_id')
     .select([
       'v.id',
       'v.job_id',
@@ -87,9 +88,10 @@ async function selectVisit(db: Db, visitId: string, lock = false) {
       'j.status as job_status',
       'j.bill_to_id',
       'j.created_at as job_created_at',
+      'c.collective_invoice',
     ])
     .where('v.id', '=', visitId);
-  if (lock) select = select.forUpdate();
+  if (lock) select = select.forUpdate('v').forUpdate('j');
   return select.executeTakeFirst();
 }
 
@@ -114,14 +116,31 @@ async function visitFor(db: Db, visitId: string, user: User, lock = false) {
 
 type VisitRow = NonNullable<Awaited<ReturnType<typeof selectVisit>>>;
 
-/** The valid invoice of a visit, if there is one: it freezes the billing. */
+/** Statuses of an invoice that still counts for its visits. */
+export const VALID_INVOICE = ['draft', 'in_review', 'issued'] as const;
+
+/**
+ * The valid invoice of a visit, if there is one: its own or the collective invoice it is a
+ * section of. It freezes the billing.
+ */
 export async function invoiceOfVisit(db: Db, visitId: string) {
   const row = await db
     .selectFrom('invoice')
     .select(['id', 'kind', 'status', 'number', 'issue_date'])
-    .where('visit_id', '=', visitId)
+    .where((eb) =>
+      eb.or([
+        eb('visit_id', '=', visitId),
+        eb.exists(
+          eb
+            .selectFrom('invoice_section as s')
+            .select('s.invoice_id')
+            .whereRef('s.invoice_id', '=', 'invoice.id')
+            .where('s.visit_id', '=', visitId),
+        ),
+      ]),
+    )
     .where('kind', '=', 'invoice')
-    .where('status', 'in', ['draft', 'in_review', 'issued'])
+    .where('status', 'in', [...VALID_INVOICE])
     .executeTakeFirst();
   return (
     row &&
@@ -163,6 +182,7 @@ async function loadBilling(db: Db, visit: VisitRow): Promise<VisitBilling> {
   const base = {
     visitId: visit.id,
     recorded,
+    ...(visit.collective_invoice ? { collectiveInvoice: true } : {}),
     customItems,
     version: visit.version,
     ...(invoice ? { invoice } : {}),

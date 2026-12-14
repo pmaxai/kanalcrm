@@ -204,6 +204,7 @@ export async function exportZip(
       'i.due_date',
       'i.recipient',
       'i.job_number',
+      'i.billing_month',
       'i.net_total_cents',
       'i.vat_cents',
       'i.gross_total_cents',
@@ -214,6 +215,27 @@ export async function exportZip(
     .orderBy('i.issue_date')
     .orderBy('i.number')
     .execute();
+  // A collective invoice names the jobs of its sections.
+  const sections = invoiceRows.length
+    ? await db
+        .selectFrom('invoice_section')
+        .select(['invoice_id', 'job_number'])
+        .where(
+          'invoice_id',
+          'in',
+          invoiceRows.map((invoice) => invoice.id),
+        )
+        .orderBy('position')
+        .execute()
+    : [];
+  const jobNumbersOf = (invoiceId: string) =>
+    [
+      ...new Set(
+        sections
+          .filter((section) => section.invoice_id === invoiceId)
+          .map((section) => section.job_number),
+      ),
+    ].join(', ');
   const invoices: ExportedInvoice[] = invoiceRows.map((invoice) => {
     const recipient = invoice.recipient as { name: string; customerNumber?: number };
     const vat = invoice.vat as { status: string; ratePercent: number };
@@ -225,7 +247,8 @@ export async function exportZip(
       dueDate: invoice.due_date,
       customerNumber: recipient.customerNumber,
       customerName: recipient.name,
-      jobNumber: invoice.job_number,
+      jobNumber: invoice.job_number ?? jobNumbersOf(invoice.id),
+      collective: invoice.billing_month !== null,
       netCents: invoice.net_total_cents,
       vatCents: invoice.vat_cents,
       grossCents: invoice.gross_total_cents,

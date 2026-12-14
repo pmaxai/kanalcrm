@@ -1,8 +1,8 @@
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
-import { formatDate, formatEuro } from '../format.js';
+import { formatDate, formatEuro, formatMonth } from '../format.js';
 import { queueMail } from './outbox.js';
 import { templateFor } from './template-routes.js';
 import { compose, greeting, type MailKind } from './templates.js';
@@ -30,7 +30,11 @@ export async function queueInvoiceMail(
 ): Promise<InvoiceMailResult> {
   const invoice = await trx
     .selectFrom('invoice as i')
-    .innerJoin('job as j', 'j.id', 'i.job_id')
+    // A collective invoice has no job of its own; its first section names the bill-to customer.
+    .leftJoin('invoice_section as s0', (join) =>
+      join.onRef('s0.invoice_id', '=', 'i.id').on('s0.position', '=', 0),
+    )
+    .innerJoin('job as j', (join) => join.on(sql<boolean>`j.id = coalesce(i.job_id, s0.job_id)`))
     .innerJoin('customer as c', 'c.id', 'j.bill_to_id')
     .leftJoin('invoice as o', 'o.id', 'i.cancels_invoice_id')
     .select([
@@ -43,6 +47,7 @@ export async function queueInvoiceMail(
       'i.gross_total_cents',
       'i.job_id',
       'i.job_number',
+      'i.billing_month',
       'i.seller',
       'i.service_location',
       'o.number as cancels_number',
@@ -61,7 +66,19 @@ export async function queueInvoiceMail(
   const recipient = options.to ?? invoice.email;
   if (!recipient) return 'no-address';
 
-  const kind: MailKind = invoice.kind === 'cancellation' ? 'cancellation_invoice' : 'invoice';
+  const sections = await trx
+    .selectFrom('invoice_section')
+    .select(['job_number'])
+    .where('invoice_id', '=', invoice.id)
+    .orderBy('position')
+    .execute();
+  const jobNumbers = [...new Set(sections.map((section) => section.job_number))].join(', ');
+  const kind: MailKind =
+    invoice.kind === 'cancellation'
+      ? 'cancellation_invoice'
+      : invoice.billing_month
+        ? 'collective_invoice'
+        : 'invoice';
   const values: Record<string, string> = {
     anrede: greeting(invoice),
     rechnungsnummer: invoice.number,
@@ -70,8 +87,15 @@ export async function queueInvoiceMail(
     faellig: invoice.due_date ? formatDate(invoice.due_date) : '',
     leistungsdatum: formatDate(invoice.service_date),
     leistungsort: placeText(invoice.service_location as ServiceLocation),
-    auftragsnummer: invoice.job_number,
+    auftragsnummer: invoice.job_number ?? jobNumbers,
     stornierte_rechnung: invoice.cancels_number ?? '',
+    ...(invoice.billing_month
+      ? {
+          abrechnungsmonat: formatMonth(invoice.billing_month),
+          einsaetze: String(sections.length),
+          auftragsnummern: jobNumbers,
+        }
+      : {}),
   };
   const template = await templateFor(trx, kind);
   const { subject, body } = compose(template, values, invoice.seller as Seller);

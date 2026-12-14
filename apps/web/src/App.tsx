@@ -11,6 +11,7 @@ import { InvoiceListPage, InvoicePage, ReviewQueuePage } from './pages/invoices/
 import { MailTemplatesPage } from './pages/MailTemplatesPage';
 import { DunningPage, DunningSettingsPage } from './pages/dunning/DunningPages';
 import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportPages';
+import { CollectiveInvoicePage } from './pages/collective/CollectiveInvoicePage';
 import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
@@ -66,6 +67,9 @@ export function App() {
             )}
             {hasRole(roles, 'accounting', 'management') && (
               <NavLink to="/mahnungen">Mahnungen</NavLink>
+            )}
+            {hasRole(roles, 'accounting', 'management') && (
+              <NavLink to="/sammelrechnungen">Sammelrechnungen</NavLink>
             )}
             {hasRole(roles, 'accounting', 'management') && <NavLink to="/export">Export</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
@@ -129,6 +133,14 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <DunningSettingsPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/sammelrechnungen"
+              element={
+                <RequireRole roles={roles} allowed={['accounting', 'management']}>
+                  <CollectiveInvoicePage />
                 </RequireRole>
               }
             />

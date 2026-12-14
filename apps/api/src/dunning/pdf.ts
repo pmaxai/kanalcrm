@@ -68,7 +68,7 @@ export async function renderNoticePdf(notice: NoticeForPdf): Promise<Buffer> {
       ...(notice.recipient.customerNumber !== undefined
         ? [['Kundennummer', String(notice.recipient.customerNumber)] as [string, string]]
         : []),
-      ['Auftrag', notice.jobNumber],
+      ...(notice.jobNumber ? [['Auftrag', notice.jobNumber] as [string, string]] : []),
     ],
   });
 

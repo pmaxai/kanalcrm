@@ -198,6 +198,67 @@ describe('Abrechnung am Einsatz', () => {
     ).toBeTruthy();
   });
 
+  it('verweist bei Kunden mit Sammelrechnung auf die Sammelrechnung, nur die Buchhaltung stellt einzeln aus', async () => {
+    const collective = { ...recorded, collectiveInvoice: true };
+    api(['dispatcher'], collective);
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    expect(
+      (await within(section).findByText(/^Kommt in die Sammelrechnung seines Monats/)).textContent,
+    ).toBe(
+      'Kommt in die Sammelrechnung seines Monats; die Buchhaltung stellt sie unter „Sammelrechnungen“ aus.',
+    );
+    expect(within(section).queryByRole('button', { name: 'Rechnung erstellen' })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Einzelrechnung ausstellen' })).toBeNull();
+  });
+
+  it('lässt die Buchhaltung nach Rückfrage eine Einzelrechnung statt Sammelrechnung ausstellen', async () => {
+    const collective = { ...recorded, collectiveInvoice: true };
+    const { requests } = api(['accounting'], collective, {
+      [`POST /visits/${visit.id}/invoice`]: () =>
+        json(
+          {
+            id: '9c3a0000-0000-4000-8000-0000000005f1',
+            kind: 'invoice',
+            status: 'issued',
+            number: '2026-0009',
+            legalEntityId: job.legalEntity.id,
+            seller: { name: 'Beispiel Kanalservice e.U.', address: job.property.address },
+            recipient: { name: 'Mia Mieterin', address: job.property.address },
+            serviceLocation: { address: job.property.address },
+            jobId: job.id,
+            jobNumber: job.number,
+            visitId: visit.id,
+            serviceDate: '2026-12-14',
+            lineItems: [],
+            netTotalCents: 32380,
+            vatCents: 0,
+            grossTotalCents: 32380,
+            vat: { status: 'small_business', ratePercent: 0 },
+            createdAt: '2026-12-14T10:00:00Z',
+          },
+          201,
+        ),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Abrechnung' });
+    expect(within(section).queryByRole('button', { name: 'Rechnung erstellen' })).toBeNull();
+    await userEvent.click(
+      await within(section).findByRole('button', { name: 'Einzelrechnung ausstellen' }),
+    );
+    const confirm = within(section).getByRole('group', { name: 'Einzelrechnung ausstellen' });
+    expect(confirm.textContent).toContain('Der Einsatz fällt dann aus der Sammelrechnung.');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Einzelrechnung bestätigen' }),
+    );
+    await waitFor(() => expect(requests().some((r) => r.method === 'POST')).toBe(true));
+    expect(
+      await requests()
+        .find((r) => r.method === 'POST')
+        ?.json(),
+    ).toEqual({ single: true });
+  });
+
   it('prüft Beträge vor dem Senden und zeigt Ablehnungen des Servers', async () => {
     const { requests } = api(['dispatcher'], recorded, {
       [`PUT /visits/${visit.id}/billing`]: () =>

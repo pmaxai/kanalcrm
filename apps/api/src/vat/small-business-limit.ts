@@ -1,5 +1,6 @@
 import type { Kysely, Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
+import { percentOf } from '../billing/calculate.js';
 import type { Database } from '../db/schema.js';
 import { formatDate, formatEuro } from '../format.js';
 import { validOn } from '../time.js';
@@ -20,7 +21,10 @@ export const TOLERANCE_CENTS = 6_050_000;
 export const NOTICE_CENTS = 4_400_000;
 
 export interface AnnualRevenue {
-  /** Issued invoices and cancellation invoices of the year by service date, gross */
+  /**
+   * Issued invoices and cancellation invoices of the year by service date, gross. A collective
+   * invoice counts each visit on its own date, with VAT at the invoice's rate on its subtotal.
+   */
   crmCents: number;
   externalCents: number;
   totalCents: number;
@@ -31,21 +35,37 @@ export async function annualRevenue(
   legalEntityId: string,
   year: number,
 ): Promise<AnnualRevenue> {
-  const crm = await db
+  const single = await db
     .selectFrom('invoice')
     .select((eb) => eb.fn.coalesce(eb.fn.sum<string>('gross_total_cents'), eb.lit(0)).as('cents'))
     .where('legal_entity_id', '=', legalEntityId)
     .where('number', 'is not', null)
+    .where('billing_month', 'is', null)
     .where('service_date', '>=', `${year}-01-01`)
     .where('service_date', '<=', `${year}-12-31`)
     .executeTakeFirstOrThrow();
+  const sections = await db
+    .selectFrom('invoice_section as s')
+    .innerJoin('invoice as i', 'i.id', 's.invoice_id')
+    .select(['s.net_cents', 'i.vat'])
+    .where('i.legal_entity_id', '=', legalEntityId)
+    .where('i.number', 'is not', null)
+    .where('s.service_date', '>=', `${year}-01-01`)
+    .where('s.service_date', '<=', `${year}-12-31`)
+    .execute();
+  // Cancellations carry negative subtotals; the same rounding with the sign keeps them exact.
+  const collectiveCents = sections.reduce((sum, section) => {
+    const rate = (section.vat as { ratePercent: number }).ratePercent;
+    const net = Math.abs(section.net_cents);
+    return sum + Math.sign(section.net_cents) * (net + percentOf(net, rate));
+  }, 0);
   const external = await db
     .selectFrom('external_revenue')
     .select('amount_cents')
     .where('legal_entity_id', '=', legalEntityId)
     .where('year', '=', year)
     .executeTakeFirst();
-  const crmCents = Number(crm.cents);
+  const crmCents = Number(single.cents) + collectiveCents;
   const externalCents = external?.amount_cents ?? 0;
   return { crmCents, externalCents, totalCents: crmCents + externalCents };
 }
@@ -114,9 +134,9 @@ export async function checkSmallBusinessLimit(
   trx: Transaction<Database>,
   invoice: {
     legalEntityId: string;
-    serviceDate: string;
-    grossCents: number;
     vatStatus: string;
+    /** Gross amounts by service date; a collective invoice has one per visit */
+    amounts: { serviceDate: string; grossCents: number }[];
     /** From the review queue: the held draft keeps its VAT and must be created again */
     held?: boolean;
   },
@@ -128,11 +148,28 @@ export async function checkSmallBusinessLimit(
     .where('id', '=', invoice.legalEntityId)
     .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
-  const year = Number(invoice.serviceDate.slice(0, 4));
   const again = invoice.held
     ? ' Diese Rechnung bitte danach im Prüfkorb verwerfen und aus der Abrechnung neu erstellen.'
     : '';
-  const previous = await annualRevenue(trx, invoice.legalEntityId, year - 1);
+  const years = [
+    ...new Set(invoice.amounts.map((amount) => Number(amount.serviceDate.slice(0, 4)))),
+  ];
+  for (const year of years.sort()) {
+    const inYear = invoice.amounts.filter((amount) => amount.serviceDate.startsWith(`${year}-`));
+    const refused = await checkYear(trx, invoice.legalEntityId, year, inYear, again);
+    if (refused) return refused;
+  }
+  return undefined;
+}
+
+async function checkYear(
+  trx: Transaction<Database>,
+  legalEntityId: string,
+  year: number,
+  amounts: { serviceDate: string; grossCents: number }[],
+  again: string,
+): Promise<{ conflict: string; detail: string } | undefined> {
+  const previous = await annualRevenue(trx, legalEntityId, year - 1);
   if (previous.totalCents > LIMIT_CENTS) {
     return {
       conflict: 'Keine Kleinunternehmerregelung',
@@ -143,8 +180,9 @@ export async function checkSmallBusinessLimit(
         `Rechnung mit 20 % hinaus.${again}`,
     };
   }
-  const current = await annualRevenue(trx, invoice.legalEntityId, year);
-  const total = current.totalCents + invoice.grossCents;
+  const current = await annualRevenue(trx, legalEntityId, year);
+  const total = current.totalCents + amounts.reduce((sum, amount) => sum + amount.grossCents, 0);
+  const firstDate = amounts.map((amount) => amount.serviceDate).sort()[0] ?? `${year}-01-01`;
   if (total > TOLERANCE_CENTS) {
     return {
       conflict: 'Kleinunternehmergrenze überschritten',
@@ -152,7 +190,7 @@ export async function checkSmallBusinessLimit(
         `Mit dieser Rechnung läge der Jahresumsatz ${year} bei ${formatEuro(total)} und damit ` +
         `über ${formatEuro(TOLERANCE_CENTS)}. Ab dieser Rechnung gilt Umsatzsteuerpflicht. Bitte ` +
         `den Admin, beim Rechtsträger die Regelbesteuerung ab dem Leistungsdatum ` +
-        `${formatDate(invoice.serviceDate)} einzutragen; dann geht die Rechnung mit 20 % hinaus.${again}`,
+        `${formatDate(firstDate)} einzutragen; dann geht die Rechnung mit 20 % hinaus.${again}`,
     };
   }
   return undefined;

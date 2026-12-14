@@ -631,14 +631,12 @@ describe('Rechnungen', () => {
       const all = [
         { key: 'amount_threshold' as const, enabled: true, thresholdCents: 40000 },
         { key: 'custom_items' as const, enabled: true },
-        { key: 'collective_invoice' as const, enabled: true },
         { key: 'purchase_order_missing' as const, enabled: true },
         { key: 'no_success_with_items' as const, enabled: true },
       ];
       const facts = {
         grossTotalCents: 39999,
         lineKinds: ['flat_rate'],
-        collectiveInvoice: false,
         purchaseOrderRequired: false,
         purchaseOrderNumber: null,
       };
@@ -650,22 +648,16 @@ describe('Rechnungen', () => {
         reviewReasons(all, {
           ...facts,
           lineKinds: ['no_success', 'custom'],
-          collectiveInvoice: true,
           purchaseOrderRequired: true,
         }).map((reason) => reason.rule),
-      ).toEqual([
-        'custom_items',
-        'collective_invoice',
-        'purchase_order_missing',
-        'no_success_with_items',
-      ]);
+      ).toEqual(['custom_items', 'purchase_order_missing', 'no_success_with_items']);
       expect(
         reviewReasons(all, { ...facts, purchaseOrderRequired: true, purchaseOrderNumber: 'B-1' }),
       ).toEqual([]);
       expect(
         reviewReasons(
           all.map((rule) => ({ ...rule, enabled: false })),
-          { ...facts, grossTotalCents: 99999, lineKinds: ['custom'], collectiveInvoice: true },
+          { ...facts, grossTotalCents: 99999, lineKinds: ['custom'] },
         ),
       ).toEqual([]);
     });
@@ -787,20 +779,16 @@ describe('Rechnungen', () => {
       expect((await as('dispatcher', 'PUT', '/review-rules', { items: [] })).statusCode).toBe(403);
     });
 
-    it('prüft Sammelrechnung und verpflichtende Bestellnummer', async () => {
+    it('prüft die verpflichtende Bestellnummer', async () => {
       // Die Bestellnummer wurde erst nach der Auftragsanlage verpflichtend.
       const jobId = await newJob({ clientId: managerId, billToId: managerId });
       await as('dispatcher', 'PUT', `/customers/${managerId}`, {
         ...verwaltung,
-        collectiveInvoice: true,
         purchaseOrderRequired: true,
         version: 1,
       });
       const draft = (await invoiceFor(await billedVisit(jobId))).json() as Held;
-      expect(draft.reviewReasons?.map((reason) => reason.rule)).toEqual([
-        'collective_invoice',
-        'purchase_order_missing',
-      ]);
+      expect(draft.reviewReasons?.map((reason) => reason.rule)).toEqual(['purchase_order_missing']);
       expect((await as('management', 'POST', `/invoices/${draft.id}/release`)).statusCode).toBe(
         403,
       );

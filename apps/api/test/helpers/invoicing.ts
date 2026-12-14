@@ -62,6 +62,16 @@ export const firma = {
   contacts: [],
 };
 
+export interface VisitOptions {
+  /** "YYYY-MM-DD", a weekday */
+  day?: string;
+  propertyId?: string;
+  unitId?: string;
+  /** Who ordered, if not the bill-to customer */
+  clientId?: string;
+  purchaseOrderNumber?: string;
+}
+
 export interface Invoicing {
   database: TestDatabase;
   app: FastifyInstance;
@@ -70,8 +80,16 @@ export interface Invoicing {
   setNow: (now: Date) => void;
   now: () => Date;
   customer: (input: object) => Promise<string>;
-  /** A visit on Montag, 14.12.2026 with recorded billing of 310,90 €, ready for its invoice */
-  billedVisit: (customerId?: string) => Promise<{ jobId: string; visitId: string }>;
+  /** The property of every job unless a test names another */
+  propertyId: string;
+  /**
+   * A visit with recorded billing of 310,90 €, ready for its invoice: by default on Montag,
+   * 14.12.2026, for Mia at the default property; on another weekday it costs the same.
+   */
+  billedVisit: (
+    customerId?: string,
+    options?: VisitOptions,
+  ) => Promise<{ jobId: string; visitId: string }>;
   /** Issues an invoice of 310,90 € (Montag, 14.12.2026) for a customer, by default Mia */
   issuedInvoice: (customerId?: string) => Promise<{
     id: string;
@@ -118,11 +136,14 @@ export async function startInvoicing(
     (await as('dispatcher', 'POST', '/properties', { address, units: [] })).json() as { id: string }
   ).id;
 
-  async function billedVisit(customerId = miaId) {
+  async function billedVisit(customerId = miaId, options: VisitOptions = {}) {
+    const day = options.day ?? '2026-12-14';
     const job = await as('dispatcher', 'POST', '/jobs', {
-      clientId: customerId,
+      clientId: options.clientId ?? customerId,
       billToId: customerId,
-      propertyId,
+      propertyId: options.propertyId ?? propertyId,
+      ...(options.unitId ? { unitId: options.unitId } : {}),
+      ...(options.purchaseOrderNumber ? { purchaseOrderNumber: options.purchaseOrderNumber } : {}),
       problemArea: 'kitchen',
       description: 'Abfluss verstopft',
       urgency: 'normal',
@@ -132,15 +153,15 @@ export async function startInvoicing(
     const jobId = (job.json() as { id: string }).id;
     const visit = (
       await as('dispatcher', 'POST', `/jobs/${jobId}/visits`, {
-        plannedStart: '2026-12-14T07:00:00Z',
+        plannedStart: `${day}T07:00:00Z`,
         durationMinutes: 60,
         crewIds: [technician],
         leadTechnicianId: technician,
       })
     ).json() as { id: string };
     const recorded = await as('dispatcher', 'PUT', `/visits/${visit.id}/billing`, {
-      workStartedAt: '2026-12-14T07:05:00Z',
-      workEndedAt: '2026-12-14T08:10:00Z',
+      workStartedAt: `${day}T07:05:00Z`,
+      workEndedAt: `${day}T08:10:00Z`,
       outcome: 'success',
       distanceKm: 28,
       customItems: [],
@@ -174,6 +195,7 @@ export async function startInvoicing(
     },
     now: () => now,
     customer,
+    propertyId,
     billedVisit,
     issuedInvoice,
     close: async () => {

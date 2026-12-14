@@ -57,6 +57,8 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /accounting-exports/{exportId}/zip`                                     | Buchhaltung, Geschäftsführung                                      | ZIP mit BMD-Buchungsdatei, Rechnungsausgangsbuch, Zahlungen und Rechnungs-PDFs                                              |
 | `GET /export-settings`, `PUT /export-settings`                               | Admin                                                              | Sammelkonto, Erlöskonten, Bankkonto und Steuercodes für die BMD-Buchungsdatei                                               |
 | `GET /small-business-limits?year=`                                           | Buchhaltung, Geschäftsführung, Admin                               | Jahresumsatz je Rechtsträger gegen die Kleinunternehmergrenze, mit Vorjahr und Stufe der Warnung                            |
+| `GET /collective-invoices/pending?month=`                                    | Buchhaltung, Geschäftsführung                                      | Einsätze von Kunden mit Sammelrechnung bis Monatsende, je Rechtsträger, Kunde, Objekt und Umsatzsteuer-Status               |
+| `POST /collective-invoices`                                                  | Buchhaltung                                                        | Sammelrechnung einer Gruppe ausstellen und per E-Mail schicken                                                              |
 | `GET /legal-entities/{legalEntityId}/external-revenues`, `PUT …/{year}`      | Admin                                                              | Umsatz außerhalb des CRM je Jahr, zählt zur Kleinunternehmergrenze                                                          |
 | `POST /invoices/{invoiceId}/release`, `…/discard`                            | Dispatcher, Buchhaltung                                            | Entwurf aus dem Prüfkorb ausstellen oder verwerfen                                                                          |
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                        |
@@ -107,6 +109,10 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 ## Export an den Steuerberater
 
 `src/export/accounting.ts` nimmt beim Erstellen alle Rechnungen mit Nummer und alle Zahlungen bis zum Monatsende, die noch in keinem Export sind, und trägt sie in `accounting_export_item` ein; eindeutige Indizes verhindern, dass etwas zweimal übergeben wird, und eine Sperre auf `export_settings` lässt nur einen Export zugleich entstehen. Die Konten werden mit dem Export gespeichert. Das ZIP entsteht bei jedem Download neu aus den unveränderlichen Rechnungen und Zahlungen, mit festen Zeitstempeln, und ist deshalb jedes Mal dieselbe Datei. `src/export/files.ts` schreibt die CSV-Dateien: Strichpunkt, Dezimalkomma ohne Tausenderpunkt, `TT.MM.JJJJ`, UTF-8 mit Byte Order Mark und CR LF, damit Excel und BMD sie lesen. Das ZIP schreibt `fflate`.
+
+## Sammelrechnung
+
+Eine Sammelrechnung (`src/invoices/collective.ts`) ist eine Rechnung mit `billing_month` statt Auftrag und Einsatz; `invoice_section` hält je Einsatz Datum, Auftrag, Top, Bestellnummer, Auftraggeber und Zwischensumme, `invoice_line.section` ordnet die Positionen zu. Abschnitte sind wie Positionen ab der Nummer unveränderlich (derselbe Trigger). Beim Ausstellen sperrt die API die Einsätze der Gruppe und liest sie danach neu, damit kein Einsatz in zwei Rechnungen kommt. Wer zu einer Rechnung gehört, findet `invoiceOfVisit` über den Einsatz der Rechnung oder ihre Abschnitte; Rechnungsempfänger und E-Mail kommen bei Sammelrechnungen über den Auftrag des ersten Abschnitts, weil alle denselben Rechnungsempfänger haben.
 
 ## Kleinunternehmergrenze
 

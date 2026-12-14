@@ -31,7 +31,7 @@ export async function queueDunningMail(
     pauschale: formatEuro(notice.fee_cents),
     gesamt: formatEuro(notice.total_cents),
     frist: formatDate(notice.deadline),
-    auftragsnummer: notice.job_number,
+    auftragsnummer: notice.job_number ?? '',
   };
   const { subject, body } = compose(await templateFor(trx, kind), values, notice.seller as Seller);
   const mail = await queueMail(

@@ -58,6 +58,7 @@ export const queryKeys = {
   accountingExportPending: (month: string) => ['accounting-exports', 'pending', month] as const,
   exportSettings: ['export-settings'] as const,
   smallBusinessLimits: ['small-business-limits'] as const,
+  collectivePending: (month: string) => ['collective-invoices', 'pending', month] as const,
   externalRevenues: (legalEntityId: string) =>
     ['legal-entities', 'external-revenues', legalEntityId] as const,
   mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
@@ -67,6 +68,46 @@ export const queryKeys = {
   schedule: (from: string, to: string) => ['visits', 'schedule', from, to] as const,
   unplannedJobs: ['jobs', 'list', 'unplanned'] as const,
 };
+
+/**
+ * What an invoice is about, to refresh after a change: its own job and visit, or for a collective
+ * invoice those of its sections.
+ */
+export interface InvoiceContext {
+  id: string;
+  jobId?: string;
+  visitId?: string;
+  sections?: readonly { jobId: string; visitId: string }[];
+}
+
+function contextOf(invoice: InvoiceContext) {
+  const sections = invoice.sections ?? [];
+  return {
+    jobIds: [...new Set([invoice.jobId, ...sections.map((section) => section.jobId)])].filter(
+      (id): id is string => id !== undefined,
+    ),
+    visitIds: [...new Set([invoice.visitId, ...sections.map((section) => section.visitId)])].filter(
+      (id): id is string => id !== undefined,
+    ),
+  };
+}
+
+function refreshContext(
+  queryClient: QueryClient,
+  invoice: InvoiceContext,
+  what: { jobs?: boolean; billing?: boolean } = {},
+) {
+  const { jobIds, visitIds } = contextOf(invoice);
+  for (const jobId of jobIds) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+    if (what.jobs) void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
+  }
+  if (what.billing) {
+    for (const visitId of visitIds) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(visitId) });
+    }
+  }
+}
 
 export interface JobFilters {
   q?: string;
@@ -726,7 +767,7 @@ export function usePayments(invoiceId: string) {
 }
 
 /** Zahlung erfassen oder entfernen: ändert offene Beträge, Listen und Verlauf. */
-export function usePaymentChange(invoice: { id: string; jobId: string }) {
+export function usePaymentChange(invoice: InvoiceContext) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
@@ -750,7 +791,7 @@ export function usePaymentChange(invoice: { id: string; jobId: string }) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      refreshContext(queryClient, invoice);
       void queryClient.invalidateQueries({ queryKey: queryKeys.dunningDue });
     },
   });
@@ -770,8 +811,13 @@ export function useCreateInvoice(jobId: string, visitId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () =>
-      unwrap(await api.POST('/visits/{visitId}/invoice', { params: { path: { visitId } } })),
+    mutationFn: async (options: { single?: boolean } = {}) =>
+      unwrap(
+        await api.POST('/visits/{visitId}/invoice', {
+          params: { path: { visitId } },
+          ...(options.single ? { body: { single: true } } : {}),
+        }),
+      ),
     onSuccess: (invoice) => {
       queryClient.setQueryData(queryKeys.invoice(invoice.id), invoice);
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(visitId) });
@@ -786,7 +832,7 @@ export function useCreateInvoice(jobId: string, visitId: string) {
 }
 
 /** Storno: neue Stornorechnung; ändert Rechnung, Abrechnung, Auftragsstatus und Verlauf. */
-export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: string }) {
+export function useCancelInvoice(invoice: InvoiceContext) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
@@ -802,16 +848,14 @@ export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: 
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
       void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      refreshContext(queryClient, invoice, { jobs: true, billing: true });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
     },
   });
 }
 
 /** Freigeben oder verwerfen aus dem Prüfkorb. */
-export function useReviewDecision(invoice: { id: string; jobId: string; visitId: string }) {
+export function useReviewDecision(invoice: InvoiceContext) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
@@ -828,9 +872,7 @@ export function useReviewDecision(invoice: { id: string; jobId: string; visitId:
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
       void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      refreshContext(queryClient, invoice, { jobs: true, billing: true });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
     },
   });
@@ -848,7 +890,7 @@ export function useMails(filter: { jobId?: string; invoiceId?: string }) {
 }
 
 /** Rechnung noch einmal per E-Mail, an eine angegebene Adresse. */
-export function useSendInvoiceMail(invoice: { id: string; jobId: string }) {
+export function useSendInvoiceMail(invoice: InvoiceContext) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
@@ -861,7 +903,7 @@ export function useSendInvoiceMail(invoice: { id: string; jobId: string }) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      refreshContext(queryClient, invoice);
     },
   });
 }
@@ -919,7 +961,7 @@ export function useCreateDunningNotice() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (invoice: { invoiceId: string; jobId: string }) =>
+    mutationFn: async (invoice: { invoiceId: string; jobId?: string }) =>
       unwrap(
         await api.POST('/invoices/{invoiceId}/dunning-notices', {
           params: { path: { invoiceId: invoice.invoiceId } },
@@ -927,14 +969,16 @@ export function useCreateDunningNotice() {
       ),
     onSuccess: (notice) => {
       void queryClient.invalidateQueries({ queryKey: ['dunning'] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(notice.jobId) });
+      if (notice.jobId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(notice.jobId) });
+      }
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
     },
   });
 }
 
 /** Mahnsperre setzen (mit Grund und Enddatum) oder aufheben (ohne). */
-export function useDunningHold(invoice: { id: string; jobId: string }) {
+export function useDunningHold(invoice: InvoiceContext) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
@@ -950,7 +994,7 @@ export function useDunningHold(invoice: { id: string; jobId: string }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoice(invoice.id) });
       void queryClient.invalidateQueries({ queryKey: ['dunning'] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      refreshContext(queryClient, invoice);
     },
   });
 }
@@ -1085,6 +1129,42 @@ export function useSetExternalRevenue(legalEntityId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.externalRevenues(legalEntityId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
+    },
+  });
+}
+
+/** Einsätze, die bis zum Monatsende auf ihre Sammelrechnung warten, je Kunde und Objekt. */
+export function useCollectivePending(month: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.collectivePending(month),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/collective-invoices/pending', { params: { query: { month } }, signal }),
+      ),
+  });
+}
+
+/** Sammelrechnung einer Gruppe ausstellen; ändert Rechnungen, Einsätze, Aufträge und Verlauf. */
+export function useCreateCollectiveInvoice() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      month: string;
+      legalEntityId: string;
+      billToId: string;
+      propertyId: string;
+      vatStatus: 'small_business' | 'standard';
+    }) => unwrap(await api.POST('/collective-invoices', { body })),
+    onSuccess: (invoice) => {
+      queryClient.setQueryData(queryKeys.invoice(invoice.id), invoice);
+      void queryClient.invalidateQueries({ queryKey: ['collective-invoices'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+      refreshContext(queryClient, invoice, { jobs: true, billing: true });
     },
   });
 }

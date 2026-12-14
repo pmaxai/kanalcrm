@@ -17,6 +17,8 @@ export interface ExportSettings {
 export interface ExportedInvoice {
   number: string;
   kind: 'invoice' | 'cancellation';
+  /** Sammelrechnung over several visits */
+  collective: boolean;
   issueDate: string;
   serviceDate: string;
   dueDate: string | null;
@@ -145,7 +147,11 @@ export function invoiceBook(invoices: readonly ExportedInvoice[]): string {
     ],
     invoices.map((invoice) => [
       invoice.number,
-      invoice.kind === 'cancellation' ? 'Stornorechnung' : 'Rechnung',
+      invoice.kind === 'cancellation'
+        ? 'Stornorechnung'
+        : invoice.collective
+          ? 'Sammelrechnung'
+          : 'Rechnung',
       formatDate(invoice.issueDate),
       formatDate(invoice.serviceDate),
       invoice.dueDate ? formatDate(invoice.dueDate) : '',

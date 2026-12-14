@@ -14,12 +14,14 @@ import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { addDays, validOn, viennaDate } from '../time.js';
 import { loadRules, reviewReasons } from './review.js';
-import { settleJob } from './settle.js';
+import { jobsOfInvoice, settleJob } from './settle.js';
 
 type Invoice = components['schemas']['Invoice'];
 type InvoiceParty = components['schemas']['InvoiceParty'];
 type InvoiceSeller = components['schemas']['InvoiceSeller'];
 type LineItem = components['schemas']['LineItem'];
+type InvoiceSection = components['schemas']['InvoiceSection'];
+type InvoiceVat = components['schemas']['InvoiceVat'];
 type Db = Kysely<Database> | Transaction<Database>;
 
 /** Austrian standard rate; reduced rates do not apply to drain cleaning. */
@@ -76,6 +78,36 @@ export function sellerOf(entity: Selectable<LegalEntityTable>): InvoiceSeller {
   }) as InvoiceSeller;
 }
 
+/** VAT as the invoice shows it, by the legal entity's status on the service date. */
+export function vatOf(status: string): InvoiceVat {
+  return (
+    status === 'small_business'
+      ? { status, ratePercent: 0, note: SMALL_BUSINESS_NOTE }
+      : { status, ratePercent: STANDARD_VAT_PERCENT }
+  ) as InvoiceVat;
+}
+
+/** VAT status of a legal entity on a day, if one is recorded. */
+export async function vatStatusOn(db: Db, legalEntityId: string, day: string) {
+  const periods = await db
+    .selectFrom('vat_period')
+    .select(['valid_from as validFrom', 'status'])
+    .where('legal_entity_id', '=', legalEntityId)
+    .execute();
+  return validOn(periods, day)?.status;
+}
+
+/** Bank account of a legal entity on the issue date, as the invoice shows it. */
+export async function bankAccountOn(db: Db, legalEntityId: string, day: string) {
+  const accounts = await db
+    .selectFrom('bank_account')
+    .select(['valid_from as validFrom', 'iban', 'bic', 'bank_name'])
+    .where('legal_entity_id', '=', legalEntityId)
+    .execute();
+  const account = validOn(accounts, day);
+  return account && present({ iban: account.iban, bic: account.bic, bankName: account.bank_name });
+}
+
 export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Invoice {
   return present({
     id: row.id,
@@ -96,6 +128,7 @@ export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Inv
     purchaseOrderNumber: row.purchase_order_number,
     visitId: row.visit_id,
     serviceDate: row.service_date,
+    billingMonth: row.billing_month,
     lineItems: lines,
     netTotalCents: row.net_total_cents,
     vatCents: row.vat_cents,
@@ -145,25 +178,47 @@ export async function loadInvoice(
     .where('invoice_id', '=', invoiceId)
     .orderBy('position')
     .execute();
+  const toLine = (line: (typeof lines)[number]): LineItem => ({
+    kind: line.kind as LineItem['kind'],
+    description: line.description,
+    quantity: line.quantity,
+    unitPriceCents: line.unit_price_cents,
+    amountCents: line.amount_cents,
+  });
+  const sections: InvoiceSection[] | undefined = row.billing_month
+    ? (
+        await db
+          .selectFrom('invoice_section')
+          .selectAll()
+          .where('invoice_id', '=', invoiceId)
+          .orderBy('position')
+          .execute()
+      ).map(
+        (section) =>
+          present({
+            visitId: section.visit_id,
+            jobId: section.job_id,
+            jobNumber: section.job_number,
+            purchaseOrderNumber: section.purchase_order_number,
+            serviceDate: section.service_date,
+            unit: section.unit,
+            client: section.client,
+            lineItems: lines.filter((line) => line.section === section.position).map(toLine),
+            netTotalCents: section.net_cents,
+          }) as InvoiceSection,
+      )
+    : undefined;
   const cancels = row.cancels_invoice_id
     ? await invoiceRef(db, { id: row.cancels_invoice_id })
     : undefined;
   const cancelledBy =
     row.status === 'cancelled' ? await invoiceRef(db, { cancels: row.id }) : undefined;
-  const invoice = toInvoice(
-    row,
-    lines.map((line) => ({
-      kind: line.kind as LineItem['kind'],
-      description: line.description,
-      quantity: line.quantity,
-      unitPriceCents: line.unit_price_cents,
-      amountCents: line.amount_cents,
-    })),
-  );
+  const invoice = toInvoice(row, lines.map(toLine));
   const paid = (await paidByInvoice(db, [row.id])).get(row.id) ?? 0;
   const hold = (await activeHolds(db, [row.id], today)).get(row.id);
   return {
     ...invoice,
+    ...(sections ? { sections } : {}),
     ...(cancels ? { cancels } : {}),
     ...(cancelledBy ? { cancelledBy } : {}),
     ...balance(row, paid, today),
@@ -183,6 +238,7 @@ export async function issueInvoiceForVisit(
   actor: string,
   now: Date,
   mail: MailSettings,
+  options: { single?: boolean } = {},
 ): Promise<IssueResult> {
   const found = await billingForInvoice(trx, visitId);
   if (!found) return 'not-found';
@@ -207,6 +263,13 @@ export async function issueInvoiceForVisit(
       'Für diesen Einsatz gibt es schon eine Rechnung. Eine neue gibt es erst nach einem Storno.',
     );
   }
+  if (visit.collective_invoice && !options.single) {
+    return conflict(
+      'Sammelrechnung',
+      'Der Rechnungsempfänger bekommt eine Sammelrechnung: Dieser Einsatz kommt in die ' +
+        'Sammelrechnung seines Monats. Eine Einzelrechnung stellt nur die Buchhaltung als Ausnahme aus.',
+    );
+  }
 
   const job = await trx
     .selectFrom('job')
@@ -229,24 +292,14 @@ export async function issueInvoiceForVisit(
     .executeTakeFirstOrThrow();
   const serviceDate = viennaDate(new Date(billing.workStartedAt));
   const issueDate = viennaDate(now);
-  const vatPeriods = await trx
-    .selectFrom('vat_period')
-    .select(['valid_from as validFrom', 'status'])
-    .where('legal_entity_id', '=', entity.id)
-    .execute();
-  const vatStatus = validOn(vatPeriods, serviceDate)?.status;
+  const vatStatus = await vatStatusOn(trx, entity.id, serviceDate);
   if (!vatStatus) {
     return conflict(
       'Umsatzsteuer-Status fehlt',
       'Für das Leistungsdatum ist am Rechtsträger kein Umsatzsteuer-Status hinterlegt.',
     );
   }
-  const accounts = await trx
-    .selectFrom('bank_account')
-    .select(['valid_from as validFrom', 'iban', 'bic', 'bank_name'])
-    .where('legal_entity_id', '=', entity.id)
-    .execute();
-  const account = validOn(accounts, issueDate);
+  const account = await bankAccountOn(trx, entity.id, issueDate);
   if (!account) {
     return conflict('Bankkonto fehlt', 'Am Rechtsträger ist für heute kein Bankkonto hinterlegt.');
   }
@@ -273,9 +326,8 @@ export async function issueInvoiceForVisit(
   const vatCents = small ? 0 : percentOf(net, STANDARD_VAT_PERCENT);
   const overLimit = await checkSmallBusinessLimit(trx, {
     legalEntityId: entity.id,
-    serviceDate,
-    grossCents: net + vatCents,
     vatStatus,
+    amounts: [{ serviceDate, grossCents: net + vatCents }],
   });
   if (overLimit) return overLimit;
   const paymentTermDays = billTo.payment_term_days ?? entity.default_payment_term_days;
@@ -298,9 +350,7 @@ export async function issueInvoiceForVisit(
       purchase_order_number: job.purchase_order_number,
       service_date: serviceDate,
       seller: JSON.stringify(sellerOf(entity)),
-      bank_account: JSON.stringify(
-        present({ iban: account.iban, bic: account.bic, bankName: account.bank_name }),
-      ),
+      bank_account: JSON.stringify(account),
       recipient: JSON.stringify(party(billTo)),
       client: client.id === billTo.id ? null : JSON.stringify(party(client)),
       service_location: JSON.stringify(
@@ -315,11 +365,7 @@ export async function issueInvoiceForVisit(
           managerReference: property.manager_reference,
         }),
       ),
-      vat: JSON.stringify(
-        small
-          ? { status: vatStatus, ratePercent: 0, note: SMALL_BUSINESS_NOTE }
-          : { status: vatStatus, ratePercent: STANDARD_VAT_PERCENT },
-      ),
+      vat: JSON.stringify(vatOf(vatStatus)),
       net_total_cents: net,
       vat_cents: vatCents,
       gross_total_cents: net + vatCents,
@@ -346,10 +392,11 @@ export async function issueInvoiceForVisit(
   const reasons = reviewReasons(await loadRules(trx), {
     grossTotalCents: net + vatCents,
     lineKinds: billing.lineItems.map((item) => item.kind),
-    collectiveInvoice: billTo.collective_invoice,
     purchaseOrderRequired: billTo.purchase_order_required,
     purchaseOrderNumber: job.purchase_order_number,
   });
+  // In the audit log: a single invoice although the customer gets collective invoices.
+  const exception = options.single && billTo.collective_invoice;
   if (reasons.length > 0) {
     await trx
       .updateTable('invoice')
@@ -361,11 +408,18 @@ export async function issueInvoiceForVisit(
       action: 'invoice.held',
       entityType: 'invoice',
       entityId: draft.id,
-      changes: { jobId: job.id, visitId: visit.id, reasons: reasons.map((reason) => reason.text) },
+      changes: present({
+        jobId: job.id,
+        visitId: visit.id,
+        reasons: reasons.map((reason) => reason.text),
+        singleInsteadOfCollective: exception || undefined,
+      }),
     });
     return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
   }
-  return issueDraft(trx, draft.id, actor, now, mail);
+  return issueDraft(trx, draft.id, actor, now, mail, {
+    singleInsteadOfCollective: exception || undefined,
+  });
 }
 
 /**
@@ -378,6 +432,7 @@ export async function issueDraft(
   actor: string,
   now: Date,
   mail: MailSettings,
+  note: Record<string, unknown> = {},
 ): Promise<Invoice> {
   const draft = await trx
     .selectFrom('invoice')
@@ -392,6 +447,7 @@ export async function issueDraft(
     .where('id', '=', invoiceId)
     .executeTakeFirstOrThrow();
   const issueDate = viennaDate(now);
+  const jobIds = await jobsOfInvoice(trx, { id: draft.id, job_id: draft.job_id });
   const number = await issueInvoiceNumber(trx, draft.legal_entity_id, now);
   await trx
     .updateTable('invoice')
@@ -410,14 +466,16 @@ export async function issueDraft(
     action: 'invoice.issued',
     entityType: 'invoice',
     entityId: draft.id,
-    changes: {
+    changes: present({
       jobId: draft.job_id,
+      jobIds: draft.job_id ? undefined : jobIds,
       visitId: draft.visit_id,
       number,
       grossTotalCents: draft.gross_total_cents,
-    },
+      ...note,
+    }),
   });
-  await settleJob(trx, draft.job_id, actor);
+  for (const jobId of jobIds) await settleJob(trx, jobId, actor);
   // Without an address or mail sending the invoice card says so; the PDF goes by post.
   await queueInvoiceMail(trx, draft.id, { actor, now, mail });
   return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
@@ -459,9 +517,8 @@ export async function releaseInvoice(
     .executeTakeFirstOrThrow();
   const overLimit = await checkSmallBusinessLimit(trx, {
     legalEntityId: draft.legal_entity_id,
-    serviceDate: draft.service_date,
-    grossCents: draft.gross_total_cents,
     vatStatus: (draft.vat as { status: string }).status,
+    amounts: [{ serviceDate: draft.service_date, grossCents: draft.gross_total_cents }],
     held: true,
   });
   if (overLimit) return overLimit;

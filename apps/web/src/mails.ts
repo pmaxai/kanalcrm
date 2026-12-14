@@ -6,6 +6,7 @@ export type MailStatus = components['schemas']['MailStatus'];
 
 export const MAIL_KIND_LABELS: Record<MailKind, string> = {
   invoice: 'Rechnung',
+  collective_invoice: 'Sammelrechnung',
   cancellation_invoice: 'Stornorechnung',
   visit_planned: 'Terminbestätigung',
   visit_changed: 'Terminänderung',

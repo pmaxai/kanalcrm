@@ -21,7 +21,8 @@ export interface NewMail {
   recipient: string;
   subject: string;
   body: string;
-  jobId: string;
+  /** The job; none for a collective invoice and its dunning letters */
+  jobId: string | null;
   invoiceId?: string;
   visitId?: string;
   dunningNoticeId?: string;

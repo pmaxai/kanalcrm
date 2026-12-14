@@ -150,8 +150,11 @@ describe('Kleinunternehmergrenze', () => {
   });
 
   it('stoppt auch die Freigabe aus dem Prüfkorb und sagt, dass die Rechnung neu entstehen muss', async () => {
-    const collective = await t.customer({ ...firma, collectiveInvoice: true });
-    const { visitId } = await t.billedVisit(collective);
+    // Ab 100 € hält der Prüfkorb jede Rechnung zurück.
+    await t.as('admin', 'PUT', '/review-rules', {
+      items: [{ key: 'amount_threshold', enabled: true, thresholdCents: 10000 }],
+    });
+    const { visitId } = await t.billedVisit();
     const held = (await invoiceFor(visitId)).json() as { id: string; status: string };
     expect(held.status).toBe('in_review');
 

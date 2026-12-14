@@ -528,7 +528,6 @@ describe('Prüfregeln', () => {
     items: [
       { key: 'amount_threshold', enabled: true, thresholdCents: 40000 },
       { key: 'custom_items', enabled: true },
-      { key: 'collective_invoice', enabled: true },
       { key: 'purchase_order_missing', enabled: true },
       { key: 'no_success_with_items', enabled: true },
     ],

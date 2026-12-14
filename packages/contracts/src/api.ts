@@ -806,9 +806,57 @@ export interface paths {
          *     ohne Nummer im Prüfkorb (`status` `in_review`). 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
          *     Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist,
          *     der Rechtsträger kein Bankkonto hat oder eine Rechnung ohne Umsatzsteuer die
-         *     Kleinunternehmergrenze überschreiten würde (siehe `/small-business-limits`).
+         *     Kleinunternehmergrenze überschreiten würde (siehe `/small-business-limits`). Bekommt der
+         *     Rechnungsempfänger eine Sammelrechnung, gibt es 409, außer die Buchhaltung verlangt mit
+         *     `single` ausdrücklich eine Einzelrechnung (andere Rollen bekommen dafür 403).
          */
         post: operations["createVisitInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collective-invoices/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Offene Sammelrechnungen eines Monats
+         * @description Abgerechnete, noch nicht verrechnete Einsätze von Rechnungsempfängern mit Sammelrechnung bis
+         *     zum Ende des Monats, gruppiert je Rechtsträger, Rechnungsempfänger, Objekt und
+         *     Umsatzsteuer-Status. Einsätze vor dem Monat sind Nachzügler.
+         */
+        get: operations["listPendingCollectiveInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collective-invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sammelrechnung ausstellen
+         * @description Stellt für eine Gruppe aus `/collective-invoices/pending` die Sammelrechnung aus: alle ihre
+         *     Einsätze bis zum Monatsende, mit Nummer und Rechnungsdatum von heute, und schickt sie wie
+         *     eine Einzelrechnung per E-Mail. Prüfregeln greifen nicht; die Buchhaltung prüft in der Liste.
+         *     400 für einen Monat in der Zukunft, 409, wenn die Gruppe keinen offenen Einsatz hat, das
+         *     Bankkonto fehlt oder die Kleinunternehmergrenze überschritten würde.
+         */
+        post: operations["createCollectiveInvoice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2265,6 +2313,11 @@ export interface components {
             /** @description Ob schon eine Abrechnung erfasst ist. */
             recorded: boolean;
             /**
+             * @description Der Rechnungsempfänger bekommt eine Sammelrechnung; der Einsatz kommt in die
+             *     Sammelrechnung seines Monats, eine Einzelrechnung nur als Ausnahme der Buchhaltung.
+             */
+            collectiveInvoice?: boolean;
+            /**
              * Format: date-time
              * @description Arbeitsbeginn vor Ort (UTC).
              */
@@ -2317,8 +2370,10 @@ export interface components {
         };
         /**
          * @description `amount_threshold` (Betrag ab Schwellwert), `custom_items` (freie Positionen, Preis von Hand),
-         *     `collective_invoice` (Kunde mit Sammelrechnung), `purchase_order_missing` (verpflichtende
-         *     Bestellnummer fehlt), `no_success_with_items` („Kein Erfolg“ zusammen mit freien Positionen).
+         *     `purchase_order_missing` (verpflichtende Bestellnummer fehlt), `no_success_with_items` („Kein
+         *     Erfolg“ zusammen mit freien Positionen). `collective_invoice` (Kunde mit Sammelrechnung) ist
+         *     entfallen, seit diese Kunden Sammelrechnungen bekommen; er steht nur noch in älteren
+         *     Prüfgründen.
          * @enum {string}
          */
         ReviewRuleKey: "amount_threshold" | "custom_items" | "collective_invoice" | "purchase_order_missing" | "no_success_with_items";
@@ -2333,12 +2388,12 @@ export interface components {
             items: components["schemas"]["ReviewRule"][];
         };
         /**
-         * @description `invoice` (Rechnung), `cancellation_invoice` (Stornorechnung), `visit_planned`
-         *     (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
+         * @description `invoice` (Rechnung), `collective_invoice` (Sammelrechnung), `cancellation_invoice`
+         *     (Stornorechnung), `visit_planned` (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
          *     `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
          * @enum {string}
          */
-        MailKind: "invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning";
+        MailKind: "invoice" | "collective_invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning";
         /**
          * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
          *     `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
@@ -2359,8 +2414,11 @@ export interface components {
             subject: string;
             /** @description Text samt Signatur, ohne Anhang. */
             body: string;
-            /** Format: uuid */
-            jobId: string;
+            /**
+             * Format: uuid
+             * @description Der Auftrag; fehlt bei Sammelrechnungen und ihren Mahnungen.
+             */
+            jobId?: string;
             /**
              * Format: uuid
              * @description Bei Rechnungen die Rechnung, deren PDF angehängt wird.
@@ -2474,8 +2532,8 @@ export interface components {
             /** Format: uuid */
             invoiceId: string;
             /** Format: uuid */
-            jobId: string;
-            jobNumber: string;
+            jobId?: string;
+            jobNumber?: string;
             level: components["schemas"]["DunningLevel"];
             /** Format: date */
             issueDate: string;
@@ -2519,8 +2577,8 @@ export interface components {
             invoiceNumber: string;
             recipientName: string;
             /** Format: uuid */
-            jobId: string;
-            jobNumber: string;
+            jobId?: string;
+            jobNumber?: string;
             /** Format: date */
             dueDate: string;
             grossTotalCents: number;
@@ -2681,6 +2739,75 @@ export interface components {
             amountCents: number;
             note?: string;
         };
+        /** @description Ein Einsatz einer Sammelrechnung mit seinen Positionen. */
+        InvoiceSection: {
+            /** Format: uuid */
+            visitId: string;
+            /** Format: uuid */
+            jobId: string;
+            jobNumber: string;
+            /** @description Bestellnummer des Auftrags. */
+            purchaseOrderNumber?: string;
+            serviceDate: components["schemas"]["LocalDate"];
+            /** @description Top, Stiege oder Lage im Objekt. */
+            unit?: string;
+            client?: components["schemas"]["InvoiceParty"];
+            lineItems: components["schemas"]["LineItem"][];
+            /** @description Zwischensumme netto in Cent. */
+            netTotalCents: number;
+        };
+        VisitInvoiceInput: {
+            /**
+             * @description Einzelrechnung für einen Einsatz eines Kunden mit Sammelrechnung; nur die Buchhaltung.
+             *     Der Einsatz fällt damit aus der Sammelrechnung.
+             */
+            single?: boolean;
+        };
+        CollectiveInvoiceVisit: {
+            /** Format: uuid */
+            visitId: string;
+            /** Format: uuid */
+            jobId: string;
+            jobNumber: string;
+            serviceDate: components["schemas"]["LocalDate"];
+            unit?: string;
+            purchaseOrderNumber?: string;
+            /** @description Der Kunde verlangt eine Bestellnummer, der Auftrag hat keine. */
+            purchaseOrderMissing: boolean;
+            netTotalCents: number;
+            /** @description Nachzügler mit Datum vor dem Monat. */
+            late: boolean;
+        };
+        CollectiveInvoiceGroup: {
+            /** Format: uuid */
+            legalEntityId: string;
+            /** Format: uuid */
+            billToId: string;
+            billToName: string;
+            billToNumber?: number;
+            /** Format: uuid */
+            propertyId: string;
+            serviceLocation: components["schemas"]["InvoiceServiceLocation"];
+            vatStatus: components["schemas"]["VatStatus"];
+            visits: components["schemas"]["CollectiveInvoiceVisit"][];
+            /** @description Summe netto aller Einsätze. */
+            netTotalCents: number;
+        };
+        CollectiveInvoicePending: {
+            month: string;
+            groups: components["schemas"]["CollectiveInvoiceGroup"][];
+        };
+        CollectiveInvoiceInput: {
+            /** @description Monat als `JJJJ-MM`, höchstens der laufende. */
+            month: string;
+            /** Format: uuid */
+            legalEntityId: string;
+            /** Format: uuid */
+            billToId: string;
+            /** Format: uuid */
+            propertyId: string;
+            vatStatus: components["schemas"]["VatStatus"];
+        };
         MailRequest: {
             /**
              * Format: email
@@ -2811,7 +2938,11 @@ export interface components {
             /** @description Objektnummer der Hausverwaltung. */
             managerReference?: string;
         };
-        /** @description Rechnung; ab der Nummer unveränderlich. Beträge in Cent. */
+        /**
+         * @description Rechnung; ab der Nummer unveränderlich. Beträge in Cent. Eine Sammelrechnung
+         *     (`billingMonth` gesetzt) hat keinen einzelnen Auftrag und Einsatz; ihre Abschnitte
+         *     (`sections`) nennen sie, `lineItems` enthält alle Positionen aller Abschnitte.
+         */
         Invoice: {
             /**
              * Format: uuid
@@ -2838,19 +2969,23 @@ export interface components {
             serviceLocation: components["schemas"]["InvoiceServiceLocation"];
             /**
              * Format: uuid
-             * @description Kennung des Auftrags.
+             * @description Kennung des Auftrags; fehlt bei Sammelrechnungen.
              */
-            jobId: string;
-            /** @description Auftragsnummer. */
-            jobNumber: string;
+            jobId?: string;
+            /** @description Auftragsnummer; fehlt bei Sammelrechnungen. */
+            jobNumber?: string;
             /** @description Bestellnummer des Kunden. */
             purchaseOrderNumber?: string;
             /**
              * Format: uuid
-             * @description Kennung des Einsatzes.
+             * @description Kennung des Einsatzes; fehlt bei Sammelrechnungen.
              */
-            visitId: string;
+            visitId?: string;
             serviceDate: components["schemas"]["LocalDate"];
+            /** @description Nur bei Sammelrechnungen der Abrechnungsmonat als `JJJJ-MM`. */
+            billingMonth?: string;
+            /** @description Nur bei Sammelrechnungen je Einsatz ein Abschnitt, nach Datum. */
+            sections?: components["schemas"]["InvoiceSection"][];
             lineItems: components["schemas"]["LineItem"][];
             /** @description Summe netto in Cent. */
             netTotalCents: number;
@@ -2902,9 +3037,13 @@ export interface components {
              * Format: uuid
              * @description Kennung des Auftrags.
              */
-            jobId: string;
-            /** @description Auftragsnummer. */
-            jobNumber: string;
+            jobId?: string;
+            /** @description Auftragsnummer; fehlt bei Sammelrechnungen. */
+            jobNumber?: string;
+            /** @description Nur bei Sammelrechnungen der Abrechnungsmonat als `JJJJ-MM`. */
+            billingMonth?: string;
+            /** @description Nur bei Sammelrechnungen die Anzahl der Einsätze. */
+            sectionCount?: number;
             /** @description Gesamtbetrag in Cent. */
             grossTotalCents: number;
             /** @description Bei Entwürfen im Prüfkorb die Gründe. */
@@ -4496,7 +4635,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VisitInvoiceInput"];
+            };
+        };
         responses: {
             /** @description Ausgestellt. */
             201: {
@@ -4511,6 +4654,60 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listPendingCollectiveInvoices: {
+        parameters: {
+            query: {
+                /** @description Monat als `JJJJ-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Gruppen, nach Kunde und Objekt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectiveInvoicePending"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createCollectiveInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectiveInvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Ausgestellt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
         };
     };

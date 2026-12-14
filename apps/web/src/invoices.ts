@@ -27,9 +27,17 @@ export const REVIEW_RULE_LABELS: Record<ReviewRuleKey, string> = {
 };
 
 /** "Rechnung 2026-0001", "Stornorechnung 2026-0002" or "Rechnungsentwurf" without a number. */
-export function invoiceTitle(invoice: { kind: InvoiceKind; number?: string }): string {
+export function invoiceTitle(invoice: {
+  kind: InvoiceKind;
+  number?: string;
+  billingMonth?: string;
+}): string {
   if (!invoice.number) return 'Rechnungsentwurf';
-  return `${INVOICE_KIND_LABELS[invoice.kind]} ${invoice.number}`;
+  const label =
+    invoice.kind === 'invoice' && invoice.billingMonth
+      ? 'Sammelrechnung'
+      : INVOICE_KIND_LABELS[invoice.kind];
+  return `${label} ${invoice.number}`;
 }
 
 export const INVOICE_KIND_LABELS: Record<InvoiceKind, string> = {

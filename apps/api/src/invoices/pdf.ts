@@ -12,18 +12,62 @@ import {
   startLetter,
   WIDTH,
 } from '../documents/letter.js';
-import { formatDate, formatEuro } from '../format.js';
+import { formatDate, formatEuro, formatMonth } from '../format.js';
 
 type Invoice = components['schemas']['Invoice'];
 
 function title(invoice: Invoice): string {
-  return `${invoice.kind === 'cancellation' ? 'Stornorechnung' : 'Rechnung'} ${invoice.number ?? ''}`.trim();
+  const kind =
+    invoice.kind === 'cancellation'
+      ? 'Stornorechnung'
+      : invoice.billingMonth
+        ? 'Sammelrechnung'
+        : 'Rechnung';
+  return `${kind} ${invoice.number ?? ''}`.trim();
 }
+
+/** "14.12.2026 · Auftrag 2026-0012 · Top 3 · Bestellnummer 4711" */
+function sectionHeading(section: NonNullable<Invoice['sections']>[number]): string {
+  return [
+    formatDate(section.serviceDate),
+    `Auftrag ${section.jobNumber}`,
+    section.unit,
+    section.purchaseOrderNumber ? `Bestellnummer ${section.purchaseOrderNumber}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+type Row =
+  | { type: 'heading'; text: string; note?: string }
+  | { type: 'line'; item: Invoice['lineItems'][number] }
+  | { type: 'subtotal'; cents: number };
+
+/** A single invoice lists its lines; a collective invoice a heading and subtotal per visit. */
+function rowsOf(invoice: Invoice): Row[] {
+  if (!invoice.sections) return invoice.lineItems.map((item) => ({ type: 'line', item }));
+  return invoice.sections.flatMap((section): Row[] => [
+    {
+      type: 'heading',
+      text: sectionHeading(section),
+      ...(section.client
+        ? {
+            note: `Im Auftrag von: ${section.client.name}, ${addressLines(section.client.address).join(', ')}`,
+          }
+        : {}),
+    },
+    ...section.lineItems.map((item): Row => ({ type: 'line', item })),
+    { type: 'subtotal', cents: section.netTotalCents },
+  ]);
+}
+
+/** Where the text of a line starts; section headings start there too. */
+const TEXT_X = LEFT + 10 * MM;
 
 /** Columns of the line item table: position, text, quantity, unit price, amount. */
 const COLUMNS = [
   { x: LEFT, width: 10 * MM, align: 'left' as const },
-  { x: LEFT + 10 * MM, width: WIDTH - 85 * MM, align: 'left' as const },
+  { x: TEXT_X, width: WIDTH - 85 * MM, align: 'left' as const },
   { x: RIGHT - 75 * MM, width: 15 * MM, align: 'right' as const },
   { x: RIGHT - 58 * MM, width: 28 * MM, align: 'right' as const },
   { x: RIGHT - 28 * MM, width: 28 * MM, align: 'right' as const },
@@ -36,14 +80,26 @@ const COLUMNS = [
 export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
   const name = title(invoice);
   const seller = invoice.seller;
+  const dates = (invoice.sections ?? []).map((section) => section.serviceDate).sort();
+  const period =
+    dates.length > 0
+      ? dates[0] === dates.at(-1)
+        ? formatDate(dates[0] ?? '')
+        : `${formatDate(dates[0] ?? '')} – ${formatDate(dates.at(-1) ?? '')}`
+      : undefined;
   const facts: [string, string][] = [
     ['Rechnungsnummer', invoice.number ?? '–'],
     ['Rechnungsdatum', invoice.issueDate ? formatDate(invoice.issueDate) : '–'],
-    ['Leistungsdatum', formatDate(invoice.serviceDate)],
+    ...(invoice.billingMonth
+      ? ([
+          ['Abrechnungsmonat', formatMonth(invoice.billingMonth)],
+          ['Leistungszeitraum', period ?? formatDate(invoice.serviceDate)],
+        ] as [string, string][])
+      : ([['Leistungsdatum', formatDate(invoice.serviceDate)]] as [string, string][])),
     ...(invoice.recipient.customerNumber !== undefined
       ? [['Kundennummer', String(invoice.recipient.customerNumber)] as [string, string]]
       : []),
-    ['Auftrag', invoice.jobNumber],
+    ...(invoice.jobNumber ? [['Auftrag', invoice.jobNumber] as [string, string]] : []),
     ...(invoice.purchaseOrderNumber
       ? [['Bestellnummer', invoice.purchaseOrderNumber] as [string, string]]
       : []),
@@ -51,7 +107,9 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
   ];
   const { doc, finish } = startLetter({
     title: name,
-    subject: `Auftrag ${invoice.jobNumber}`,
+    subject: invoice.billingMonth
+      ? `Sammelrechnung ${formatMonth(invoice.billingMonth)}`
+      : `Auftrag ${invoice.jobNumber ?? ''}`,
     seller,
     recipient: invoice.recipient,
     facts,
@@ -104,23 +162,55 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
   y += row(header, BOLD, y) + 4;
   doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.5).strokeColor('#999999').stroke();
   y += 5;
-  invoice.lineItems.forEach((item, index) => {
-    const cells = [
-      String(index + 1),
-      item.description,
-      String(item.quantity),
-      formatEuro(item.unitPriceCents),
-      formatEuro(item.amountCents),
-    ];
-    doc.font(FONT).fontSize(9.5);
-    const height = doc.heightOfString(item.description, { width: COLUMNS[1]?.width ?? 0 });
+  let index = 0;
+  const textWidth = RIGHT - TEXT_X;
+  for (const entry of rowsOf(invoice)) {
+    doc.font(entry.type === 'line' ? FONT : BOLD).fontSize(9.5);
+    const height =
+      entry.type === 'line'
+        ? doc.heightOfString(entry.item.description, { width: COLUMNS[1]?.width ?? 0 })
+        : entry.type === 'heading'
+          ? doc.heightOfString(entry.text, { width: textWidth }) + (entry.note ? 14 : 0) + 20
+          : 12;
     if (y + height > BOTTOM) {
       doc.addPage();
       y = 20 * MM;
       y += row(header, BOLD, y) + 9;
     }
-    y += row(cells, FONT, y) + 6;
-  });
+    if (entry.type === 'line') {
+      index += 1;
+      const { item } = entry;
+      y +=
+        row(
+          [
+            String(index),
+            item.description,
+            String(item.quantity),
+            formatEuro(item.unitPriceCents),
+            formatEuro(item.amountCents),
+          ],
+          FONT,
+          y,
+        ) + 6;
+    } else if (entry.type === 'heading') {
+      y += 4;
+      doc.font(BOLD).fontSize(9.5).text(entry.text, TEXT_X, y, { width: textWidth });
+      y = doc.y + 2;
+      if (entry.note) {
+        doc.font(FONT).fontSize(9).text(entry.note, TEXT_X, y, { width: textWidth });
+        y = doc.y + 2;
+      }
+      y += 4;
+    } else {
+      doc.font(BOLD).fontSize(9.5);
+      doc.text('Zwischensumme netto', TEXT_X, y, {
+        width: RIGHT - 28 * MM - TEXT_X - 4,
+        align: 'right',
+      });
+      doc.text(formatEuro(entry.cents), RIGHT - 28 * MM, y, { width: 28 * MM, align: 'right' });
+      y += 18;
+    }
+  }
   doc.moveTo(LEFT, y).lineTo(RIGHT, y).stroke();
   y += 6;
 

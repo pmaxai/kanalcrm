@@ -1,9 +1,10 @@
-import type { Kysely, Selectable, Transaction } from 'kysely';
+import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
 import type { MailSettings } from '../config.js';
 import type { Database, DunningNoticeTable } from '../db/schema.js';
 import { party, sellerOf } from '../invoices/issue.js';
+import { billingJobOf } from '../invoices/settle.js';
 import { queueDunningMail } from '../mail/dunning-mail.js';
 import { present } from '../records.js';
 import { validOn, viennaDate } from '../time.js';
@@ -47,8 +48,8 @@ export function toNotice(
     ...(mailRecipient ? { mailRecipient } : {}),
     id: row.id,
     invoiceId: row.invoice_id,
-    jobId: row.job_id,
-    jobNumber: row.job_number,
+    ...(row.job_id ? { jobId: row.job_id } : {}),
+    ...(row.job_number ? { jobNumber: row.job_number } : {}),
     level: row.level as DunningLevel,
     issueDate: row.issue_date,
     deadline: row.deadline,
@@ -103,7 +104,11 @@ export async function dueList(db: Db, today: string, mail: MailSettings): Promis
   const settings = await loadSettings(db);
   const invoices = await db
     .selectFrom('invoice as i')
-    .innerJoin('job as j', 'j.id', 'i.job_id')
+    // A collective invoice has no job of its own; its first section names the bill-to customer.
+    .leftJoin('invoice_section as s0', (join) =>
+      join.onRef('s0.invoice_id', '=', 'i.id').on('s0.position', '=', 0),
+    )
+    .innerJoin('job as j', (join) => join.on(sql<boolean>`j.id = coalesce(i.job_id, s0.job_id)`))
     .innerJoin('customer as c', 'c.id', 'j.bill_to_id')
     .select([
       'i.id',
@@ -246,7 +251,7 @@ export async function createNotice(
   const job = await trx
     .selectFrom('job')
     .select(['bill_to_id', 'legal_entity_id'])
-    .where('id', '=', invoice.job_id)
+    .where('id', '=', await billingJobOf(trx, invoice))
     .executeTakeFirstOrThrow();
   const customer = await trx
     .selectFrom('customer')
