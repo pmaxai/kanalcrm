@@ -643,7 +643,7 @@ export function InvoicePage() {
       )}
 
       <InvoicePayments invoice={data} />
-      {data.kind === 'invoice' && data.number && <InvoiceDunning invoiceId={data.id} />}
+      {data.kind === 'invoice' && data.number && <InvoiceDunning invoice={data} />}
       {data.number && <InvoiceMails invoice={data} />}
 
       <div className="card-grid">

@@ -7,6 +7,7 @@ import { party, sellerOf } from '../invoices/issue.js';
 import { queueDunningMail } from '../mail/dunning-mail.js';
 import { present } from '../records.js';
 import { validOn, viennaDate } from '../time.js';
+import { activeHolds } from './holds.js';
 import { delayInterest, LUMP_SUM_CENTS, type BaseRate, type InterestSegment } from './interest.js';
 import {
   deadlineOf,
@@ -133,6 +134,7 @@ export async function dueList(db: Db, today: string, mail: MailSettings): Promis
     .select(['invoice_id', 'level', 'issue_date'])
     .where('invoice_id', 'in', ids)
     .execute();
+  const holds = await activeHolds(db, ids, today);
 
   return invoices.flatMap((invoice) => {
     const paid = payments
@@ -163,6 +165,7 @@ export async function dueList(db: Db, today: string, mail: MailSettings): Promis
         stageDueOn: next.dueOn,
         lastLevel: last?.level,
         lastIssueDate: last?.issueDate,
+        hold: holds.get(invoice.id),
         delivery: mail.sender && invoice.email ? 'mail' : 'post',
       }) as DunningDue,
     ];
@@ -209,6 +212,13 @@ export async function createNotice(
   const openCents = invoice.gross_total_cents - paidCents;
   if (openCents <= 0) {
     return conflict('Nichts offen', 'Die Rechnung ist bezahlt.');
+  }
+  const hold = (await activeHolds(trx, [invoice.id], today)).get(invoice.id);
+  if (hold) {
+    return conflict(
+      'Mahnsperre',
+      `Für diese Rechnung gilt bis ${hold.until.split('-').reverse().join('.')} eine Mahnsperre: ${hold.reason}`,
+    );
   }
   const settings = await loadSettings(trx);
   const sent = (

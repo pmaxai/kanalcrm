@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { basisPointsToInput, parsePercent } from '../../dunning';
@@ -57,6 +57,36 @@ const notice = {
     address: { street: 'Testgasse 12', postalCode: '2485', city: 'Testdorf', country: 'AT' },
   },
   createdAt: '2027-01-04T09:00:00Z',
+};
+
+const invoice = {
+  id: due.invoiceId,
+  kind: 'invoice',
+  status: 'issued',
+  number: '2026-0001',
+  issueDate: '2026-12-14',
+  dueDate: '2026-12-28',
+  legalEntityId: '5d1e0000-0000-4000-8000-0000000000e1',
+  seller: {
+    name: 'Beispiel Kanalservice e.U.',
+    address: { street: 'Testgasse 1', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+  },
+  recipient: notice.recipient,
+  serviceLocation: { address: notice.recipient.address },
+  jobId: due.jobId,
+  jobNumber: due.jobNumber,
+  visitId: '5d1e0000-0000-4000-8000-000000000201',
+  serviceDate: '2026-12-14',
+  lineItems: [],
+  netTotalCents: 31090,
+  vatCents: 0,
+  grossTotalCents: 31090,
+  vat: { status: 'small_business', ratePercent: 0 },
+  createdAt: '2026-12-14T10:00:00Z',
+  paidCents: 0,
+  openCents: 31090,
+  paymentStatus: 'open',
+  overdue: true,
 };
 
 function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
@@ -143,35 +173,6 @@ describe('Mahnungen', () => {
   });
 
   it('nennt Erinnerungen und Mahnungen auf der Rechnungskarte und im Verlauf', async () => {
-    const invoice = {
-      id: due.invoiceId,
-      kind: 'invoice',
-      status: 'issued',
-      number: '2026-0001',
-      issueDate: '2026-12-14',
-      dueDate: '2026-12-28',
-      legalEntityId: '5d1e0000-0000-4000-8000-0000000000e1',
-      seller: {
-        name: 'Beispiel Kanalservice e.U.',
-        address: { street: 'Testgasse 1', postalCode: '2485', city: 'Testdorf', country: 'AT' },
-      },
-      recipient: notice.recipient,
-      serviceLocation: { address: notice.recipient.address },
-      jobId: due.jobId,
-      jobNumber: due.jobNumber,
-      visitId: '5d1e0000-0000-4000-8000-000000000201',
-      serviceDate: '2026-12-14',
-      lineItems: [],
-      netTotalCents: 31090,
-      vatCents: 0,
-      grossTotalCents: 31090,
-      vat: { status: 'small_business', ratePercent: 0 },
-      createdAt: '2026-12-14T10:00:00Z',
-      paidCents: 0,
-      openCents: 31090,
-      paymentStatus: 'open',
-      overdue: true,
-    };
     const first = {
       ...notice,
       id: '5d1e0000-0000-4000-8000-000000000102',
@@ -266,5 +267,139 @@ describe('Einstellungen des Mahnwesens', () => {
     expect(await screen.findByRole('link', { name: 'Aufträge' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Mahnungen' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Mahnwesen' })).toBeNull();
+  });
+});
+
+describe('Mahnsperre', () => {
+  const held = {
+    ...invoice,
+    dunningHold: {
+      reason: 'Kunde reklamiert',
+      until: '2027-01-20',
+      setBy: 'Erika Musterfrau',
+      setAt: '2027-01-02T09:00:00Z',
+    },
+  };
+  const routes = (current: () => object) => ({
+    [`GET /invoices/${invoice.id}`]: () => json(current()),
+    [`GET /invoices/${invoice.id}/payments`]: () => json({ items: [] }),
+    [`GET /invoices/${invoice.id}/dunning-notices`]: () => json({ items: [] }),
+    'GET /mails': () => json({ items: [], sendingEnabled: false }),
+  });
+
+  it('setzt eine Mahnsperre an der Rechnung und hebt sie wieder auf', async () => {
+    let current: object = invoice;
+    const { requests } = api(['accounting'], {
+      ...routes(() => current),
+      [`PUT /invoices/${invoice.id}/dunning-hold`]: () => {
+        current = held;
+        return json(held.dunningHold);
+      },
+      [`DELETE /invoices/${invoice.id}/dunning-hold`]: () => {
+        current = invoice;
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Mahnungen' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Mahnsperre setzen' }));
+    const form = within(section).getByRole('form', { name: 'Mahnsperre' });
+    await userEvent.type(within(form).getByRole('textbox', { name: /^Grund/ }), 'Kunde reklamiert');
+    await userEvent.type(within(form).getByLabelText('Gesperrt bis'), '2027-01-20');
+    await userEvent.click(within(form).getByRole('button', { name: 'Mahnsperre speichern' }));
+    expect(
+      await within(section).findByText(
+        'Mahnsperre bis 20.01.2027: Kunde reklamiert (gesetzt von Erika Musterfrau)',
+      ),
+    ).toBeTruthy();
+    expect(
+      await requests()
+        .find((request) => request.method === 'PUT')
+        ?.json(),
+    ).toEqual({ reason: 'Kunde reklamiert', until: '2027-01-20' });
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Mahnsperre aufheben' }));
+    await waitFor(() => expect(within(section).queryByText(/Mahnsperre bis/)).toBeNull());
+    expect(requests().some((request) => request.method === 'DELETE')).toBe(true);
+    expect(within(section).getByRole('button', { name: 'Mahnsperre setzen' })).toBeTruthy();
+  });
+
+  it('zeigt Dispatchern die Sperre ohne Knöpfe und den Eintrag im Verlauf', async () => {
+    api(['dispatcher'], {
+      ...routes(() => held),
+      [`GET /jobs/${due.jobId}`]: () =>
+        json({
+          id: due.jobId,
+          number: due.jobNumber,
+          status: 'invoiced',
+          legalEntity: { id: invoice.legalEntityId, name: 'Beispiel Kanalservice e.U.' },
+          client: {
+            id: '5d1e0000-0000-4000-8000-000000000c01',
+            number: 10001,
+            displayName: 'Mia Mieterin',
+          },
+          billTo: {
+            id: '5d1e0000-0000-4000-8000-000000000c01',
+            number: 10001,
+            displayName: 'Mia Mieterin',
+          },
+          property: {
+            id: '5d1e0000-0000-4000-8000-000000000d01',
+            displayName: 'Testgasse 12, 2485 Testdorf',
+            address: notice.recipient.address,
+          },
+          problemArea: 'kitchen',
+          description: 'Abfluss verstopft',
+          urgency: 'normal',
+          channel: 'phone',
+          version: 3,
+          createdAt: '2026-12-10T08:00:00Z',
+          updatedAt: '2026-12-10T08:00:00Z',
+        }),
+      [`GET /jobs/${due.jobId}/visits`]: () => json({ items: [] }),
+      'GET /invoices': () => json({ items: [] }),
+      [`GET /jobs/${due.jobId}/history`]: () =>
+        json({
+          items: [
+            {
+              occurredAt: '2027-01-02T09:00:00Z',
+              actor: 'Erika Musterfrau',
+              action: 'dunning_hold_set',
+              invoiceNumber: '2026-0001',
+              reason: 'Kunde reklamiert',
+              holdUntil: '2027-01-20',
+            },
+          ],
+        }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Mahnungen' });
+    expect(within(section).getByText(/Mahnsperre bis 20\.01\.2027/)).toBeTruthy();
+    expect(within(section).queryByRole('button')).toBeNull();
+
+    await userEvent.click(screen.getByRole('link', { name: due.jobNumber }));
+    expect(
+      await screen.findByText(
+        'Mahnsperre zu Rechnung 2026-0001 bis 20.01.2027 gesetzt (Grund: Kunde reklamiert)',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('listet gesperrte Rechnungen auf der Seite Mahnungen getrennt und ohne Knopf', async () => {
+    api(['accounting'], {
+      'GET /dunning/due': () => json({ items: [{ ...due, hold: held.dunningHold }] }),
+    });
+    renderApp('/mahnungen');
+    const section = await screen.findByRole('region', { name: 'Mit Mahnsperre' });
+    const row = within(section)
+      .getByRole('rowheader', { name: '2026-0001' })
+      .closest('tr') as HTMLElement;
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Frau Mag. Mia Mieterin', '310,90 €', '20.01.2027', 'Kunde reklamiert']);
+    expect(screen.getByText('Keine Erinnerung oder Mahnung fällig.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /erstellen/ })).toBeNull();
   });
 });

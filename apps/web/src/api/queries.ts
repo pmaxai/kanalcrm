@@ -922,6 +922,28 @@ export function useCreateDunningNotice() {
   });
 }
 
+/** Mahnsperre setzen (mit Grund und Enddatum) oder aufheben (ohne). */
+export function useDunningHold(invoice: { id: string; jobId: string }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hold: { reason: string; until: string } | 'lift') => {
+      const options = { params: { path: { invoiceId: invoice.id } } };
+      if (hold === 'lift') {
+        const { response } = await api.DELETE('/invoices/{invoiceId}/dunning-hold', options);
+        if (!response.ok) throw new ApiError(response.status);
+        return;
+      }
+      unwrap(await api.PUT('/invoices/{invoiceId}/dunning-hold', { ...options, body: hold }));
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoice(invoice.id) });
+      void queryClient.invalidateQueries({ queryKey: ['dunning'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+    },
+  });
+}
+
 export function useDunningSettings() {
   const api = useApi();
   return useQuery({
