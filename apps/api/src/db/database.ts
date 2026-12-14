@@ -16,6 +16,13 @@ export function createDatabase(config: DatabaseConfig): Kysely<Database> {
     max: 10,
     connectionTimeoutMillis: 2000,
   });
+  // PostgreSQL may end an idle connection, e.g. on a restart. Without a listener the pool's
+  // 'error' event would end the process; the pool opens a new connection for the next query.
+  pool.on('error', (error: Error & { code?: string }) => {
+    console.error(
+      `Datenbankverbindung im Pool getrennt (${error.code ?? 'ohne Code'}): ${error.message}`,
+    );
+  });
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
 }
 
