@@ -17,6 +17,7 @@
 - **Signatur über das Cloud-Zertifikat von Apple:** Die CI archiviert unsigniert und signiert beim Export mit dem API-Schlüssel (`-allowProvisioningUpdates`). Apple verwaltet Zertifikat und Profil. Es gibt keine Zertifikate, privaten Schlüssel oder Profile im Repo oder in den Secrets außer dem API-Schlüssel.
 - **CI:** Der Job „Techniker-App“ baut die App bei jedem PR auf einem macOS-Runner, testet sie im Simulator und signiert sie zur Probe, wenn sich App, Vertrag oder CI geändert haben. Nach dem Merge auf `main` lädt der Job „App zu TestFlight“ sie in diesem Fall hoch, sobald alle anderen Prüfungen grün sind. Die Build-Nummer ist die Laufnummer der CI.
 - **Tests mit Swift Testing** im Simulator, das Netz wird durch einen eigenen Transport ersetzt.
+- **Runner `macos-26-intel`:** Die Arm-Runner von GitHub nahmen die Jobs wegen Kapazitätsengpässen mehrfach nicht an. Der Intel-Runner hat dasselbe Xcode und ist für öffentliche Repos ebenfalls kostenlos.
 
 ## Folgen
 
@@ -25,4 +26,5 @@
 - `pnpm check` und `pnpm test` bauen und testen die App nur auf einem Mac; anderswo weisen sie auf den CI-Job hin. Ein Agent ohne Mac sieht Fehler der App erst in der CI.
 - Der API-Schlüssel braucht die Rolle Admin, sonst verweigert Apple das Cloud-Zertifikat. Läuft er ab oder wird er entzogen, scheitert nur der Upload, nicht der Build.
 - Ein Upload je Merge mit App-Änderung: TestFlight sammelt viele Builds, ältere laufen nach 90 Tagen ab.
+- macOS 26 ist das letzte macOS für Intel. Bevor GitHub den Intel-Runner einstellt, wechselt die CI auf `macos-26` oder einen Nachfolger.
 - Hat der Teamname in App Store Connect Umlaute, kann das Cloud-Zertifikat Uploads scheitern lassen. Dann braucht es ein eigenes Verteilungszertifikat in den Secrets und eine neue Entscheidung.
