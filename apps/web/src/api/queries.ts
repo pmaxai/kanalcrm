@@ -3,6 +3,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
+import type { DunningSettings } from '../dunning';
 import type { ReviewRule } from '../invoices';
 import { isPending, type MailKind } from '../mails';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
@@ -48,6 +49,9 @@ export const queryKeys = {
   reviewRules: ['review-rules'] as const,
   mails: ['mails'] as const,
   mailTemplates: ['mail-templates'] as const,
+  dunningDue: ['dunning', 'due'] as const,
+  dunningNotices: (invoiceId: string) => ['dunning', 'notices', invoiceId] as const,
+  dunningSettings: ['dunning', 'settings'] as const,
   mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
@@ -739,6 +743,7 @@ export function usePaymentChange(invoice: { id: string; jobId: string }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dunningDue });
     },
   });
 }
@@ -872,6 +877,69 @@ export function useSaveMailTemplate(kind: MailKind) {
       );
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.mailTemplates }),
+  });
+}
+
+/** Rechnungen, bei denen heute eine Mahnstufe fällig ist. */
+export function useDueDunning() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.dunningDue,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/dunning/due', { signal })),
+  });
+}
+
+export function useDunningNotices(invoiceId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.dunningNotices(invoiceId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/invoices/{invoiceId}/dunning-notices', {
+          params: { path: { invoiceId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Nächste Mahnstufe einer Rechnung erstellen. */
+export function useCreateDunningNotice() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (invoice: { invoiceId: string; jobId: string }) =>
+      unwrap(
+        await api.POST('/invoices/{invoiceId}/dunning-notices', {
+          params: { path: { invoiceId: invoice.invoiceId } },
+        }),
+      ),
+    onSuccess: (notice) => {
+      void queryClient.invalidateQueries({ queryKey: ['dunning'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(notice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
+    },
+  });
+}
+
+export function useDunningSettings() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.dunningSettings,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/dunning-settings', { signal })),
+  });
+}
+
+export function useSaveDunningSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: DunningSettings) =>
+      unwrap(await api.PUT('/dunning-settings', { body })),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.dunningSettings, saved);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dunningDue });
+    },
   });
 }
 

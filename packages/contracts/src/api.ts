@@ -1014,6 +1014,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dunning/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fällige Mahnstufen
+         * @description Ausgestellte Rechnungen mit offenem Betrag, bei denen heute (Wiener Zeit) eine Stufe fällig
+         *     ist: Zahlungserinnerung, 1. Mahnung, 2. Mahnung oder die Übergabe an Inkasso oder Anwalt.
+         *     Die am längsten überfällige zuerst.
+         */
+        get: operations["listDueDunning"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{invoiceId}/dunning-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Erinnerungen und Mahnungen einer Rechnung */
+        get: operations["listDunningNotices"];
+        put?: never;
+        /**
+         * Nächste Mahnstufe erstellen
+         * @description Erstellt die fällige Stufe als unveränderlichen Beleg: offener Betrag, ab der 1. Mahnung
+         *     Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. 409, wenn nichts offen
+         *     ist, die Stufe noch nicht fällig ist oder alle Stufen verschickt sind.
+         */
+        post: operations["createDunningNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dunning-notices/{dunningNoticeId}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Erinnerung oder Mahnung als PDF
+         * @description Mit Briefkopf, Beträgen, neuer Frist und Bezahl-QR-Code.
+         */
+        get: operations["getDunningNoticePdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dunning-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Einstellungen des Mahnwesens */
+        get: operations["getDunningSettings"];
+        /**
+         * Einstellungen des Mahnwesens ändern
+         * @description Gilt für Erinnerungen und Mahnungen, die danach entstehen.
+         */
+        put: operations["updateDunningSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review-rules": {
         parameters: {
             query?: never;
@@ -1828,10 +1914,11 @@ export interface components {
              *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
              *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
-             *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt).
+             *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
+             *     (Erinnerung oder Mahnung erstellt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1850,8 +1937,9 @@ export interface components {
             mailKind?: components["schemas"]["MailKind"];
             /** @description Bei E-Mails der Empfänger. */
             recipient?: string;
-            /** @description Bei Zahlungen der Betrag in Cent. */
+            /** @description Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent. */
             amountCents?: number;
+            dunningLevel?: components["schemas"]["DunningLevel"];
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -2159,6 +2247,127 @@ export interface components {
         MailTemplateInput: {
             subject: string;
             body: string;
+        };
+        /**
+         * @description `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
+         * @enum {string}
+         */
+        DunningLevel: "reminder" | "first_dunning" | "second_dunning";
+        /**
+         * @description Eine Mahnstufe oder `collection` (Übergabe an Inkasso oder Anwalt).
+         * @enum {string}
+         */
+        DunningStage: "reminder" | "first_dunning" | "second_dunning" | "collection";
+        InterestSegment: {
+            /**
+             * Format: date
+             * @description Erster Zinstag.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description Letzter Zinstag, mitgezählt.
+             */
+            until: string;
+            days: number;
+            /** @description Offener Betrag in diesen Tagen. */
+            principalCents: number;
+            /** @description Zinssatz im Jahr in Hundertstel Prozent, z. B. 1073 = 10,73 %. */
+            rateBasisPoints: number;
+            /** @description Zinsen dieses Abschnitts, auf ganze Cent gerundet. */
+            cents: number;
+        };
+        /** @description Erinnerung oder Mahnung; unveränderlich, mit allen Beträgen vom Tag der Erstellung. */
+        DunningNotice: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            invoiceId: string;
+            /** Format: uuid */
+            jobId: string;
+            jobNumber: string;
+            level: components["schemas"]["DunningLevel"];
+            /** Format: date */
+            issueDate: string;
+            /**
+             * Format: date
+             * @description Neue Zahlungsfrist.
+             */
+            deadline: string;
+            invoiceNumber: string;
+            /** Format: date */
+            invoiceDate: string;
+            /** Format: date */
+            invoiceDueDate: string;
+            invoiceGrossCents: number;
+            /** @description Bis zum Tag der Erstellung bezahlt. */
+            paidCents: number;
+            openCents: number;
+            interest: components["schemas"]["InterestSegment"][];
+            interestCents: number;
+            /** @description Pauschale für Betreibungskosten (§ 458 UGB), nur bei Unternehmen. */
+            feeCents: number;
+            /** @description Offen plus Zinsen plus Pauschale. */
+            totalCents: number;
+            /** @description Rechnungsempfänger ist Verbraucher (Privatkunde oder Eigentümergemeinschaft). */
+            consumer: boolean;
+            recipient: components["schemas"]["InvoiceParty"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DunningNoticeList: {
+            items: components["schemas"]["DunningNotice"][];
+        };
+        DunningDue: {
+            /** Format: uuid */
+            invoiceId: string;
+            invoiceNumber: string;
+            recipientName: string;
+            /** Format: uuid */
+            jobId: string;
+            jobNumber: string;
+            /** Format: date */
+            dueDate: string;
+            grossTotalCents: number;
+            openCents: number;
+            daysOverdue: number;
+            stage: components["schemas"]["DunningStage"];
+            /**
+             * Format: date
+             * @description Seit wann die Stufe fällig ist.
+             */
+            stageDueOn: string;
+            lastLevel?: components["schemas"]["DunningLevel"];
+            /** Format: date */
+            lastIssueDate?: string;
+        };
+        DunningDueList: {
+            items: components["schemas"]["DunningDue"][];
+        };
+        BaseRate: {
+            /**
+             * Format: date
+             * @description Gilt ab diesem Tag, in der Regel 1. Jänner oder 1. Juli.
+             */
+            validFrom: string;
+            /** @description Basiszinssatz in Hundertstel Prozent, z. B. 153 = 1,53 %. */
+            basisPoints: number;
+        };
+        DunningSettings: {
+            /** @description Tage nach der Fälligkeit bis zur Zahlungserinnerung. */
+            reminderDays: number;
+            /** @description Tage nach der Erinnerung bis zur 1. Mahnung. */
+            firstDunningDays: number;
+            /** @description Tage nach der 1. Mahnung bis zur 2. Mahnung. */
+            secondDunningDays: number;
+            /** @description Tage nach der 2. Mahnung bis zur Übergabe an Inkasso oder Anwalt. */
+            collectionDays: number;
+            /** @description Mahnungen verlangen gesetzliche Verzugszinsen. */
+            interestEnabled: boolean;
+            /** @description Mahnungen an Unternehmen verlangen 40 € Pauschale (§ 458 UGB). */
+            lumpSumEnabled: boolean;
+            /** @description Basiszinssätze der OeNB mit „gültig ab“; für Zinsen zwischen Unternehmen. */
+            baseRates: components["schemas"]["BaseRate"][];
         };
         MailRequest: {
             /**
@@ -4293,6 +4502,159 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MailTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listDueDunning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die fälligen Stufen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningDueList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listDunningNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Erinnerungen und Mahnungen, die älteste zuerst. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningNoticeList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createDunningNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erstellt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningNotice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getDunningNoticePdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Erinnerung oder Mahnung. */
+                dunningNoticeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDunningSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fristen, Zinsen, Pauschale und Basiszinssätze. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateDunningSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DunningSettings"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DunningSettings"];
                 };
             };
             400: components["responses"]["BadRequest"];

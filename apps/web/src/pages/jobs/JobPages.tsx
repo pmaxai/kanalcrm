@@ -14,6 +14,7 @@ import {
 import { formatAddress, formatPhone } from '../../customers';
 import { MailList } from '../../components/MailList';
 import { formatEuro } from '../../money';
+import { DUNNING_LEVEL_LABELS } from '../../dunning';
 import { MAIL_KIND_LABELS } from '../../mails';
 import { formatDateTime } from '../../format';
 import {
@@ -297,6 +298,11 @@ function historyText(entry: JobHistoryEntry): string {
   if (entry.action === 'payment_recorded' || entry.action === 'payment_removed') {
     const amount = entry.amountCents !== undefined ? formatEuro(entry.amountCents) : '';
     return `Zahlung ${amount} zu Rechnung ${entry.invoiceNumber ?? ''} ${entry.action === 'payment_recorded' ? 'erfasst' : 'entfernt'}`;
+  }
+  if (entry.action === 'dunning_issued') {
+    const level = entry.dunningLevel ? DUNNING_LEVEL_LABELS[entry.dunningLevel] : 'Mahnung';
+    const amount = entry.amountCents !== undefined ? ` über ${formatEuro(entry.amountCents)}` : '';
+    return `${level} zu Rechnung ${entry.invoiceNumber ?? ''}${amount} erstellt`;
   }
   if (entry.action === 'mail_queued') {
     const what = entry.mailKind ? MAIL_KIND_LABELS[entry.mailKind] : 'E-Mail';
