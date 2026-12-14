@@ -222,9 +222,42 @@ export interface InvoiceTable {
   gross_total_cents: number;
   /** Collective invoice (Sammelrechnung) of this month "YYYY-MM"; then job and visit are null */
   billing_month: ColumnType<string | null, string | null | undefined, never>;
+  /** Insurance claim of the job as on the day of issue, for the customer to submit */
+  insurance: ColumnType<unknown, string | null | undefined, never>;
   created_by: string;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Insurer (Versicherer) as master data. */
+export interface InsurerTable {
+  id: Generated<string>;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  /** Schadenpostfach */
+  claims_email: string | null;
+  street: string | null;
+  postal_code: string | null;
+  city: string | null;
+  country: string | null;
+  report_requirements: string | null;
+  version: Generated<number>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Insurance claim (Versicherungsfall) of a job. */
+export interface InsuranceClaimTable {
+  job_id: string;
+  insurer_id: string;
+  policy_number: string | null;
+  claim_number: string | null;
+  /** "YYYY-MM-DD" */
+  damage_date: string | null;
+  policyholder_id: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
 }
 
 /** One visit of a collective invoice, with what its heading shows. */
@@ -517,6 +550,8 @@ export interface Database {
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
   invoice_section: InvoiceSectionTable;
+  insurer: InsurerTable;
+  insurance_claim: InsuranceClaimTable;
   review_rule: ReviewRuleTable;
   outgoing_mail: OutgoingMailTable;
   mail_template: MailTemplateTable;

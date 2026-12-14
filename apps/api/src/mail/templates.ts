@@ -53,6 +53,8 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
     leistungsdatum: 'Datum des Einsatzes',
     leistungsort: 'Adresse des Einsatzes',
     auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
+    versicherung:
+      'Bei einem Versicherungsfall ein Absatz mit Versicherer, Polizzen- und Schadennummer zum Einreichen, sonst leer',
   },
   collective_invoice: {
     anrede: 'Anrede, z. B. „Sehr geehrte Damen und Herren“',
@@ -91,7 +93,7 @@ export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
     body: [
       '{anrede},',
       '',
-      'anbei erhalten Sie unsere Rechnung {rechnungsnummer} über {betrag} für den Einsatz am {leistungsdatum} in {leistungsort}.',
+      'anbei erhalten Sie unsere Rechnung {rechnungsnummer} über {betrag} für den Einsatz am {leistungsdatum} in {leistungsort}.{versicherung}',
       '',
       'Bitte überweisen Sie den Betrag bis {faellig}. Am einfachsten geht das mit dem QR-Code auf der Rechnung in Ihrer Banking-App.',
       '',

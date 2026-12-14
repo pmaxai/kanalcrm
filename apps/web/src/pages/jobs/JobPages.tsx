@@ -41,6 +41,7 @@ import { VISIT_FIELD_LABELS } from '../../visits';
 import { formatVisitStart } from '../../viennaTime';
 import { JobForm, emptyJob, fromJob } from './JobForm';
 import { JobInvoices } from '../invoices/InvoicePages';
+import { InsuranceClaimSection } from './InsuranceClaim';
 import { Visits } from './Visits';
 
 const STATUS_FILTERS: Record<string, { label: string; statuses?: JobStatus[] }> = {
@@ -316,6 +317,12 @@ function historyText(entry: JobHistoryEntry): string {
     const what = entry.mailKind ? MAIL_KIND_LABELS[entry.mailKind] : 'E-Mail';
     return `${what}${entry.invoiceNumber ? ` ${entry.invoiceNumber}` : ''} per E-Mail an ${entry.recipient ?? ''}`;
   }
+  if (entry.action === 'insurance_claim_set') {
+    return `Versicherungsfall ${entry.insurerName ? `bei ${entry.insurerName} ` : ''}erfasst oder geändert`;
+  }
+  if (entry.action === 'insurance_claim_removed') {
+    return `Versicherungsfall${entry.insurerName ? ` bei ${entry.insurerName}` : ''} entfernt`;
+  }
   if (entry.action === 'billing_recorded')
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'visit_cancelled') {
@@ -451,6 +458,8 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
           <dd>{formatDateTime(job.createdAt)}</dd>
         </dl>
       </div>
+
+      <InsuranceClaimSection job={job} />
 
       <h2>Einsätze</h2>
       <Visits

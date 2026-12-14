@@ -5,6 +5,7 @@ import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
 import type { ExportSettings } from '../accountingExport';
 import type { SmallBusinessLimit } from '../smallBusinessLimit';
+import type { InsuranceClaimInput, InsurerInput } from '../insurers';
 import type { DunningSettings } from '../dunning';
 import type { ReviewRule } from '../invoices';
 import { isPending, type MailKind } from '../mails';
@@ -58,6 +59,8 @@ export const queryKeys = {
   accountingExportPending: (month: string) => ['accounting-exports', 'pending', month] as const,
   exportSettings: ['export-settings'] as const,
   smallBusinessLimits: ['small-business-limits'] as const,
+  insurers: ['insurers'] as const,
+  insurer: (id: string) => ['insurers', 'detail', id] as const,
   collectivePending: (month: string) => ['collective-invoices', 'pending', month] as const,
   externalRevenues: (legalEntityId: string) =>
     ['legal-entities', 'external-revenues', legalEntityId] as const,
@@ -1165,6 +1168,63 @@ export function useCreateCollectiveInvoice() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
       refreshContext(queryClient, invoice, { jobs: true, billing: true });
+    },
+  });
+}
+
+export function useInsurers() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.insurers,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/insurers', { signal })),
+  });
+}
+
+export function useInsurer(insurerId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.insurer(insurerId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/insurers/{insurerId}', { params: { path: { insurerId } }, signal })),
+  });
+}
+
+/** Neuer Versicherer, oder mit `insurerId` und `version` ein bestehender. */
+export function useSaveInsurer(insurerId?: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: InsurerInput & { version?: number }) =>
+      insurerId
+        ? unwrap(
+            await api.PUT('/insurers/{insurerId}', {
+              params: { path: { insurerId } },
+              body: { ...body, version: body.version ?? 1 },
+            }),
+          )
+        : unwrap(await api.POST('/insurers', { body })),
+    onSuccess: (insurer) => {
+      queryClient.setQueryData(queryKeys.insurer(insurer.id), insurer);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.insurers });
+    },
+  });
+}
+
+/** Versicherungsfall erfassen, ändern oder (mit `undefined`) entfernen; ändert Auftrag und Verlauf. */
+export function useInsuranceClaim(jobId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: InsuranceClaimInput | undefined) => {
+      const options = { params: { path: { jobId } } };
+      if (body) return unwrap(await api.PUT('/jobs/{jobId}/insurance-claim', { ...options, body }));
+      const result = await api.DELETE('/jobs/{jobId}/insurance-claim', options);
+      if (!result.response.ok) unwrap(result);
+      return undefined;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
     },
   });
 }

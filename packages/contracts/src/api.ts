@@ -558,6 +558,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insurers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Versicherer auflisten
+         * @description Alle Versicherer nach Name.
+         */
+        get: operations["listInsurers"];
+        put?: never;
+        /**
+         * Versicherer anlegen
+         * @description 409, wenn es einen Versicherer mit diesem Namen schon gibt.
+         */
+        post: operations["createInsurer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insurers/{insurerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Versicherers. */
+                insurerId: string;
+            };
+            cookie?: never;
+        };
+        /** Versicherer lesen */
+        get: operations["getInsurer"];
+        /**
+         * Versicherer ändern
+         * @description 409, wenn er inzwischen geändert wurde (`version`) oder der Name schon vergeben ist.
+         */
+        put: operations["updateInsurer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{jobId}/insurance-claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Versicherungsfall des Auftrags erfassen oder ändern
+         * @description Rechnungen, die danach ausgestellt werden, nennen die Schadendaten; ausgestellte bleiben, wie
+         *     sie sind. 409 bei stornierten Aufträgen.
+         */
+        put: operations["setInsuranceClaim"];
+        post?: never;
+        /** Versicherungsfall des Auftrags entfernen */
+        delete: operations["removeInsuranceClaim"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{jobId}/status": {
         parameters: {
             query?: never;
@@ -2090,6 +2160,7 @@ export interface components {
             purchaseOrderNumber?: string;
             /** @description Interne Notizen. */
             notes?: string;
+            insuranceClaim?: components["schemas"]["InsuranceClaim"];
             /** @description Steigt mit jeder Änderung. */
             version: number;
             /**
@@ -2142,10 +2213,11 @@ export interface components {
              *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
              *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
              *     (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
-             *     (Mahnsperre gesetzt, aufgehoben).
+             *     (Mahnsperre gesetzt, aufgehoben), `insurance_claim_set`, `insurance_claim_removed`
+             *     (Versicherungsfall erfasst oder geändert, entfernt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -2159,6 +2231,8 @@ export interface components {
             visitStart?: string;
             /** @description Bei Rechnungen die Rechnungsnummer. */
             invoiceNumber?: string;
+            /** @description Beim Versicherungsfall der Versicherer. */
+            insurerName?: string;
             /** @description Bei Stornos die Nummer der Stornorechnung. */
             cancellationNumber?: string;
             mailKind?: components["schemas"]["MailKind"];
@@ -2808,6 +2882,81 @@ export interface components {
             propertyId: string;
             vatStatus: components["schemas"]["VatStatus"];
         };
+        InsurerInput: {
+            name: string;
+            phone?: string;
+            /**
+             * Format: email
+             * @description Allgemeine Adresse.
+             */
+            email?: string;
+            /**
+             * Format: email
+             * @description Schadenpostfach für Schadensmeldungen und Deckungsanfragen.
+             */
+            claimsEmail?: string;
+            address?: components["schemas"]["Address"];
+            /** @description Anforderungen an den Schadensbericht. */
+            reportRequirements?: string;
+        };
+        InsurerUpdate: components["schemas"]["InsurerInput"] & {
+            version: number;
+        };
+        Insurer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Telefonnummer in E.164. */
+            phone?: string;
+            email?: string;
+            claimsEmail?: string;
+            address?: components["schemas"]["Address"];
+            reportRequirements?: string;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        InsurerList: {
+            items: components["schemas"]["Insurer"][];
+        };
+        InsuranceClaimInput: {
+            /** Format: uuid */
+            insurerId: string;
+            /** @description Polizzennummer. */
+            policyNumber?: string;
+            /** @description Schadennummer. */
+            claimNumber?: string;
+            damageDate?: components["schemas"]["LocalDate"];
+            /**
+             * Format: uuid
+             * @description Versicherungsnehmer, ein Kunde aus der Kartei.
+             */
+            policyholderId: string;
+        };
+        /** @description Versicherungsfall des Auftrags. */
+        InsuranceClaim: {
+            insurer: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            policyNumber?: string;
+            claimNumber?: string;
+            damageDate?: components["schemas"]["LocalDate"];
+            policyholder: components["schemas"]["CustomerRef"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description Schadendaten zum Einreichen, vom Tag der Ausstellung. */
+        InvoiceInsurance: {
+            insurerName: string;
+            policyNumber?: string;
+            claimNumber?: string;
+            damageDate?: components["schemas"]["LocalDate"];
+            policyholderName: string;
+        };
         MailRequest: {
             /**
              * Format: email
@@ -2982,6 +3131,7 @@ export interface components {
              */
             visitId?: string;
             serviceDate: components["schemas"]["LocalDate"];
+            insurance?: components["schemas"]["InvoiceInsurance"];
             /** @description Nur bei Sammelrechnungen der Abrechnungsmonat als `JJJJ-MM`. */
             billingMonth?: string;
             /** @description Nur bei Sammelrechnungen je Einsatz ein Abschnitt, nach Datum. */
@@ -4219,6 +4369,173 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Job"];
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listInsurers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Versicherer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsurerList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createInsurer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsurerInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insurer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getInsurer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Versicherers. */
+                insurerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Versicherer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insurer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateInsurer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Versicherers. */
+                insurerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsurerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insurer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setInsuranceClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsuranceClaimInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsuranceClaim"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeInsuranceClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Auftrags im CRM. */
+                jobId: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entfernt. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

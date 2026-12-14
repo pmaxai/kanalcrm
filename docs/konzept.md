@@ -34,6 +34,7 @@ Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind get
 
 | Datum      | Thema                   | Entscheidung                                                                                                                                                                                                                                                                                                                                      | Begründung                                                                                                                           |
 | ---------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 14.12.2026 | Versicherungsfall       | Versicherer sind Stammdaten, die Dispatcher und Buchhaltung pflegen; der Versicherungsfall am Auftrag hat den Versicherungsnehmer als Kunden aus der Kartei, vorbelegt mit dem Auftraggeber; Rechnung und Rechnungsmail nennen die Schadendaten                                                                                                   | Der Kunde reicht leichter ein; Grundlage für die spätere Direktabwicklung                                                            |
 | 14.12.2026 | Sammelrechnung          | Eine Rechnung je Monat, Kunde und Objekt; die Buchhaltung stellt sie per Knopf aus einer Liste aus, Nachzügler kommen in die nächste; je Einsatz ein Abschnitt mit Zwischensumme; Einzelrechnung nur als Ausnahme der Buchhaltung                                                                                                                 | Hausverwaltungen verrechnen je Liegenschaft weiter; nichts geht doppelt                                                              |
 | 14.12.2026 | Kleinunternehmergrenze  | Jahresumsatz nach Leistungsdatum plus Umsätze außerhalb des CRM, die der Admin je Jahr einträgt; Hinweis ab 80 %, Warnung auf jeder Seite ab 55.000 €; über 60.500 € oder nach einem Vorjahr über 55.000 € stellt das CRM keine Rechnung ohne Umsatzsteuer aus, bis der Admin die Regelbesteuerung einträgt                                       | Keine Rechnung geht ohne Umsatzsteuer hinaus, die Umsatzsteuer bräuchte                                                              |
 | 14.12.2026 | Export an Steuerberater | Monatlich lädt die Buchhaltung ein ZIP mit BMD-Buchungsdatei, Rechnungsausgangsbuch, Zahlungen und allen Rechnungs-PDFs herunter; alle Kunden auf einem Sammelkonto, der Name im Buchungstext; Konten im Admin-Portal; das CRM merkt sich, was übergeben ist, der nächste Export bringt Nachträge mit                                             | Kein Zugang von außen nötig; nichts geht doppelt oder verloren; der Steuerberater prüft die erste Datei                              |
@@ -85,9 +86,9 @@ Fünf Rollen decken den Start ab. Eine Person kann mehrere Rollen haben. Am Anfa
 | Rolle            | Arbeitet in   | Darf                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Admin            | Admin-Portal  | Benutzer, Rollen, Teams, Rechtsträger, Preislisten, Prüfregeln, E-Mail-Vorlagen, Mahnwesen, Konten für den Export, Umsätze außerhalb des CRM und weitere Vorlagen verwalten                                                                                                                                                                                                                      |
-| Dispatcher       | Weboberfläche | Kunden, Objekte und Aufträge anlegen, bearbeiten und abschließen, Einsätze zuweisen, Rechnungen freigeben, Bereitschaftsplan pflegen                                                                                                                                                                                                                                                             |
+| Dispatcher       | Weboberfläche | Kunden, Objekte, Versicherer und Aufträge anlegen, bearbeiten und abschließen, Einsätze zuweisen, Rechnungen freigeben, Bereitschaftsplan pflegen                                                                                                                                                                                                                                                |
 | Techniker        | App           | Eigene Einsätze sehen, Status melden, Bericht, Fotos, Videos und Unterschriften erfassen, Positionen mit Preisen erfassen, Einsatz abschließen, eigene Folgetermine planen (nur mit sich selbst in der Besetzung, für selbst angelegte Aufträge oder solche, bei denen er schon im Einsatz war), vor Ort spontan einen neuen Auftrag anlegen (z. B. beim Nachbarn), samt neuem Kunden und Objekt |
-| Buchhaltung      | Weboberfläche | Rechnungen, Stornos, Mahnungen und Export an den Steuerberater, Aufträge nur lesen                                                                                                                                                                                                                                                                                                               |
+| Buchhaltung      | Weboberfläche | Rechnungen, Stornos, Mahnungen und Export an den Steuerberater, Versicherer und Versicherungsfälle, Aufträge sonst nur lesen                                                                                                                                                                                                                                                                     |
 | Geschäftsführung | Weboberfläche | Alles lesen, Auswertungen                                                                                                                                                                                                                                                                                                                                                                        |
 
 Bereitschaft ist keine eigene Rolle, sondern ein Eintrag im Bereitschaftsplan. Wer Bereitschaft hat, darf nachts in der App zusätzlich Aufträge aus Anrufen anlegen und sich selbst zuweisen.
@@ -152,6 +153,7 @@ Die Weboberfläche ist der Arbeitsplatz der Dispatcher: Anruf annehmen, Auftrag 
 - **Mahnungen:** Rechnungen, bei denen heute Zahlungserinnerung oder Mahnung fällig ist, und solche für Inkasso oder Anwalt.
 - **Export:** Monatsexport an den Steuerberater als ZIP und die bisherigen Exporte.
 - **Kunden und Objekte:** Stammdaten, Sonderkonditionen und die Einsatzhistorie jedes Objekts.
+- **Versicherer:** Stammdaten mit Schadenpostfach und Anforderungen an den Bericht.
 - **Bereitschaftsplan:** Kalender, wer wann Bereitschaft hat.
 
 **Telefon und Bereitschaft**
@@ -269,7 +271,7 @@ Eine Rechnung geht in den Prüfkorb statt direkt zum Kunden, wenn eine dieser Re
 
 - Betrag ab 400 € (brutto)
 - Preis oder Rabatt von Hand geändert: freie Positionen mit Preis von Hand
-- Versicherungsabwicklung gewählt (kommt mit der Versicherungsabwicklung)
+- Versicherungsabwicklung gewählt (kommt mit der Direktabwicklung)
 - Die verpflichtende Bestellnummer fehlt. Die frühere Regel „Kunde mit Sammelrechnung“ ist entfallen, seit diese Kunden Sammelrechnungen bekommen (Entscheidung vom 14.12.2026).
 - Pflichtangaben fehlen, z. B. die Rechnungsadresse: Diese Fälle lässt das CRM gar nicht erst zu. Rechnungsadresse, Umsatzsteuer-Status und Bankkonto sind Pflicht, sonst entsteht keine Rechnung.
 - "Kein Erfolg" zusammen mit weiteren Positionen: zusammen mit freien Positionen, weil Kilometer und Zuschlag zu „Kein Erfolg“ gehören (Entscheidung vom 13.12.2026)
@@ -305,11 +307,13 @@ Ab Phase 3 rechnet KanalMax auf Wunsch des Kunden direkt mit dessen Versicherung
 5. Lehnt die Versicherung ab, geht die volle Rechnung an den Kunden. Darauf weist der Auftrag mit Preisinfo vorab hin.
 6. Zahlungseingang und Mahnwesen laufen getrennt pro Kostenträger.
 
-**Vorbereitung ab Phase 1**
+**Vorbereitung (umgesetzt)**
 
-- Versicherer sind Stammdaten mit Kontakt, Schadenpostfach und Anforderungen an den Bericht.
-- Der Auftrag hat bereits die Felder für Versicherer, Polizzen- und Schadennummer.
-- Die Option "Direktabwicklung" ist im Modell vorhanden, aber noch abgeschaltet.
+- Versicherer sind Stammdaten mit Telefon, E-Mail, Schadenpostfach, Adresse und Anforderungen an den Bericht. Dispatcher und Buchhaltung legen sie an und ändern sie, die Geschäftsführung sieht sie.
+- Am Auftrag erfassen Dispatcher und Buchhaltung den Versicherungsfall: Versicherer, Polizzennummer, Schadennummer, Schadendatum und Versicherungsnehmer. Der Versicherungsnehmer ist ein Kunde aus der Kartei, vorbelegt mit dem Auftraggeber. Änderungen stehen im Verlauf.
+- Solange der Kunde selbst einreicht, nennen Rechnung, PDF und Rechnungsmail die Schadendaten. Die Rechnung übernimmt sie beim Ausstellen; spätere Änderungen am Auftrag ändern sie nicht. Sammelrechnungen nennen keine Schadendaten.
+- Der Schadensbericht entsteht aus der Dokumentation und den Fotos der Techniker-App und kommt mit ihr.
+- Die Direktabwicklung (Abtretung, Deckungsanfrage, Aufteilung, Deckungsstatus) kommt danach.
 
 **Mit Fachleuten zu klären**
 

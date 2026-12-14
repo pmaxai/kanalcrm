@@ -120,7 +120,9 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
     .getByRole('link', { name: 'Rechnungen', exact: true })
     .click();
   await expect(
-    page.getByRole('row').filter({ has: page.getByRole('link', { name: invoiceNumber }) }),
+    page
+      .getByRole('row')
+      .filter({ has: page.getByRole('link', { name: invoiceNumber, exact: true }) }),
   ).toContainText('310,90 €');
 
   // Storno: eigene Rechnung mit eigener Nummer, danach ist die Abrechnung wieder frei

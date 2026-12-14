@@ -37,6 +37,8 @@ tags:
     description: Rechnungen aus der Abrechnung der Einsätze
   - name: jobs
     description: Aufträge vom Anruf bis zur Erledigung
+  - name: insurers
+    description: Versicherer als Stammdaten
   - name: mails
     description: E-Mails, die das CRM über Microsoft 365 verschickt
   - name: dunning
@@ -1154,6 +1156,183 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /insurers:
+    get:
+      tags:
+        - insurers
+      operationId: listInsurers
+      summary: Versicherer auflisten
+      description: Alle Versicherer nach Name.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      responses:
+        '200':
+          description: Die Versicherer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsurerList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - insurers
+      operationId: createInsurer
+      summary: Versicherer anlegen
+      description: 409, wenn es einen Versicherer mit diesem Namen schon gibt.
+      x-roles:
+        - dispatcher
+        - accounting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InsurerInput'
+      responses:
+        '201':
+          description: Angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insurer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /insurers/{insurerId}:
+    parameters:
+      - name: insurerId
+        in: path
+        required: true
+        description: Kennung des Versicherers.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - insurers
+      operationId: getInsurer
+      summary: Versicherer lesen
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      responses:
+        '200':
+          description: Der Versicherer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insurer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - insurers
+      operationId: updateInsurer
+      summary: Versicherer ändern
+      description: 409, wenn er inzwischen geändert wurde (`version`) oder der Name schon vergeben ist.
+      x-roles:
+        - dispatcher
+        - accounting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InsurerUpdate'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insurer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /jobs/{jobId}/insurance-claim:
+    put:
+      tags:
+        - jobs
+      operationId: setInsuranceClaim
+      summary: Versicherungsfall des Auftrags erfassen oder ändern
+      description: |
+        Rechnungen, die danach ausgestellt werden, nennen die Schadendaten; ausgestellte bleiben, wie
+        sie sind. 409 bei stornierten Aufträgen.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InsuranceClaimInput'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsuranceClaim'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags:
+        - jobs
+      operationId: removeInsuranceClaim
+      summary: Versicherungsfall des Auftrags entfernen
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '204':
+          description: Entfernt.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4056,6 +4235,8 @@ components:
         notes:
           type: string
           description: Interne Notizen.
+        insuranceClaim:
+          $ref: '#/components/schemas/InsuranceClaim'
         version:
           type: integer
           minimum: 1
@@ -4139,7 +4320,8 @@ components:
             `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
             `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
             (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
-            (Mahnsperre gesetzt, aufgehoben).
+            (Mahnsperre gesetzt, aufgehoben), `insurance_claim_set`, `insurance_claim_removed`
+            (Versicherungsfall erfasst oder geändert, entfernt).
           enum:
             - created
             - updated
@@ -4158,6 +4340,8 @@ components:
             - dunning_issued
             - dunning_hold_set
             - dunning_hold_lifted
+            - insurance_claim_set
+            - insurance_claim_removed
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -4177,6 +4361,9 @@ components:
         invoiceNumber:
           type: string
           description: Bei Rechnungen die Rechnungsnummer.
+        insurerName:
+          type: string
+          description: Beim Versicherungsfall der Versicherer.
         cancellationNumber:
           type: string
           description: Bei Stornos die Nummer der Stornorechnung.
@@ -5465,6 +5652,161 @@ components:
           format: uuid
         vatStatus:
           $ref: '#/components/schemas/VatStatus'
+    InsurerInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        phone:
+          type: string
+          maxLength: 40
+        email:
+          type: string
+          format: email
+          description: Allgemeine Adresse.
+        claimsEmail:
+          type: string
+          format: email
+          description: Schadenpostfach für Schadensmeldungen und Deckungsanfragen.
+        address:
+          $ref: '#/components/schemas/Address'
+        reportRequirements:
+          type: string
+          maxLength: 2000
+          description: Anforderungen an den Schadensbericht.
+    InsurerUpdate:
+      allOf:
+        - $ref: '#/components/schemas/InsurerInput'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              minimum: 1
+    Insurer:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+          description: Telefonnummer in E.164.
+        email:
+          type: string
+        claimsEmail:
+          type: string
+        address:
+          $ref: '#/components/schemas/Address'
+        reportRequirements:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    InsurerList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Insurer'
+    InsuranceClaimInput:
+      type: object
+      additionalProperties: false
+      required:
+        - insurerId
+        - policyholderId
+      properties:
+        insurerId:
+          type: string
+          format: uuid
+        policyNumber:
+          type: string
+          maxLength: 100
+          description: Polizzennummer.
+        claimNumber:
+          type: string
+          maxLength: 100
+          description: Schadennummer.
+        damageDate:
+          $ref: '#/components/schemas/LocalDate'
+        policyholderId:
+          type: string
+          format: uuid
+          description: Versicherungsnehmer, ein Kunde aus der Kartei.
+    InsuranceClaim:
+      type: object
+      additionalProperties: false
+      description: Versicherungsfall des Auftrags.
+      required:
+        - insurer
+        - policyholder
+        - updatedAt
+      properties:
+        insurer:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        policyNumber:
+          type: string
+        claimNumber:
+          type: string
+        damageDate:
+          $ref: '#/components/schemas/LocalDate'
+        policyholder:
+          $ref: '#/components/schemas/CustomerRef'
+        updatedAt:
+          type: string
+          format: date-time
+    InvoiceInsurance:
+      type: object
+      additionalProperties: false
+      description: Schadendaten zum Einreichen, vom Tag der Ausstellung.
+      required:
+        - insurerName
+        - policyholderName
+      properties:
+        insurerName:
+          type: string
+        policyNumber:
+          type: string
+        claimNumber:
+          type: string
+        damageDate:
+          $ref: '#/components/schemas/LocalDate'
+        policyholderName:
+          type: string
     MailRequest:
       type: object
       additionalProperties: false
@@ -5779,6 +6121,8 @@ components:
           description: Kennung des Einsatzes; fehlt bei Sammelrechnungen.
         serviceDate:
           $ref: '#/components/schemas/LocalDate'
+        insurance:
+          $ref: '#/components/schemas/InvoiceInsurance'
         billingMonth:
           type: string
           pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'

@@ -12,6 +12,7 @@ import { MailTemplatesPage } from './pages/MailTemplatesPage';
 import { DunningPage, DunningSettingsPage } from './pages/dunning/DunningPages';
 import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportPages';
 import { CollectiveInvoicePage } from './pages/collective/CollectiveInvoicePage';
+import { EditInsurerPage, InsurerListPage, NewInsurerPage } from './pages/insurers/InsurerPages';
 import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
@@ -74,6 +75,9 @@ export function App() {
             {hasRole(roles, 'accounting', 'management') && <NavLink to="/export">Export</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/kunden">Kunden</NavLink>}
             {hasRole(roles, ...CUSTOMER_READERS) && <NavLink to="/objekte">Objekte</NavLink>}
+            {hasRole(roles, ...CUSTOMER_READERS) && (
+              <NavLink to="/versicherer">Versicherer</NavLink>
+            )}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/preislisten">Preislisten</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/pruefregeln">Prüfregeln</NavLink>}
@@ -133,6 +137,30 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <DunningSettingsPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/versicherer"
+              element={
+                <RequireRole roles={roles} allowed={CUSTOMER_READERS}>
+                  <InsurerListPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/versicherer/neu"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher', 'accounting']}>
+                  <NewInsurerPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/versicherer/:insurerId/bearbeiten"
+              element={
+                <RequireRole roles={roles} allowed={['dispatcher', 'accounting']}>
+                  <EditInsurerPage />
                 </RequireRole>
               }
             />

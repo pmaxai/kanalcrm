@@ -7,6 +7,7 @@ import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable, LegalEntityTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { checkSmallBusinessLimit } from '../vat/small-business-limit.js';
+import { insuranceForInvoice } from '../insurers/routes.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { activeHolds } from '../dunning/holds.js';
 import { balance, paidByInvoice } from '../payments/balance.js';
@@ -129,6 +130,7 @@ export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Inv
     visitId: row.visit_id,
     serviceDate: row.service_date,
     billingMonth: row.billing_month,
+    insurance: row.insurance,
     lineItems: lines,
     netTotalCents: row.net_total_cents,
     vatCents: row.vat_cents,
@@ -332,6 +334,7 @@ export async function issueInvoiceForVisit(
   if (overLimit) return overLimit;
   const paymentTermDays = billTo.payment_term_days ?? entity.default_payment_term_days;
 
+  const insurance = await insuranceForInvoice(trx, job.id);
   const draft = await trx
     .insertInto('invoice')
     .values({
@@ -366,6 +369,7 @@ export async function issueInvoiceForVisit(
         }),
       ),
       vat: JSON.stringify(vatOf(vatStatus)),
+      insurance: insurance ? JSON.stringify(insurance) : null,
       net_total_cents: net,
       vat_cents: vatCents,
       gross_total_cents: net + vatCents,
