@@ -56,6 +56,8 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `POST /accounting-exports`                                                   | Buchhaltung                                                        | Export bis zum Ende eines Monats erstellen; nimmt alles, was noch nicht übergeben ist                                       |
 | `GET /accounting-exports/{exportId}/zip`                                     | Buchhaltung, Geschäftsführung                                      | ZIP mit BMD-Buchungsdatei, Rechnungsausgangsbuch, Zahlungen und Rechnungs-PDFs                                              |
 | `GET /export-settings`, `PUT /export-settings`                               | Admin                                                              | Sammelkonto, Erlöskonten, Bankkonto und Steuercodes für die BMD-Buchungsdatei                                               |
+| `GET /small-business-limits?year=`                                           | Buchhaltung, Geschäftsführung, Admin                               | Jahresumsatz je Rechtsträger gegen die Kleinunternehmergrenze, mit Vorjahr und Stufe der Warnung                            |
+| `GET /legal-entities/{legalEntityId}/external-revenues`, `PUT …/{year}`      | Admin                                                              | Umsatz außerhalb des CRM je Jahr, zählt zur Kleinunternehmergrenze                                                          |
 | `POST /invoices/{invoiceId}/release`, `…/discard`                            | Dispatcher, Buchhaltung                                            | Entwurf aus dem Prüfkorb ausstellen oder verwerfen                                                                          |
 | `GET /review-rules`, `PUT /review-rules`                                     | Admin                                                              | Prüfregeln ein- und ausschalten, Schwellwert in Cent                                                                        |
 | `GET /mails`                                                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnungs- und Terminmails mit Stand des Versands, optional `jobId` oder `invoiceId`; sagt, ob der Versand eingerichtet ist |
@@ -106,6 +108,10 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 
 `src/export/accounting.ts` nimmt beim Erstellen alle Rechnungen mit Nummer und alle Zahlungen bis zum Monatsende, die noch in keinem Export sind, und trägt sie in `accounting_export_item` ein; eindeutige Indizes verhindern, dass etwas zweimal übergeben wird, und eine Sperre auf `export_settings` lässt nur einen Export zugleich entstehen. Die Konten werden mit dem Export gespeichert. Das ZIP entsteht bei jedem Download neu aus den unveränderlichen Rechnungen und Zahlungen, mit festen Zeitstempeln, und ist deshalb jedes Mal dieselbe Datei. `src/export/files.ts` schreibt die CSV-Dateien: Strichpunkt, Dezimalkomma ohne Tausenderpunkt, `TT.MM.JJJJ`, UTF-8 mit Byte Order Mark und CR LF, damit Excel und BMD sie lesen. Das ZIP schreibt `fflate`.
 
+## Kleinunternehmergrenze
+
+`src/vat/small-business-limit.ts` zählt je Rechtsträger und Kalenderjahr alle Rechnungen und Stornorechnungen mit Nummer nach Leistungsdatum, brutto, plus `external_revenue`. Bevor eine Rechnung ohne Umsatzsteuer ihre Nummer bekommt, beim Ausstellen und beim Freigeben aus dem Prüfkorb, prüft `checkSmallBusinessLimit` Vorjahr und laufendes Jahr. Liegt das Vorjahr über 55.000 € oder läge das Jahr mit der Rechnung über 60.500 €, antwortet die API mit 409, und es entsteht weder Entwurf noch Nummer. Eine Sperre auf den Rechtsträger (`FOR NO KEY UPDATE`) verhindert, dass zwei gleichzeitige Rechnungen beide unter der Grenze durchrutschen. Die Grenzen stehen als Konstanten im Code; ändert der Gesetzgeber sie, ist das eine Codeänderung.
+
 ## Aufbau
 
 | Datei           | Inhalt                                                 |
@@ -114,6 +120,7 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 | `src/worker.ts` | Start des Workers für den Mailversand                  |
 | `src/mail/`     | Warteschlange, Mailtexte, Microsoft Graph              |
 | `src/export/`   | Export an den Steuerberater: Auswahl, CSV, ZIP         |
+| `src/vat/`      | Kleinunternehmergrenze und Umsatz außerhalb des CRM    |
 | `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
 | `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
 | `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |

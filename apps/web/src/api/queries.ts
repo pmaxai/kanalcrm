@@ -4,6 +4,7 @@ import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
 import type { ExportSettings } from '../accountingExport';
+import type { SmallBusinessLimit } from '../smallBusinessLimit';
 import type { DunningSettings } from '../dunning';
 import type { ReviewRule } from '../invoices';
 import { isPending, type MailKind } from '../mails';
@@ -56,6 +57,9 @@ export const queryKeys = {
   accountingExports: ['accounting-exports'] as const,
   accountingExportPending: (month: string) => ['accounting-exports', 'pending', month] as const,
   exportSettings: ['export-settings'] as const,
+  smallBusinessLimits: ['small-business-limits'] as const,
+  externalRevenues: (legalEntityId: string) =>
+    ['legal-entities', 'external-revenues', legalEntityId] as const,
   mailList: (filter: { jobId?: string; invoiceId?: string }) => ['mails', 'list', filter] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
@@ -773,6 +777,7 @@ export function useCreateInvoice(jobId: string, visitId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(visitId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
@@ -795,6 +800,7 @@ export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: 
     onSuccess: (cancellation) => {
       queryClient.setQueryData(queryKeys.invoice(cancellation.id), cancellation);
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
@@ -820,6 +826,7 @@ export function useReviewDecision(invoice: { id: string; jobId: string; visitId:
     onSuccess: (result) => {
       queryClient.setQueryData(queryKeys.invoice(result.id), result);
       void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
@@ -1035,5 +1042,49 @@ export function useSaveExportSettings() {
   return useMutation({
     mutationFn: async (body: ExportSettings) => unwrap(await api.PUT('/export-settings', { body })),
     onSuccess: (saved) => queryClient.setQueryData(queryKeys.exportSettings, saved),
+  });
+}
+
+/** Jahresumsatz gegen die Kleinunternehmergrenze; nur für Buchhaltung, Geschäftsführung und Admin. */
+export function useSmallBusinessLimits(enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.smallBusinessLimits,
+    enabled,
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/small-business-limits', { signal })).items as SmallBusinessLimit[],
+  });
+}
+
+export function useExternalRevenues(legalEntityId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.externalRevenues(legalEntityId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/legal-entities/{legalEntityId}/external-revenues', {
+          params: { path: { legalEntityId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Umsatz außerhalb des CRM eines Jahres eintragen; ändert den Jahresumsatz. */
+export function useSetExternalRevenue(legalEntityId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { year: number; amountCents: number; note?: string }) =>
+      unwrap(
+        await api.PUT('/legal-entities/{legalEntityId}/external-revenues/{year}', {
+          params: { path: { legalEntityId, year: input.year } },
+          body: { amountCents: input.amountCents, ...(input.note ? { note: input.note } : {}) },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.externalRevenues(legalEntityId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.smallBusinessLimits });
+    },
   });
 }

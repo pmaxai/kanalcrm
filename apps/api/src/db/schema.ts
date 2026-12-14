@@ -136,6 +136,16 @@ export interface LegalEntityTable {
 }
 
 /** VAT status from a day on, until the next period of the same legal entity. */
+/** Revenue outside the CRM of a legal entity in a year; counts towards the small business limit. */
+export interface ExternalRevenueTable {
+  legal_entity_id: string;
+  year: number;
+  amount_cents: number;
+  note: string | null;
+  updated_by: string;
+  updated_at: Generated<Date>;
+}
+
 export interface VatPeriodTable {
   legal_entity_id: string;
   /** "YYYY-MM-DD" */
@@ -479,6 +489,7 @@ export interface Database {
   unit: UnitTable;
   legal_entity: LegalEntityTable;
   vat_period: VatPeriodTable;
+  external_revenue: ExternalRevenueTable;
   price_list: PriceListTable;
   price_list_period: PriceListPeriodTable;
   visit_custom_item: VisitCustomItemTable;

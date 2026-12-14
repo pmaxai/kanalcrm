@@ -70,6 +70,8 @@ export interface Invoicing {
   setNow: (now: Date) => void;
   now: () => Date;
   customer: (input: object) => Promise<string>;
+  /** A visit on Montag, 14.12.2026 with recorded billing of 310,90 €, ready for its invoice */
+  billedVisit: (customerId?: string) => Promise<{ jobId: string; visitId: string }>;
   /** Issues an invoice of 310,90 € (Montag, 14.12.2026) for a customer, by default Mia */
   issuedInvoice: (customerId?: string) => Promise<{
     id: string;
@@ -116,7 +118,7 @@ export async function startInvoicing(
     (await as('dispatcher', 'POST', '/properties', { address, units: [] })).json() as { id: string }
   ).id;
 
-  async function issuedInvoice(customerId = miaId) {
+  async function billedVisit(customerId = miaId) {
     const job = await as('dispatcher', 'POST', '/jobs', {
       clientId: customerId,
       billToId: customerId,
@@ -145,7 +147,12 @@ export async function startInvoicing(
       version: 1,
     });
     expect(recorded.statusCode).toBe(200);
-    const invoice = await as('accounting', 'POST', `/visits/${visit.id}/invoice`);
+    return { jobId, visitId: visit.id };
+  }
+
+  async function issuedInvoice(customerId = miaId) {
+    const { jobId, visitId } = await billedVisit(customerId);
+    const invoice = await as('accounting', 'POST', `/visits/${visitId}/invoice`);
     expect(invoice.statusCode).toBe(201);
     return {
       jobId,
@@ -167,6 +174,7 @@ export async function startInvoicing(
     },
     now: () => now,
     customer,
+    billedVisit,
     issuedInvoice,
     close: async () => {
       await app.close();

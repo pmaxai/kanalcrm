@@ -55,7 +55,11 @@ describe('Weboberfläche', () => {
 
     expect(await screen.findByRole('heading', { name: 'Kein Zugriff' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Benutzer' })).toBeNull();
-    expect(requests().map((request) => new URL(request.url).pathname)).toEqual(['/api/me']);
+    // Keine Benutzerliste; den Jahresumsatz für die Warnung lädt die Buchhaltung immer.
+    expect(requests().map((request) => new URL(request.url).pathname)).toEqual([
+      '/api/me',
+      '/api/small-business-limits',
+    ]);
   });
 
   it('zeigt für unbekannte Seiten einen Hinweis mit Weg zur Startseite', async () => {

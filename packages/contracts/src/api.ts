@@ -356,6 +356,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/legal-entities/{legalEntityId}/external-revenues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Umsätze außerhalb des CRM
+         * @description Je Jahr ein Betrag, der für die Kleinunternehmergrenze zu den Rechnungen dazuzählt.
+         */
+        get: operations["listExternalRevenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-entities/{legalEntityId}/external-revenues/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Umsatz außerhalb des CRM eines Jahres eintragen
+         * @description Ersetzt den Betrag des Jahres; 0 € heißt kein Umsatz außerhalb. Höchstens das laufende Jahr.
+         */
+        put: operations["setExternalRevenue"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/small-business-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jahresumsatz gegen die Kleinunternehmergrenze
+         * @description Für jeden aktiven Rechtsträger, der im Jahr Kleinunternehmer ist: ausgestellte Rechnungen und
+         *     Stornorechnungen des Jahres nach Leistungsdatum (brutto) plus Umsatz außerhalb des CRM,
+         *     dazu das Vorjahr und die Stufe der Warnung.
+         */
+        get: operations["listSmallBusinessLimits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/price-lists": {
         parameters: {
             query?: never;
@@ -742,8 +804,9 @@ export interface paths {
          * @description Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
          *     alle Angaben werden festgeschrieben. Greift eine Prüfregel, entsteht stattdessen ein Entwurf
          *     ohne Nummer im Prüfkorb (`status` `in_review`). 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
-         *     Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
-         *     der Rechtsträger kein Bankkonto hat.
+         *     Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist,
+         *     der Rechtsträger kein Bankkonto hat oder eine Rechnung ohne Umsatzsteuer die
+         *     Kleinunternehmergrenze überschreiten würde (siehe `/small-business-limits`).
          */
         post: operations["createVisitInvoice"];
         delete?: never;
@@ -849,7 +912,8 @@ export interface paths {
         /**
          * Rechnung aus dem Prüfkorb freigeben
          * @description Stellt einen geprüften Rechnungsentwurf aus: Nummer und Rechnungsdatum von heute, danach
-         *     unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist.
+         *     unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist oder als Rechnung ohne
+         *     Umsatzsteuer die Kleinunternehmergrenze überschreiten würde.
          */
         post: operations["releaseInvoice"];
         delete?: never;
@@ -2571,6 +2635,52 @@ export interface components {
             /** @description BMD-Steuercode für steuerfreie Rechnungen als Kleinunternehmer. */
             taxCodeExempt: string;
         };
+        SmallBusinessLimit: {
+            /** Format: uuid */
+            legalEntityId: string;
+            legalEntityName: string;
+            year: number;
+            /** @description Ausgestellte Rechnungen und Stornorechnungen des Jahres nach Leistungsdatum, brutto. */
+            revenueCents: number;
+            /** @description Umsatz außerhalb des CRM. */
+            externalRevenueCents: number;
+            /** @description Jahresumsatz für die Grenze. */
+            totalCents: number;
+            previousYearTotalCents: number;
+            /** @description Ab hier ein Hinweis (80 % der Grenze). */
+            noticeCents: number;
+            /** @description Kleinunternehmergrenze (55.000 €). */
+            limitCents: number;
+            /** @description Toleranzgrenze (60.500 €); darüber ist jeder weitere Umsatz steuerpflichtig. */
+            toleranceCents: number;
+            /**
+             * @description `below` unter dem Hinweis, `notice` ab 80 %, `over_limit` über der Grenze (ab dem nächsten
+             *     Jahr steuerpflichtig), `over_tolerance` über der Toleranzgrenze, `previous_year_over` das
+             *     Vorjahr lag über der Grenze, also gilt die Befreiung im Jahr nicht.
+             * @enum {string}
+             */
+            level: "below" | "notice" | "over_limit" | "over_tolerance" | "previous_year_over";
+        };
+        SmallBusinessLimitList: {
+            year: number;
+            items: components["schemas"]["SmallBusinessLimit"][];
+        };
+        ExternalRevenue: {
+            year: number;
+            amountCents: number;
+            /** @description Z. B. „Jänner bis März vor dem CRM“. */
+            note?: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ExternalRevenueList: {
+            items: components["schemas"]["ExternalRevenue"][];
+        };
+        ExternalRevenueInput: {
+            /** @description Betrag in Cent, brutto. */
+            amountCents: number;
+            note?: string;
+        };
         MailRequest: {
             /**
              * Format: email
@@ -3600,6 +3710,92 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listExternalRevenues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Umsätze, das neueste Jahr zuerst. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRevenueList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setExternalRevenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Rechtsträgers im CRM. */
+                legalEntityId: components["parameters"]["LegalEntityId"];
+                /** @description Kalenderjahr. */
+                year: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRevenueInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRevenue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSmallBusinessLimits: {
+        parameters: {
+            query?: {
+                /** @description Kalenderjahr; ohne Angabe das laufende Jahr in Wien. */
+                year?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Je Rechtsträger der Stand. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmallBusinessLimitList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listPriceLists: {

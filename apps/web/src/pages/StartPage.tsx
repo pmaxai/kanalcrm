@@ -1,3 +1,4 @@
+import { SmallBusinessCard } from '../components/SmallBusinessLimits';
 import type { Role } from '../roles';
 
 export function StartPage({ roles }: { roles: readonly Role[] }) {
@@ -9,11 +10,9 @@ export function StartPage({ roles }: { roles: readonly Role[] }) {
           Diesem Konto ist noch keine Rolle zugewiesen. Bitte beim Admin melden.
         </p>
       ) : (
-        <p>
-          Aufträge und Disposition folgen als Nächstes. Kunden und Objekte stehen oben in der
-          Leiste.
-        </p>
+        <p>Die Bereiche stehen oben in der Leiste.</p>
       )}
+      <SmallBusinessCard roles={roles} />
     </section>
   );
 }
