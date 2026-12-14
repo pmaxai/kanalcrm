@@ -136,6 +136,16 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
     );
   }
 
+  if (invoice.kind === 'cancellation' && invoice.cancels) {
+    const original = `Rechnung ${invoice.cancels.number ?? ''}${invoice.cancels.issueDate ? ` vom ${formatDate(invoice.cancels.issueDate)}` : ''}`;
+    doc
+      .moveDown(0.5)
+      .font(BOLD)
+      .text(`Diese Stornorechnung hebt die ${original} vollständig auf.`, { width: WIDTH });
+    if (invoice.cancellationReason)
+      doc.font(FONT).text(`Grund: ${invoice.cancellationReason}`, { width: WIDTH });
+  }
+
   // Line items
   let y = doc.y + 12;
   const row = (cells: string[], font: string, top: number) => {

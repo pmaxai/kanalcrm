@@ -195,6 +195,7 @@ export interface InvoiceTable {
   job_id: string;
   visit_id: string;
   cancels_invoice_id: string | null;
+  cancellation_reason: ColumnType<string | null, string | null | undefined, never>;
   job_number: string;
   purchase_order_number: string | null;
   service_date: string;

@@ -699,3 +699,26 @@ export function useCreateInvoice(jobId: string, visitId: string) {
     },
   });
 }
+
+/** Storno: neue Stornorechnung; ändert Rechnung, Abrechnung, Auftragsstatus und Verlauf. */
+export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: string }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (reason: string) =>
+      unwrap(
+        await api.POST('/invoices/{invoiceId}/cancel', {
+          params: { path: { invoiceId: invoice.id } },
+          body: { reason },
+        }),
+      ),
+    onSuccess: (cancellation) => {
+      queryClient.setQueryData(queryKeys.invoice(cancellation.id), cancellation);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+    },
+  });
+}

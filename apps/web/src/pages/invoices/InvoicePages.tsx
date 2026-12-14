@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { ApiError } from '../../api/errors';
-import { useInvoice, useInvoices } from '../../api/queries';
+import { useCancelInvoice, useInvoice, useInvoices, useMe } from '../../api/queries';
 import { formatAddressLines } from '../../customers';
 import { formatDateTime } from '../../format';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../../invoices';
 import { formatDate } from '../../legalEntities';
 import { formatEuro } from '../../money';
+import { hasRole } from '../../roles';
 
 function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boolean }) {
   return (
@@ -154,9 +155,64 @@ function DownloadPdf({ invoice }: { invoice: Invoice }) {
   );
 }
 
+/** Storno mit Grund; danach geht es zur neuen Stornorechnung. */
+function CancelInvoice({ invoice }: { invoice: Invoice }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const navigate = useNavigate();
+  const cancel = useCancelInvoice(invoice);
+  const reasonId = useId();
+  const problem =
+    cancel.error instanceof ApiError && cancel.error.status === 400
+      ? 'Bitte einen Grund angeben.'
+      : cancel.error instanceof ApiError && cancel.error.status === 409
+        ? (cancel.error.problem?.detail ?? 'Das ist nicht möglich.')
+        : cancel.error
+          ? 'Stornieren hat nicht geklappt. Bitte erneut versuchen.'
+          : undefined;
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}>
+        Stornieren
+      </button>
+    );
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    cancel.mutate(reason.trim(), {
+      onSuccess: (cancellation) => navigate(`/rechnungen/${cancellation.id}`),
+    });
+  }
+  return (
+    <form className="confirm" aria-label="Rechnung stornieren" onSubmit={submit} noValidate>
+      <p>
+        Das Storno ist eine eigene Rechnung mit eigener Nummer und negativen Beträgen. Danach lässt
+        sich die Abrechnung des Einsatzes ändern und neu verrechnen.
+      </p>
+      <label htmlFor={reasonId}>Grund des Stornos</label>
+      <input id={reasonId} value={reason} onChange={(event) => setReason(event.target.value)} />
+      {problem && (
+        <p className="notice" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="row-actions">
+        <button type="submit" className="button-primary" disabled={cancel.isPending}>
+          {cancel.isPending ? 'Wird storniert …' : 'Stornorechnung ausstellen'}
+        </button>
+        <button type="button" className="button-link" onClick={() => setOpen(false)}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function InvoicePage() {
   const { invoiceId = '' } = useParams();
   const invoice = useInvoice(invoiceId);
+  const me = useMe();
 
   if (invoice.isPending) return <p role="status">Rechnung wird geladen …</p>;
   if (invoice.isError) {
@@ -193,8 +249,29 @@ export function InvoicePage() {
             {data.issuedAt && <> Ausgestellt am {formatDateTime(data.issuedAt)}</>}
           </p>
         </div>
-        {data.number && <DownloadPdf invoice={data} />}
+        <div className="row-actions">
+          {data.number && <DownloadPdf invoice={data} />}
+          {data.kind === 'invoice' &&
+            data.status === 'issued' &&
+            hasRole(me.data?.roles ?? [], 'accounting') && <CancelInvoice invoice={data} />}
+        </div>
       </div>
+      {data.cancelledBy && (
+        <p className="notice" role="status">
+          Storniert mit{' '}
+          <Link to={`/rechnungen/${data.cancelledBy.id}`}>
+            Stornorechnung {data.cancelledBy.number}
+          </Link>
+          {data.cancelledBy.issueDate && ` vom ${formatDate(data.cancelledBy.issueDate)}`}.
+        </p>
+      )}
+      {data.cancels && (
+        <p className="notice" role="status">
+          Hebt <Link to={`/rechnungen/${data.cancels.id}`}>Rechnung {data.cancels.number}</Link>
+          {data.cancels.issueDate && ` vom ${formatDate(data.cancels.issueDate)}`} vollständig auf.
+          {data.cancellationReason && ` Grund: ${data.cancellationReason}`}
+        </p>
+      )}
 
       <div className="card-grid">
         <Party heading="Rechnungsempfänger" party={data.recipient} />

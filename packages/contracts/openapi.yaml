@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.14.0
+  version: 0.15.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -1627,6 +1627,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /invoices/{invoiceId}/cancel:
+    post:
+      tags:
+        - invoices
+      operationId: cancelInvoice
+      summary: Rechnung stornieren
+      description: |
+        Stellt eine Stornorechnung mit eigener Nummer im selben Nummernkreis aus: alle Angaben wie in
+        der Rechnung, Beträge negativ, mit Verweis auf die Rechnung. Die Rechnung selbst bleibt
+        unverändert und bekommt den Status „Storniert“. Danach lässt sich die Abrechnung des Einsatzes
+        wieder ändern; ein verrechneter Auftrag geht zurück auf „Erledigt“. 409, wenn die Rechnung nicht
+        ausgestellt oder selbst ein Storno ist.
+      x-roles:
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceCancel'
+      responses:
+        '201':
+          description: Die Stornorechnung.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     bearerAuth:
@@ -3128,7 +3167,8 @@ components:
           description: |
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-            `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt).
+            `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+            `invoice_cancelled` (Rechnung storniert).
           enum:
             - created
             - updated
@@ -3138,6 +3178,7 @@ components:
             - visit_cancelled
             - billing_recorded
             - invoice_issued
+            - invoice_cancelled
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3157,6 +3198,9 @@ components:
         invoiceNumber:
           type: string
           description: Bei Rechnungen die Rechnungsnummer.
+        cancellationNumber:
+          type: string
+          description: Bei Stornos die Nummer der Stornorechnung.
     JobHistory:
       type: object
       additionalProperties: false
@@ -3520,6 +3564,17 @@ components:
           type: integer
           minimum: 1
           description: Version des Einsatzes.
+    InvoiceCancel:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Grund des Stornos; steht auf der Stornorechnung.
     InvoiceStatus:
       type: string
       description: '`issued` (ausgestellt), `cancelled` (storniert).'
@@ -3743,6 +3798,13 @@ components:
           type: string
           format: date-time
           description: Ausgestellt (UTC).
+        cancels:
+          $ref: '#/components/schemas/InvoiceRef'
+        cancelledBy:
+          $ref: '#/components/schemas/InvoiceRef'
+        cancellationReason:
+          type: string
+          description: Bei Stornorechnungen der Grund des Stornos.
     InvoiceSummary:
       type: object
       additionalProperties: false
