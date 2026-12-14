@@ -342,3 +342,87 @@ describe('PDF', () => {
     );
   });
 });
+
+describe('Storno', () => {
+  const cancellation: Invoice = {
+    ...invoice,
+    id: '9c3a0000-0000-4000-8000-000000000302',
+    kind: 'cancellation',
+    number: '2026-0002',
+    lineItems: lineItems.map((item) => ({
+      ...item,
+      unitPriceCents: -item.unitPriceCents,
+      amountCents: -item.amountCents,
+    })),
+    netTotalCents: -31090,
+    grossTotalCents: -31090,
+    cancels: {
+      id: invoice.id,
+      kind: 'invoice',
+      status: 'cancelled',
+      number: '2026-0001',
+      issueDate: '2026-12-14',
+    },
+    cancellationReason: 'Falsche Kilometer',
+  };
+  delete (cancellation as Partial<Invoice>).dueDate;
+
+  it('storniert mit Grund und öffnet die Stornorechnung', async () => {
+    const { requests } = api(['accounting'], {
+      [`POST /invoices/${invoice.id}/cancel`]: () => json(cancellation, 201),
+      [`GET /invoices/${cancellation.id}`]: () => json(cancellation),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Stornieren' }));
+    const form = screen.getByRole('form', { name: 'Rechnung stornieren' });
+    await userEvent.type(
+      within(form).getByRole('textbox', { name: 'Grund des Stornos' }),
+      'Falsche Kilometer',
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Stornorechnung ausstellen' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Stornorechnung 2026-0002', level: 1 }),
+    ).toBeTruthy();
+    expect(
+      await requests()
+        .find((r) => r.method === 'POST')
+        ?.json(),
+    ).toEqual({ reason: 'Falsche Kilometer' });
+    const note = screen.getByText(/vollständig auf/);
+    expect(within(note).getByRole('link', { name: 'Rechnung 2026-0001' })).toBeTruthy();
+    expect(note.textContent).toContain('Grund: Falsche Kilometer');
+    expect(
+      screen.getByRole('rowheader', { name: 'Gesamtbetrag' }).closest('tr')?.textContent,
+    ).toContain('−310,90 €');
+    expect(screen.queryByRole('button', { name: 'Stornieren' })).toBeNull();
+  });
+
+  it('zeigt an der stornierten Rechnung die Stornorechnung und bietet kein zweites Storno an', async () => {
+    api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () =>
+        json({
+          ...invoice,
+          status: 'cancelled',
+          cancelledBy: {
+            id: cancellation.id,
+            kind: 'cancellation',
+            status: 'issued',
+            number: '2026-0002',
+            issueDate: '2026-12-14',
+          },
+        }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    expect(await screen.findByRole('link', { name: 'Stornorechnung 2026-0002' })).toBeTruthy();
+    expect(screen.getByText('Storniert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stornieren' })).toBeNull();
+  });
+
+  it('bietet das Storno nur der Buchhaltung an', async () => {
+    api(['dispatcher']);
+    renderApp(`/rechnungen/${invoice.id}`);
+    await screen.findByRole('heading', { name: 'Rechnung 2026-0001', level: 1 });
+    expect(screen.queryByRole('button', { name: 'Stornieren' })).toBeNull();
+  });
+});

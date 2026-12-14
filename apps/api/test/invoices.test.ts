@@ -470,4 +470,141 @@ describe('Rechnungen', () => {
       ).toBe(404);
     });
   });
+
+  describe('Storno', () => {
+    const cancel = (invoiceId: string, reason = 'Falsche Kilometer') =>
+      as('accounting', 'POST', `/invoices/${invoiceId}/cancel`, { reason });
+
+    it('stellt eine Stornorechnung mit eigener Nummer und negativen Beträgen aus', async () => {
+      const jobId = await newJob();
+      const visitId = await billedVisit(jobId);
+      const original = (await invoiceFor(visitId)).json() as Invoice;
+      await as('dispatcher', 'POST', `/jobs/${jobId}/status`, { status: 'done' });
+
+      const response = await cancel(original.id);
+      expect(response.statusCode).toBe(201);
+      expectMatchesContract('/invoices/{invoiceId}/cancel', 'post', response);
+      const storno = response.json() as Invoice & {
+        kind: string;
+        cancels: { id: string; number: string };
+        cancellationReason: string;
+      };
+      expect(storno).toMatchObject({
+        kind: 'cancellation',
+        status: 'issued',
+        number: '2026-0002',
+        issueDate: '2026-12-14',
+        netTotalCents: -31090,
+        vatCents: 0,
+        grossTotalCents: -31090,
+        recipient: original.recipient,
+        serviceDate: original.serviceDate,
+        cancels: { id: original.id, number: '2026-0001', issueDate: '2026-12-14' },
+        cancellationReason: 'Falsche Kilometer',
+      });
+      expect(storno).not.toHaveProperty('dueDate');
+      expect(storno.lineItems.map((item) => item.amountCents)).toEqual([-18500, -10350, -2240]);
+
+      // Die Rechnung bleibt, wie sie war, nur ihr Status ist „Storniert“.
+      const after = (
+        await as('accounting', 'GET', `/invoices/${original.id}`)
+      ).json() as Invoice & {
+        cancelledBy: { number: string };
+      };
+      expect(after).toEqual({
+        ...original,
+        status: 'cancelled',
+        cancelledBy: {
+          id: storno.id,
+          kind: 'cancellation',
+          status: 'issued',
+          number: '2026-0002',
+          issueDate: '2026-12-14',
+        },
+      });
+      await expect(
+        sql`update invoice set gross_total_cents = 0 where id = ${original.id}`.execute(
+          database.db,
+        ),
+      ).rejects.toThrow(/unveränderlich/);
+
+      // Der Auftrag ist wieder erledigt, die Abrechnung frei, eine neue Rechnung möglich.
+      const job = (await as('dispatcher', 'GET', `/jobs/${jobId}`)).json() as { status: string };
+      expect(job.status).toBe('done');
+      expect(
+        (
+          await as(
+            'dispatcher',
+            'PUT',
+            `/visits/${visitId}/billing`,
+            billing(2, { distanceKm: 20 }),
+          )
+        ).statusCode,
+      ).toBe(200);
+      const fixed = (await invoiceFor(visitId)).json() as Invoice;
+      expect(fixed).toMatchObject({ number: '2026-0003', grossTotalCents: 28850 });
+      expect(
+        ((await as('dispatcher', 'GET', `/jobs/${jobId}`)).json() as { status: string }).status,
+      ).toBe('invoiced');
+
+      const history = (await as('dispatcher', 'GET', `/jobs/${jobId}/history`)).json() as {
+        items: {
+          action: string;
+          invoiceNumber?: string;
+          cancellationNumber?: string;
+          reason?: string;
+        }[];
+      };
+      expect(history.items.find((item) => item.action === 'invoice_cancelled')).toMatchObject({
+        invoiceNumber: '2026-0001',
+        cancellationNumber: '2026-0002',
+        reason: 'Falsche Kilometer',
+      });
+      expect(history.items.find((item) => item.reason === 'Rechnung storniert')).toMatchObject({
+        action: 'status_changed',
+      });
+    });
+
+    it('storniert jede Rechnung nur einmal und keine Stornorechnung', async () => {
+      const original = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      const storno = (await cancel(original.id)).json() as Invoice;
+      const twice = await cancel(original.id);
+      expect(twice.statusCode).toBe(409);
+      expect(title(twice)).toBe('Nicht stornierbar');
+      expect((await cancel(storno.id)).statusCode).toBe(409);
+      expect((await cancel('9c3a0000-0000-4000-8000-000000000999')).statusCode).toBe(404);
+    });
+
+    it('verlangt einen Grund und die Rolle Buchhaltung', async () => {
+      const original = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      const empty = await cancel(original.id, '');
+      expect(empty.statusCode).toBe(400);
+      expect(
+        (empty.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer),
+      ).toEqual(['/reason']);
+      expect(
+        (await as('dispatcher', 'POST', `/invoices/${original.id}/cancel`, { reason: 'x' }))
+          .statusCode,
+      ).toBe(403);
+    });
+
+    it('druckt die Stornorechnung mit Verweis und Grund, ohne Zahlungsaufforderung', async () => {
+      const original = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      const storno = (await cancel(original.id, 'Doppelt verrechnet')).json() as Invoice;
+      const response = await as('accounting', 'GET', `/invoices/${storno.id}/pdf`);
+      expect(response.headers['content-disposition']).toBe(
+        'attachment; filename="Stornorechnung-2026-0002.pdf"',
+      );
+      const { text } = await extractText(new Uint8Array(response.rawPayload), { mergePages: true });
+      const flat = text.replace(/\s+/g, ' ');
+      expect(flat).toContain('Stornorechnung 2026-0002');
+      expect(flat).toContain(
+        'Diese Stornorechnung hebt die Rechnung 2026-0001 vom 14.12.2026 vollständig auf.',
+      );
+      expect(flat).toContain('Grund: Doppelt verrechnet');
+      expect(flat).toContain('Gesamtbetrag -310,90 €');
+      expect(flat).not.toContain('Zahlen mit Code');
+      expect(flat).not.toContain('Zahlbar');
+    });
+  });
 });

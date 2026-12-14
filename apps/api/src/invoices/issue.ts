@@ -77,7 +77,27 @@ export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Inv
     vat: row.vat,
     createdAt: row.created_at.toISOString(),
     issuedAt: row.issued_at?.toISOString(),
+    cancellationReason: row.cancellation_reason,
   }) as Invoice;
+}
+
+type InvoiceRef = NonNullable<Invoice['cancels']>;
+
+async function invoiceRef(db: Db, where: { id?: string; cancels?: string }) {
+  let select = db.selectFrom('invoice').select(['id', 'kind', 'status', 'number', 'issue_date']);
+  if (where.id) select = select.where('id', '=', where.id);
+  if (where.cancels) select = select.where('cancels_invoice_id', '=', where.cancels);
+  const row = await select.executeTakeFirst();
+  return (
+    row &&
+    (present({
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      number: row.number,
+      issueDate: row.issue_date,
+    }) as InvoiceRef)
+  );
 }
 
 export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | undefined> {
@@ -93,7 +113,12 @@ export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | 
     .where('invoice_id', '=', invoiceId)
     .orderBy('position')
     .execute();
-  return toInvoice(
+  const cancels = row.cancels_invoice_id
+    ? await invoiceRef(db, { id: row.cancels_invoice_id })
+    : undefined;
+  const cancelledBy =
+    row.status === 'cancelled' ? await invoiceRef(db, { cancels: row.id }) : undefined;
+  const invoice = toInvoice(
     row,
     lines.map((line) => ({
       kind: line.kind as LineItem['kind'],
@@ -103,6 +128,7 @@ export async function loadInvoice(db: Db, invoiceId: string): Promise<Invoice | 
       amountCents: line.amount_cents,
     })),
   );
+  return { ...invoice, ...(cancels ? { cancels } : {}), ...(cancelledBy ? { cancelledBy } : {}) };
 }
 
 export type IssueResult = Invoice | 'not-found' | { conflict: string; detail: string };

@@ -17,6 +17,7 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await signIn(page);
   await ensureRole(page, 'Dispatcher');
   await ensureRole(page, 'Techniker');
+  await ensureRole(page, 'Buchhaltung');
   await ensureDefaultLegalEntity(page);
   await createWebsitePriceList(page);
   const lastName = `Rechnungskundin${Date.now()}`;
@@ -84,6 +85,32 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await expect(
     page.getByRole('row').filter({ has: page.getByRole('link', { name: invoiceNumber }) }),
   ).toContainText('310,90 €');
+
+  // Storno: eigene Rechnung mit eigener Nummer, danach ist die Abrechnung wieder frei
+  await page.getByRole('link', { name: invoiceNumber, exact: true }).click();
+  await page.getByRole('button', { name: 'Stornieren' }).click();
+  await page.getByRole('textbox', { name: 'Grund des Stornos' }).fill('Falsche Kilometer');
+  await page.getByRole('button', { name: 'Stornorechnung ausstellen' }).click();
+  await expect(
+    page.getByRole('heading', { name: /^Stornorechnung \d{4}-\d{4}$/, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByText(`Hebt Rechnung ${invoiceNumber} vom`)).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Gesamtbetrag' }) }),
+  ).toContainText('−310,90 €');
+
+  await page.getByRole('link', { name: jobNumber }).click();
+  await expect(page.getByText('Erledigt', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      new RegExp(
+        `Rechnung ${invoiceNumber} storniert mit Stornorechnung .* \\(Grund: Falsche Kilometer\\)`,
+      ),
+    ),
+  ).toBeVisible();
+  const again = page.getByRole('region', { name: 'Abrechnung' });
+  await expect(again.getByRole('button', { name: 'Abrechnung ändern' })).toBeVisible();
+  await expect(again.getByRole('button', { name: 'Rechnung erstellen' })).toBeVisible();
 
   expect(problems).toEqual([]);
 });

@@ -56,3 +56,26 @@ export async function hasValidInvoices(db: Db, jobId: string): Promise<boolean> 
     .executeTakeFirst();
   return row !== undefined;
 }
+
+/** After a cancellation the job is no longer fully invoiced: back from "invoiced" to "done". */
+export async function unsettleJob(trx: Transaction<Database>, jobId: string, actor: string) {
+  const job = await trx
+    .selectFrom('job')
+    .select(['status', 'version'])
+    .where('id', '=', jobId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (job?.status !== 'invoiced') return;
+  await trx
+    .updateTable('job')
+    .set({ status: 'done', version: job.version + 1, updated_at: new Date() })
+    .where('id', '=', jobId)
+    .execute();
+  await writeAudit(trx, {
+    actorSubject: actor,
+    action: 'job.status_changed',
+    entityType: 'job',
+    entityId: jobId,
+    changes: { status: { before: 'invoiced', after: 'done' }, reason: 'Rechnung storniert' },
+  });
+}

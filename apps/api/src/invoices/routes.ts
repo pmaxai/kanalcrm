@@ -5,7 +5,9 @@ import type { components } from '@kanalcrm/contracts';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
+import { requiredText } from '../fields.js';
 import { parseOrReject } from '../validation.js';
+import { cancelInvoice } from './cancel.js';
 import { issueInvoiceForVisit, loadInvoice } from './issue.js';
 import { pdfFileName, renderInvoicePdf } from './pdf.js';
 
@@ -17,6 +19,7 @@ const READ = ['dispatcher', 'accounting', 'management'] as const;
 
 const visitParams = z.object({ visitId: z.uuid() });
 const invoiceParams = z.object({ invoiceId: z.uuid() });
+const cancelInput = z.object({ reason: requiredText(500) }).strict();
 const listQuery = z.object({
   jobId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -117,6 +120,24 @@ export function registerInvoiceRoutes(
         .header('content-disposition', `attachment; filename="${pdfFileName(invoice)}"`)
         .header('cache-control', 'no-store')
         .send(pdf);
+    },
+  );
+
+  app.post<{ Reply: Invoice | Problem }>(
+    '/invoices/:invoiceId/cancel',
+    { config: { roles: ['accounting'] } },
+    async (request, reply) => {
+      const params = parseOrReject(invoiceParams, request.params, reply);
+      if (!params) return reply;
+      const input = parseOrReject(cancelInput, request.body, reply);
+      if (!input) return reply;
+      const actor = request.identity?.subject ?? 'unbekannt';
+      const result = await db
+        .transaction()
+        .execute((trx) => cancelInvoice(trx, params.invoiceId, input.reason, actor, clock()));
+      if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
+      if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
+      return reply.code(201).send(result);
     },
   );
 }

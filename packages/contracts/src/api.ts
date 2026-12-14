@@ -807,6 +807,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{invoiceId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechnung stornieren
+         * @description Stellt eine Stornorechnung mit eigener Nummer im selben Nummernkreis aus: alle Angaben wie in
+         *     der Rechnung, Beträge negativ, mit Verweis auf die Rechnung. Die Rechnung selbst bleibt
+         *     unverändert und bekommt den Status „Storniert“. Danach lässt sich die Abrechnung des Einsatzes
+         *     wieder ändern; ein verrechneter Auftrag geht zurück auf „Erledigt“. 409, wenn die Rechnung nicht
+         *     ausgestellt oder selbst ein Storno ist.
+         */
+        post: operations["cancelInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1589,10 +1613,11 @@ export interface components {
             /**
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt).
+             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+             *     `invoice_cancelled` (Rechnung storniert).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1606,6 +1631,8 @@ export interface components {
             visitStart?: string;
             /** @description Bei Rechnungen die Rechnungsnummer. */
             invoiceNumber?: string;
+            /** @description Bei Stornos die Nummer der Stornorechnung. */
+            cancellationNumber?: string;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -1797,6 +1824,10 @@ export interface components {
             /** @description Version des Einsatzes. */
             version: number;
         };
+        InvoiceCancel: {
+            /** @description Grund des Stornos; steht auf der Stornorechnung. */
+            reason: string;
+        };
         /**
          * @description `issued` (ausgestellt), `cancelled` (storniert).
          * @enum {string}
@@ -1929,6 +1960,10 @@ export interface components {
              * @description Ausgestellt (UTC).
              */
             issuedAt?: string;
+            cancels?: components["schemas"]["InvoiceRef"];
+            cancelledBy?: components["schemas"]["InvoiceRef"];
+            /** @description Bei Stornorechnungen der Grund des Stornos. */
+            cancellationReason?: string;
         };
         InvoiceSummary: {
             /**
@@ -3543,6 +3578,38 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    cancelInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceCancel"];
+            };
+        };
+        responses: {
+            /** @description Die Stornorechnung. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

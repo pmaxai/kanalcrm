@@ -284,6 +284,9 @@ function historyText(entry: JobHistoryEntry): string {
     const fields = (entry.fields ?? []).map((field) => VISIT_FIELD_LABELS[field] ?? field);
     return `Einsatz geändert (${fields.join(', ')}), jetzt ${visitTime(entry)}`;
   }
+  if (entry.action === 'invoice_cancelled') {
+    return `Rechnung ${entry.invoiceNumber ?? ''} storniert mit Stornorechnung ${entry.cancellationNumber ?? ''}${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
+  }
   if (entry.action === 'invoice_issued') return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt`;
   if (entry.action === 'billing_recorded')
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
