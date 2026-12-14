@@ -245,6 +245,7 @@ export interface OutgoingMailTable {
   job_id: string;
   invoice_id: string | null;
   visit_id: ColumnType<string | null, string | null | undefined, never>;
+  dunning_notice_id: ColumnType<string | null, string | null | undefined, never>;
   /** Appointment mails: not sent once the appointment has begun */
   expires_at: ColumnType<Date | null, Date | null | undefined, never>;
   /** Appointment mails: what the recipient is told, { start, end, previousStart?, previousEnd? } */

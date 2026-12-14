@@ -168,7 +168,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });
-  registerDunningRoutes(app, { db: deps.db, clock });
+  registerDunningRoutes(app, { db: deps.db, clock, mail });
   registerMailTemplateRoutes(app, { db: deps.db, mail });
   registerReviewRuleRoutes(app, { db: deps.db });
 

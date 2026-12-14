@@ -2,6 +2,8 @@ import { sql } from 'kysely';
 import { extractText } from 'unpdf';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { delayInterest, rateOn } from '../src/dunning/interest.js';
+import type { MailTransport, OutgoingMessage } from '../src/mail/graph.js';
+import { sendDueMails } from '../src/mail/worker.js';
 import { deadlineOf, nextStage, type DunningSettings } from '../src/dunning/stages.js';
 import { expectMatchesContract } from './helpers/contract.js';
 import { firma, startInvoicing, type Invoicing } from './helpers/invoicing.js';
@@ -406,5 +408,122 @@ describe('Mahnwesen', () => {
       expect((await t.as(who, 'GET', '/dunning-settings')).statusCode).toBe(403);
       expect((await t.as(who, 'PUT', '/dunning-settings', changed)).statusCode).toBe(403);
     }
+  });
+});
+
+describe('Mahnungen per E-Mail', () => {
+  let signer: TestSigner;
+  let t: Invoicing;
+
+  beforeAll(async () => {
+    signer = await createTestSigner();
+  });
+  beforeEach(async () => {
+    t = await startInvoicing(signer, { mailSender: 'buero@example.test' });
+  });
+  afterEach(async () => {
+    await t.close();
+  });
+
+  const on = (day: string) => t.setNow(new Date(`${day}T09:00:00Z`));
+  type Mail = {
+    kind: string;
+    recipient: string;
+    subject: string;
+    body: string;
+    dunningNoticeId?: string;
+  };
+  const mailsOf = async (invoiceId: string) =>
+    ((await t.as('accounting', 'GET', `/mails?invoiceId=${invoiceId}`)).json() as { items: Mail[] })
+      .items;
+
+  it('schickt die Erinnerung mit Mahnung und Rechnung als PDF an den Rechnungsempfänger', async () => {
+    const invoice = await t.issuedInvoice();
+    on('2027-01-04');
+    expect(
+      ((await t.as('accounting', 'GET', '/dunning/due')).json() as { items: object[] }).items,
+    ).toMatchObject([{ delivery: 'mail' }]);
+    const created = await t.as('accounting', 'POST', `/invoices/${invoice.id}/dunning-notices`);
+    expectMatchesContract('/invoices/{invoiceId}/dunning-notices', 'post', created);
+    const notice = created.json() as { id: string; mailRecipient?: string };
+    expect(notice.mailRecipient).toBe('mia@example.test');
+    expect(
+      (
+        (await t.as('dispatcher', 'GET', `/invoices/${invoice.id}/dunning-notices`)).json() as {
+          items: { mailRecipient?: string }[];
+        }
+      ).items[0]?.mailRecipient,
+    ).toBe('mia@example.test');
+
+    const [mail] = await mailsOf(invoice.id);
+    expect(mail).toMatchObject({
+      kind: 'reminder',
+      recipient: 'mia@example.test',
+      subject: 'Zahlungserinnerung zu Rechnung 2026-0001',
+      dunningNoticeId: notice.id,
+    });
+    expect(mail?.body).toContain(
+      'Sehr geehrte Frau Mag. Mieterin,\n\nsicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung 2026-0001 vom 14.12.2026 war am 28.12.2026 fällig und ist mit 310,90 € noch offen. Bitte überweisen Sie den Betrag bis 18.01.2027.',
+    );
+
+    const sent: OutgoingMessage[] = [];
+    const transport: MailTransport = {
+      send: (message) => {
+        sent.push(message);
+        return Promise.resolve({ ok: true });
+      },
+    };
+    const log = { info: () => {}, warn: () => {}, error: () => {} };
+    await sendDueMails(t.database.db, transport, log, () => t.now());
+    const reminder = sent.find((message) => message.subject.startsWith('Zahlungserinnerung'));
+    expect(reminder?.attachments.map((file) => file.name)).toEqual([
+      'Zahlungserinnerung-2026-0001.pdf',
+      'Rechnung-2026-0001.pdf',
+    ]);
+    const { text } = await extractText(new Uint8Array(reminder?.attachments[0]?.content ?? []), {
+      mergePages: true,
+    });
+    expect(text).toContain('Zahlungserinnerung');
+  });
+
+  it('nimmt den Mailtext aus dem Admin-Portal und schickt ohne Adresse per Post', async () => {
+    await t.as('admin', 'PUT', '/mail-templates/first_dunning', {
+      subject: 'Mahnung {rechnungsnummer}',
+      body: 'Bitte zahlen Sie {gesamt} bis {frist} (Zinsen {zinsen}, Pauschale {pauschale}, offen {offen}).',
+    });
+    const company = await t.customer({ ...firma, email: 'bau@example.test' });
+    const invoice = await t.issuedInvoice(company);
+    const quiet = await t.customer({ ...firma, companyName: 'Stille Bau GmbH', email: undefined });
+    const byPost = await t.issuedInvoice(quiet);
+
+    on('2027-01-04');
+    for (const id of [invoice.id, byPost.id]) {
+      await t.as('accounting', 'POST', `/invoices/${id}/dunning-notices`);
+    }
+    on('2027-01-18');
+    const due = (await t.as('accounting', 'GET', '/dunning/due')).json() as {
+      items: { invoiceId: string; delivery: string }[];
+    };
+    expect(due.items.map((item) => [item.invoiceId, item.delivery])).toEqual([
+      [invoice.id, 'mail'],
+      [byPost.id, 'post'],
+    ]);
+    await t.as('accounting', 'POST', `/invoices/${invoice.id}/dunning-notices`);
+    const post = (
+      await t.as('accounting', 'POST', `/invoices/${byPost.id}/dunning-notices`)
+    ).json() as object;
+    expect(post).not.toHaveProperty('mailRecipient');
+    expect((await mailsOf(byPost.id)).map((mail) => mail.kind)).toEqual([]);
+
+    const first = (await mailsOf(invoice.id)).find((mail) => mail.kind === 'first_dunning');
+    expect(first).toMatchObject({
+      recipient: 'bau@example.test',
+      subject: 'Mahnung 2026-0001',
+    });
+    expect(
+      first?.body.startsWith(
+        'Bitte zahlen Sie 352,82 € bis 01.02.2027 (Zinsen 1,92 €, Pauschale 40,00 €, offen 310,90 €).\n\nBeispiel Kanalservice GmbH',
+      ),
+    ).toBe(true);
   });
 });

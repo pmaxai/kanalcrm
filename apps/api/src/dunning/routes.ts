@@ -3,12 +3,13 @@ import type { Kysely } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
+import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { localDate } from '../fields.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { viennaDate } from '../time.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
-import { createNotice, dueList, loadSettings, toNotice } from './notices.js';
+import { createNotice, dueList, loadNotices, loadSettings, toNotice } from './notices.js';
 import { noticeFileName, renderNoticePdf, type NoticeForPdf } from './pdf.js';
 
 type DunningNotice = components['schemas']['DunningNotice'];
@@ -52,14 +53,14 @@ const settingsInput = z
 
 export function registerDunningRoutes(
   app: FastifyInstance,
-  deps: { db: Kysely<Database>; clock: () => Date },
+  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings },
 ): void {
-  const { db, clock } = deps;
+  const { db, clock, mail } = deps;
 
   app.get<{ Reply: DunningDueList }>(
     '/dunning/due',
     { config: { roles: ['accounting', 'management'] } },
-    async () => ({ items: await dueList(db, viennaDate(clock())) }),
+    async () => ({ items: await dueList(db, viennaDate(clock()), mail) }),
   );
 
   app.get<{ Reply: DunningNoticeList | Problem }>(
@@ -74,13 +75,7 @@ export function registerDunningRoutes(
         .where('id', '=', params.invoiceId)
         .executeTakeFirst();
       if (!invoice) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
-      const rows = await db
-        .selectFrom('dunning_notice')
-        .selectAll()
-        .where('invoice_id', '=', invoice.id)
-        .orderBy('issued_at')
-        .execute();
-      return { items: rows.map(toNotice) };
+      return { items: await loadNotices(db, invoice.id) };
     },
   );
 
@@ -93,7 +88,7 @@ export function registerDunningRoutes(
       const actor = request.identity?.subject ?? 'unbekannt';
       const result = await db
         .transaction()
-        .execute((trx) => createNotice(trx, params.invoiceId, actor, clock()));
+        .execute((trx) => createNotice(trx, params.invoiceId, { actor, now: clock(), mail }));
       if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
       return reply.code(201).send(result);

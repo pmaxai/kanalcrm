@@ -95,7 +95,7 @@ Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails
 
 ## Mahnwesen
 
-`src/dunning/stages.ts` bestimmt die nächste Stufe aus Fälligkeit, verschickten Stufen und Fristen. `src/dunning/interest.ts` rechnet Verzugszinsen Tag für Tag auf den jeweils offenen Betrag, fasst gleiche Tage zu Abschnitten zusammen und rundet jeden Abschnitt kaufmännisch auf ganze Cent; ein Tag ist ein 365stel Jahr. `src/dunning/notices.ts` schreibt die Stufe mit allen Beträgen und Adressen als Beleg in `dunning_notice`, den ein Trigger unveränderlich hält. Briefkopf, Bezahlblock und Fußzeile teilen Rechnungen und Mahnungen in `src/documents/letter.ts`.
+`src/dunning/stages.ts` bestimmt die nächste Stufe aus Fälligkeit, verschickten Stufen und Fristen. `src/dunning/interest.ts` rechnet Verzugszinsen Tag für Tag auf den jeweils offenen Betrag, fasst gleiche Tage zu Abschnitten zusammen und rundet jeden Abschnitt kaufmännisch auf ganze Cent; ein Tag ist ein 365stel Jahr. `src/dunning/notices.ts` schreibt die Stufe mit allen Beträgen und Adressen als Beleg in `dunning_notice`, den ein Trigger unveränderlich hält, und legt mit `src/mail/dunning-mail.ts` eine E-Mail an den Rechnungsempfänger an; der Worker hängt Mahnung und Rechnung als PDF an. Briefkopf, Bezahlblock und Fußzeile teilen Rechnungen und Mahnungen in `src/documents/letter.ts`.
 
 ## Aufbau
 

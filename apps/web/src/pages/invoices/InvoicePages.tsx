@@ -398,7 +398,7 @@ function InvoiceMails({ invoice }: { invoice: Invoice }) {
           hinterlegt war. Bitte per Post schicken oder per E-Mail senden.
         </p>
       ) : (
-        <MailList items={items} />
+        <MailList items={items} showKind />
       )}
       {sendingEnabled &&
         canSend &&
