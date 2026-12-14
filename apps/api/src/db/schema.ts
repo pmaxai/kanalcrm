@@ -283,6 +283,54 @@ export interface PaymentTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+/** Dunning settings of the admin portal; exactly one row. */
+export interface DunningSettingsTable {
+  id: ColumnType<boolean, boolean | undefined, never>;
+  reminder_days: number;
+  first_dunning_days: number;
+  second_dunning_days: number;
+  collection_days: number;
+  interest_enabled: boolean;
+  lump_sum_enabled: boolean;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Basiszinssatz from a day on; 153 = 1,53 %. */
+export interface BaseRateTable {
+  /** "YYYY-MM-DD" */
+  valid_from: string;
+  basis_points: number;
+}
+
+/** Reminder or dunning letter; immutable (trigger in migration 0018). Amounts in cents. */
+export interface DunningNoticeTable {
+  id: Generated<string>;
+  invoice_id: string;
+  job_id: string;
+  level: string;
+  issued_at: Date;
+  issue_date: string;
+  deadline: string;
+  invoice_number: string;
+  invoice_date: string;
+  invoice_due_date: string;
+  invoice_gross_cents: number;
+  job_number: string;
+  paid_cents: number;
+  open_cents: number;
+  /** [{ from, until, days, principalCents, rateBasisPoints, cents }] */
+  interest: ColumnType<unknown, string, never>;
+  interest_cents: number;
+  fee_cents: number;
+  total_cents: number;
+  consumer: boolean;
+  seller: ColumnType<unknown, string, never>;
+  recipient: ColumnType<unknown, string, never>;
+  bank_account: ColumnType<unknown, string, never>;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -399,6 +447,9 @@ export interface Database {
   outgoing_mail: OutgoingMailTable;
   mail_template: MailTemplateTable;
   payment: PaymentTable;
+  dunning_settings: DunningSettingsTable;
+  base_rate: BaseRateTable;
+  dunning_notice: DunningNoticeTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

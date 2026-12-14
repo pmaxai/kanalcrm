@@ -621,6 +621,15 @@ export function registerJobRoutes(
             amountCents: changes.amountCents as number,
           };
         }
+        if (row.action === 'invoice.dunning_issued') {
+          return {
+            ...base,
+            action: 'dunning_issued' as const,
+            invoiceNumber: changes.invoiceNumber as string,
+            dunningLevel: changes.level as JobHistoryEntry['dunningLevel'],
+            amountCents: changes.totalCents as number,
+          };
+        }
         if (row.action.endsWith('.mail_queued')) {
           return present({
             ...base,

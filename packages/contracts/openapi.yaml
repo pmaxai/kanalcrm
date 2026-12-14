@@ -39,6 +39,8 @@ tags:
     description: Aufträge vom Anruf bis zur Erledigung
   - name: mails
     description: E-Mails, die das CRM über Microsoft 365 verschickt
+  - name: dunning
+    description: Zahlungserinnerungen und Mahnungen
   - name: visits
     description: Einsätze mit Termin und Besetzung
   - name: teams
@@ -1998,6 +2000,168 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /dunning/due:
+    get:
+      tags:
+        - dunning
+      operationId: listDueDunning
+      summary: Fällige Mahnstufen
+      description: |
+        Ausgestellte Rechnungen mit offenem Betrag, bei denen heute (Wiener Zeit) eine Stufe fällig
+        ist: Zahlungserinnerung, 1. Mahnung, 2. Mahnung oder die Übergabe an Inkasso oder Anwalt.
+        Die am längsten überfällige zuerst.
+      x-roles:
+        - accounting
+        - management
+      responses:
+        '200':
+          description: Die fälligen Stufen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningDueList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /invoices/{invoiceId}/dunning-notices:
+    get:
+      tags:
+        - dunning
+      operationId: listDunningNotices
+      summary: Erinnerungen und Mahnungen einer Rechnung
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Die Erinnerungen und Mahnungen, die älteste zuerst.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningNoticeList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - dunning
+      operationId: createDunningNotice
+      summary: Nächste Mahnstufe erstellen
+      description: |
+        Erstellt die fällige Stufe als unveränderlichen Beleg: offener Betrag, ab der 1. Mahnung
+        Verzugszinsen und bei Unternehmen die Pauschale, neue Zahlungsfrist. 409, wenn nichts offen
+        ist, die Stufe noch nicht fällig ist oder alle Stufen verschickt sind.
+      x-roles:
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '201':
+          description: Erstellt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningNotice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /dunning-notices/{dunningNoticeId}/pdf:
+    get:
+      tags:
+        - dunning
+      operationId: getDunningNoticePdf
+      summary: Erinnerung oder Mahnung als PDF
+      description: Mit Briefkopf, Beträgen, neuer Frist und Bezahl-QR-Code.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - name: dunningNoticeId
+          in: path
+          required: true
+          description: Kennung der Erinnerung oder Mahnung.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Das PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dunning-settings:
+    get:
+      tags:
+        - dunning
+      operationId: getDunningSettings
+      summary: Einstellungen des Mahnwesens
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Fristen, Zinsen, Pauschale und Basiszinssätze.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+        - dunning
+      operationId: updateDunningSettings
+      summary: Einstellungen des Mahnwesens ändern
+      description: Gilt für Erinnerungen und Mahnungen, die danach entstehen.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningSettings'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DunningSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /review-rules:
     get:
       tags:
@@ -3561,7 +3725,8 @@ components:
             `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
             `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
-            `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt).
+            `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
+            (Erinnerung oder Mahnung erstellt).
           enum:
             - created
             - updated
@@ -3577,6 +3742,7 @@ components:
             - mail_queued
             - payment_recorded
             - payment_removed
+            - dunning_issued
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -3606,7 +3772,9 @@ components:
           description: Bei E-Mails der Empfänger.
         amountCents:
           type: integer
-          description: Bei Zahlungen der Betrag in Cent.
+          description: Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent.
+        dunningLevel:
+          $ref: '#/components/schemas/DunningLevel'
     JobHistory:
       type: object
       additionalProperties: false
@@ -4187,6 +4355,263 @@ components:
           type: string
           minLength: 1
           maxLength: 5000
+    DunningLevel:
+      type: string
+      description: |
+        `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
+      enum:
+        - reminder
+        - first_dunning
+        - second_dunning
+    DunningStage:
+      type: string
+      description: Eine Mahnstufe oder `collection` (Übergabe an Inkasso oder Anwalt).
+      enum:
+        - reminder
+        - first_dunning
+        - second_dunning
+        - collection
+    InterestSegment:
+      type: object
+      additionalProperties: false
+      required:
+        - from
+        - until
+        - days
+        - principalCents
+        - rateBasisPoints
+        - cents
+      properties:
+        from:
+          type: string
+          format: date
+          description: Erster Zinstag.
+        until:
+          type: string
+          format: date
+          description: Letzter Zinstag, mitgezählt.
+        days:
+          type: integer
+          minimum: 1
+        principalCents:
+          type: integer
+          description: Offener Betrag in diesen Tagen.
+        rateBasisPoints:
+          type: integer
+          description: Zinssatz im Jahr in Hundertstel Prozent, z. B. 1073 = 10,73 %.
+        cents:
+          type: integer
+          description: Zinsen dieses Abschnitts, auf ganze Cent gerundet.
+    DunningNotice:
+      type: object
+      additionalProperties: false
+      description: Erinnerung oder Mahnung; unveränderlich, mit allen Beträgen vom Tag der Erstellung.
+      required:
+        - id
+        - invoiceId
+        - jobId
+        - jobNumber
+        - level
+        - issueDate
+        - deadline
+        - invoiceNumber
+        - invoiceDate
+        - invoiceDueDate
+        - invoiceGrossCents
+        - paidCents
+        - openCents
+        - interest
+        - interestCents
+        - feeCents
+        - totalCents
+        - consumer
+        - recipient
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        jobNumber:
+          type: string
+        level:
+          $ref: '#/components/schemas/DunningLevel'
+        issueDate:
+          type: string
+          format: date
+        deadline:
+          type: string
+          format: date
+          description: Neue Zahlungsfrist.
+        invoiceNumber:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        invoiceDueDate:
+          type: string
+          format: date
+        invoiceGrossCents:
+          type: integer
+        paidCents:
+          type: integer
+          description: Bis zum Tag der Erstellung bezahlt.
+        openCents:
+          type: integer
+        interest:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterestSegment'
+        interestCents:
+          type: integer
+        feeCents:
+          type: integer
+          description: Pauschale für Betreibungskosten (§ 458 UGB), nur bei Unternehmen.
+        totalCents:
+          type: integer
+          description: Offen plus Zinsen plus Pauschale.
+        consumer:
+          type: boolean
+          description: Rechnungsempfänger ist Verbraucher (Privatkunde oder Eigentümergemeinschaft).
+        recipient:
+          $ref: '#/components/schemas/InvoiceParty'
+        createdAt:
+          type: string
+          format: date-time
+    DunningNoticeList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DunningNotice'
+    DunningDue:
+      type: object
+      additionalProperties: false
+      required:
+        - invoiceId
+        - invoiceNumber
+        - recipientName
+        - jobId
+        - jobNumber
+        - dueDate
+        - grossTotalCents
+        - openCents
+        - daysOverdue
+        - stage
+        - stageDueOn
+      properties:
+        invoiceId:
+          type: string
+          format: uuid
+        invoiceNumber:
+          type: string
+        recipientName:
+          type: string
+        jobId:
+          type: string
+          format: uuid
+        jobNumber:
+          type: string
+        dueDate:
+          type: string
+          format: date
+        grossTotalCents:
+          type: integer
+        openCents:
+          type: integer
+        daysOverdue:
+          type: integer
+          minimum: 1
+        stage:
+          $ref: '#/components/schemas/DunningStage'
+        stageDueOn:
+          type: string
+          format: date
+          description: Seit wann die Stufe fällig ist.
+        lastLevel:
+          $ref: '#/components/schemas/DunningLevel'
+        lastIssueDate:
+          type: string
+          format: date
+    DunningDueList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DunningDue'
+    BaseRate:
+      type: object
+      additionalProperties: false
+      required:
+        - validFrom
+        - basisPoints
+      properties:
+        validFrom:
+          type: string
+          format: date
+          description: Gilt ab diesem Tag, in der Regel 1. Jänner oder 1. Juli.
+        basisPoints:
+          type: integer
+          minimum: -1000
+          maximum: 2000
+          description: Basiszinssatz in Hundertstel Prozent, z. B. 153 = 1,53 %.
+    DunningSettings:
+      type: object
+      additionalProperties: false
+      required:
+        - reminderDays
+        - firstDunningDays
+        - secondDunningDays
+        - collectionDays
+        - interestEnabled
+        - lumpSumEnabled
+        - baseRates
+      properties:
+        reminderDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: Tage nach der Fälligkeit bis zur Zahlungserinnerung.
+        firstDunningDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: Tage nach der Erinnerung bis zur 1. Mahnung.
+        secondDunningDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: Tage nach der 1. Mahnung bis zur 2. Mahnung.
+        collectionDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: Tage nach der 2. Mahnung bis zur Übergabe an Inkasso oder Anwalt.
+        interestEnabled:
+          type: boolean
+          description: Mahnungen verlangen gesetzliche Verzugszinsen.
+        lumpSumEnabled:
+          type: boolean
+          description: Mahnungen an Unternehmen verlangen 40 € Pauschale (§ 458 UGB).
+        baseRates:
+          type: array
+          maxItems: 100
+          description: Basiszinssätze der OeNB mit „gültig ab“; für Zinsen zwischen Unternehmen.
+          items:
+            $ref: '#/components/schemas/BaseRate'
     MailRequest:
       type: object
       additionalProperties: false

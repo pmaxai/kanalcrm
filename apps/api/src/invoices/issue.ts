@@ -4,7 +4,7 @@ import { writeAudit } from '../audit.js';
 import { percentOf } from '../billing/calculate.js';
 import type { MailSettings } from '../config.js';
 import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
-import type { CustomerTable, Database, InvoiceTable } from '../db/schema.js';
+import type { CustomerTable, Database, InvoiceTable, LegalEntityTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { balance, paidByInvoice } from '../payments/balance.js';
@@ -16,6 +16,7 @@ import { settleJob } from './settle.js';
 
 type Invoice = components['schemas']['Invoice'];
 type InvoiceParty = components['schemas']['InvoiceParty'];
+type InvoiceSeller = components['schemas']['InvoiceSeller'];
 type LineItem = components['schemas']['LineItem'];
 type Db = Kysely<Database> | Transaction<Database>;
 
@@ -40,7 +41,7 @@ function partyName(customer: Selectable<CustomerTable>): string {
     .join(' ');
 }
 
-function party(customer: Selectable<CustomerTable>): InvoiceParty {
+export function party(customer: Selectable<CustomerTable>): InvoiceParty {
   return present({
     customerNumber: customer.number,
     name: partyName(customer),
@@ -52,6 +53,25 @@ function party(customer: Selectable<CustomerTable>): InvoiceParty {
     },
     vatId: customer.vat_id,
   }) as InvoiceParty;
+}
+
+/** The legal entity as a document shows it; copied into every invoice and letter. */
+export function sellerOf(entity: Selectable<LegalEntityTable>): InvoiceSeller {
+  return present({
+    name: entity.name,
+    address: {
+      street: entity.street,
+      postalCode: entity.postal_code,
+      city: entity.city,
+      country: entity.country,
+    },
+    phone: entity.phone,
+    email: entity.email,
+    website: entity.website,
+    vatId: entity.vat_id,
+    companyRegisterNumber: entity.company_register_number,
+    companyRegisterCourt: entity.company_register_court,
+  }) as InvoiceSeller;
 }
 
 export function toInvoice(row: Selectable<InvoiceTable>, lines: LineItem[]): Invoice {
@@ -266,23 +286,7 @@ export async function issueInvoiceForVisit(
       job_number: job.number,
       purchase_order_number: job.purchase_order_number,
       service_date: serviceDate,
-      seller: JSON.stringify(
-        present({
-          name: entity.name,
-          address: {
-            street: entity.street,
-            postalCode: entity.postal_code,
-            city: entity.city,
-            country: entity.country,
-          },
-          phone: entity.phone,
-          email: entity.email,
-          website: entity.website,
-          vatId: entity.vat_id,
-          companyRegisterNumber: entity.company_register_number,
-          companyRegisterCourt: entity.company_register_court,
-        }),
-      ),
+      seller: JSON.stringify(sellerOf(entity)),
       bank_account: JSON.stringify(
         present({ iban: account.iban, bic: account.bic, bankName: account.bank_name }),
       ),
