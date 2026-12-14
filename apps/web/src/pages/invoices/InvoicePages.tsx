@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { useApi } from '../../api/ApiProvider';
 import { ApiError } from '../../api/errors';
 import { useInvoice, useInvoices } from '../../api/queries';
 import { formatAddressLines } from '../../customers';
@@ -106,6 +108,52 @@ function Party({ heading, party }: { heading: string; party: Invoice['recipient'
   );
 }
 
+/** Download with the login token: fetch the PDF as blob and hand it to the browser. */
+function DownloadPdf({ invoice }: { invoice: Invoice }) {
+  const api = useApi();
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+
+  async function download() {
+    setState('loading');
+    try {
+      const { data, response } = await api.GET('/invoices/{invoiceId}/pdf', {
+        params: { path: { invoiceId: invoice.id } },
+        parseAs: 'blob',
+      });
+      if (!response.ok || !data) throw new Error(`PDF ${response.status}`);
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${INVOICE_KIND_LABELS[invoice.kind]}-${invoice.number ?? ''}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="button"
+        disabled={state === 'loading'}
+        onClick={() => void download()}
+      >
+        {state === 'loading' ? 'PDF wird erstellt …' : 'PDF herunterladen'}
+      </button>
+      {state === 'error' && (
+        <p className="notice" role="alert">
+          Das PDF konnte nicht erstellt werden. Bitte erneut versuchen.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function InvoicePage() {
   const { invoiceId = '' } = useParams();
   const invoice = useInvoice(invoiceId);
@@ -145,6 +193,7 @@ export function InvoicePage() {
             {data.issuedAt && <> Ausgestellt am {formatDateTime(data.issuedAt)}</>}
           </p>
         </div>
+        {data.number && <DownloadPdf invoice={data} />}
       </div>
 
       <div className="card-grid">

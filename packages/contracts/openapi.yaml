@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KanalMax CRM API
-  version: 0.13.0
+  version: 0.14.0
   description: |
     API des KanalMax CRM. Nur über das VPN erreichbar.
     Geldbeträge sind ganze Cent, Zeitpunkte ISO 8601 in UTC.
@@ -1588,6 +1588,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /invoices/{invoiceId}/pdf:
+    get:
+      tags:
+        - invoices
+      operationId: getInvoicePdf
+      summary: Rechnung als PDF
+      description: |
+        Das PDF entsteht immer aus den festgeschriebenen Angaben der Rechnung, mit Bezahl-QR-Code nach
+        EPC-Standard. Nur für Rechnungen mit Nummer.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Das PDF, zum Herunterladen benannt nach Art und Nummer.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

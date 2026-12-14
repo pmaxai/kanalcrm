@@ -7,6 +7,7 @@ import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { parseOrReject } from '../validation.js';
 import { issueInvoiceForVisit, loadInvoice } from './issue.js';
+import { pdfFileName, renderInvoicePdf } from './pdf.js';
 
 type Invoice = components['schemas']['Invoice'];
 type InvoiceList = components['schemas']['InvoiceList'];
@@ -99,6 +100,23 @@ export function registerInvoiceRoutes(
       const invoice = await loadInvoice(db, params.invoiceId);
       if (!invoice) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
       return reply.send(invoice);
+    },
+  );
+
+  app.get<{ Reply: Buffer | Problem }>(
+    '/invoices/:invoiceId/pdf',
+    { config: { roles: READ } },
+    async (request, reply) => {
+      const params = parseOrReject(invoiceParams, request.params, reply);
+      if (!params) return reply;
+      const invoice = await loadInvoice(db, params.invoiceId);
+      if (!invoice?.number) return sendProblem(reply, 404, 'Rechnung nicht gefunden');
+      const pdf = await renderInvoicePdf(invoice);
+      return reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="${pdfFileName(invoice)}"`)
+        .header('cache-control', 'no-store')
+        .send(pdf);
     },
   );
 }

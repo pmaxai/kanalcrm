@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
+import { extractText } from 'unpdf';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { expectMatchesContract } from './helpers/contract.js';
@@ -389,5 +390,84 @@ describe('Rechnungen', () => {
     ).toHaveLength(2);
     expect((await as('technician', 'GET', '/invoices')).statusCode).toBe(403);
     expect((await as('management', 'POST', `/visits/${invoice.id}/invoice`)).statusCode).toBe(403);
+  });
+
+  describe('PDF', () => {
+    const pdfText = async (invoiceId: string) => {
+      const response = await as('accounting', 'GET', `/invoices/${invoiceId}/pdf`);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('application/pdf');
+      const { text } = await extractText(new Uint8Array(response.rawPayload), { mergePages: true });
+      return { response, text: text.replace(/\s+/g, ' ') };
+    };
+
+    it('enthält alle festgeschriebenen Angaben und den Bezahl-QR-Code', async () => {
+      const jobId = await newJob({ purchaseOrderNumber: 'B-4711', unitId, clientId: managerId });
+      const invoice = (await invoiceFor(await billedVisit(jobId))).json() as Invoice;
+      const { response, text } = await pdfText(invoice.id);
+      expect(response.headers['content-disposition']).toBe(
+        'attachment; filename="Rechnung-2026-0001.pdf"',
+      );
+      for (const expected of [
+        'Rechnung 2026-0001',
+        'Beispiel Kanalservice e.U.',
+        'Frau Mag. Mia Mieterin',
+        'Testgasse 12',
+        'Rechnungsdatum 14.12.2026',
+        'Leistungsdatum 14.12.2026',
+        'Kundennummer 10001',
+        `Auftrag ${invoice.jobNumber}`,
+        'Bestellnummer B-4711',
+        'Leistungsort: Testgasse 12, 2485 Testdorf, Stiege 2, Top 5, Objektnummer OBJ-0815',
+        'Im Auftrag von: Beispiel Hausverwaltung GmbH',
+        'Einsatz zum Fixpreis',
+        '185,00 €',
+        '103,50 €',
+        '22,40 €',
+        'Gesamtbetrag 310,90 €',
+        'Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG',
+        'Zahlbar ohne Abzug bis 28.12.2026 (14 Tage)',
+        'IBAN AT61 1904 3002 3457 3201, BIC BKAUCAAUXXX',
+        'Verwendungszweck: Rechnung 2026-0001',
+        'Zahlen mit Code',
+      ]) {
+        expect(text).toContain(expected);
+      }
+      expect(text).not.toContain('Umsatzsteuer 20');
+      // Der QR-Code ist als Bild eingebettet.
+      expect(response.rawPayload.includes(Buffer.from('/Subtype /Image'))).toBe(true);
+    });
+
+    it('weist bei Regelbesteuerung netto, Umsatzsteuer und Gesamtbetrag aus', async () => {
+      await sql`update vat_period set status = 'standard'`.execute(database.db);
+      const invoice = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      const { text } = await pdfText(invoice.id);
+      expect(text).toContain('Summe netto 310,90 €');
+      expect(text).toContain('Umsatzsteuer 20 % 62,18 €');
+      expect(text).toContain('Gesamtbetrag 373,08 €');
+      expect(text).not.toContain('Kleinunternehmer');
+    });
+
+    it('bleibt beim festgeschriebenen Stand, auch wenn sich der Kunde ändert', async () => {
+      const invoice = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      await as('dispatcher', 'PUT', `/customers/${customerId}`, {
+        ...mia,
+        billingAddress: { ...address, street: 'Neue Gasse 1' },
+        version: 1,
+      });
+      const { text } = await pdfText(invoice.id);
+      expect(text).toContain('Testgasse 12');
+      expect(text).not.toContain('Neue Gasse');
+    });
+
+    it('gibt es nur für Büro und Geschäftsführung', async () => {
+      const invoice = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      expect((await as('management', 'GET', `/invoices/${invoice.id}/pdf`)).statusCode).toBe(200);
+      expect((await as('technician', 'GET', `/invoices/${invoice.id}/pdf`)).statusCode).toBe(403);
+      expect(
+        (await as('accounting', 'GET', '/invoices/9c3a0000-0000-4000-8000-000000000999/pdf'))
+          .statusCode,
+      ).toBe(404);
+    });
   });
 });

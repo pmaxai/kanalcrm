@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import {
   collectProblems,
@@ -66,6 +67,14 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
     page.getByText('Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG'),
   ).toBeVisible();
   await expect(page.getByText(/IBAN AT61 1904 3002 3457 3201/)).toBeVisible();
+
+  // Das PDF zum Verschicken, bis der Mailversand steht
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PDF herunterladen' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe(`Rechnung-${invoiceNumber}.pdf`);
+  const file = await download.path();
+  expect(readFileSync(file).subarray(0, 5).toString()).toBe('%PDF-');
 
   // In der Rechnungsliste
   await page
