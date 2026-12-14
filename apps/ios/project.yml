@@ -1,0 +1,76 @@
+# Projektbeschreibung der Techniker-App für XcodeGen (ADR 0016).
+# Das Xcode-Projekt entsteht daraus mit `scripts/xcode.sh generate` und wird nicht eingecheckt.
+name: KanalCRM
+
+options:
+  bundleIdPrefix: com.antalyse
+  deploymentTarget:
+    iOS: '26.0'
+  developmentLanguage: de
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    MARKETING_VERSION: 0.1.0
+    # Die CI setzt die Build-Nummer beim Hochladen.
+    CURRENT_PROJECT_VERSION: '1'
+    ENABLE_USER_SCRIPT_SANDBOXING: true
+    DEAD_CODE_STRIPPING: true
+
+packages:
+  KanalAPI:
+    path: Packages/KanalAPI
+
+targets:
+  KanalCRM:
+    type: application
+    platform: iOS
+    sources:
+      - path: KanalCRM
+    dependencies:
+      - package: KanalAPI
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: KanalMax
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.antalyse.kanalcrm
+        TARGETED_DEVICE_FAMILY: '1'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: false
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: false
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: false
+
+  KanalCRMTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: KanalCRMTests
+    dependencies:
+      - target: KanalCRM
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.antalyse.kanalcrm.tests
+        GENERATE_INFOPLIST_FILE: true
+        TARGETED_DEVICE_FAMILY: '1'
+
+schemes:
+  KanalCRM:
+    build:
+      targets:
+        KanalCRM: all
+        KanalCRMTests: [test]
+    test:
+      config: Debug
+      targets:
+        - KanalCRMTests
+    archive:
+      config: Release

@@ -1,12 +1,66 @@
 # Techniker-App
 
-Native App für iPhone und iPad in Swift mit SwiftUI. Noch leer: Sie wird in einem eigenen PR angelegt.
+Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker durch den Einsatz, auch ohne Netz, und wird über das MDM (Mosyle) verteilt, nicht über den öffentlichen App Store. Aufbau und Signatur: [ADR 0016](../../docs/adr/0016-techniker-app-projekt-und-signatur.md).
 
-**Kernfunktionen:** Einsätze mit Statusmeldungen, Navigation mit Apple Karten, Bericht, Fotos mit Markierungen (PencilKit), Videos der Kanalkamera aus der Fotomediathek, Unterschrift am Gerät, Positionen mit Preisen, Abschluss mit Prüfregeln.
+**Stand:** Grundgerüst mit Verbindungsprüfung. Es folgen Anmeldung, eigene Einsätze, Status und Abrechnung, dann Fotos, Bericht, Unterschrift und Schadensbericht ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
 
 **Grundregeln:**
 
 - Die App funktioniert vollständig offline und synchronisiert später.
 - Originale von Fotos und Videos werden nie verändert, siehe [ADR 0007](../../docs/adr/0007-belege-unveraenderlich.md).
 - Der Netzwerk-Code wird aus `packages/contracts` erzeugt, nicht von Hand geschrieben.
-- Verteilt wird die App über das MDM (Mosyle), nicht über den öffentlichen App Store.
+- Push-Nachrichten enthalten keine Kunden- oder Auftragsdaten.
+
+## Aufbau
+
+| Pfad                                        | Inhalt                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt  |
+| `KanalCRM/`                                 | Quellcode der App, Bilder und Datenschutz-Manifest                       |
+| `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                         |
+| `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                        |
+| `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Verweis auf den Vertrag und Liste der Operationen, für die Code entsteht |
+| `Package.resolved`                          | Festgehaltene Versionen der Swift-Pakete                                 |
+| `scripts/xcode.sh`                          | Projekt erzeugen, bauen, testen, signieren und hochladen                 |
+| `scripts/install-xcodegen.sh`               | XcodeGen in fester Version installieren                                  |
+
+## Auf einem Mac arbeiten
+
+Voraussetzungen: Xcode 26 und XcodeGen (`scripts/install-xcodegen.sh` oder `brew install xcodegen`).
+
+```sh
+scripts/xcode.sh open    # Projekt erzeugen und in Xcode öffnen
+scripts/xcode.sh build   # für den Simulator bauen
+scripts/xcode.sh test    # Tests im Simulator (IOS_SIMULATOR="iPhone 17")
+```
+
+`pnpm check` und `pnpm test` im Hauptverzeichnis rufen `build` und `test` mit auf. Ohne Mac weisen sie nur darauf hin, dass der CI-Job „Techniker-App“ das übernimmt.
+
+**Neuer API-Aufruf:** erst im Vertrag beschreiben, dann die `operationId` in `Packages/KanalAPI/Sources/KanalAPI/openapi-generator-config.yaml` unter `filter` eintragen. Der Generator legt Methode und Typen beim nächsten Build an, z. B. `client.getHealth()`.
+
+**Swift-Pakete aktualisieren:** Versionen in `Packages/KanalAPI/Package.swift` anpassen, dann `scripts/xcode.sh resolve` und `Package.resolved` einchecken.
+
+## Auslieferung
+
+Die CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) baut und testet die App bei jedem PR auf einem macOS-Runner (Job „Techniker-App“). Haben sich App, Vertrag oder CI geändert, signiert sie bei PRs zur Probe und lädt nach dem Merge auf `main` hoch (Job „App zu TestFlight“). Die Build-Nummer ist die Laufnummer der CI, die Version steht in `project.yml` (`MARKETING_VERSION`).
+
+Signiert wird mit dem Cloud-Zertifikat von Apple über den API-Schlüssel für App Store Connect. Er liegt mit der Rolle Admin in den GitHub-Secrets `APPLE_TEAM_ID`, `ASC_ISSUER_ID`, `ASC_KEY_ID` und `ASC_PRIVATE_KEY` (Inhalt der `.p8`-Datei). Zertifikate, Profile und Schlüssel kommen nie ins Repo.
+
+Nach dem Upload verarbeitet App Store Connect den Build einige Minuten lang. Interne Tester in App Store Connect bekommen ihn dann über die App TestFlight.
+
+## Verbindung zum CRM
+
+Die App erreicht das CRM nur über das VPN ([ADR 0004](../../docs/adr/0004-nur-vpn-oeffentlich.md)) und vertraut dem Stammzertifikat der internen Zertifizierungsstelle, das Mosyle verteilt ([`infra/README.md`](../../infra/README.md)).
+
+Die Adresse kommt aus der App-Konfiguration in Mosyle:
+
+```xml
+<dict>
+  <key>crmHost</key>
+  <string>Hostname aus CRM_HOST in infra/.env</string>
+</dict>
+```
+
+Fehlt sie, gibt der Benutzer den Hostnamen einmal in der App ein. „Verbindung prüfen“ ruft `GET /api/health` auf und sagt, ob das CRM antwortet, eine Störung meldet, das VPN fehlt oder das Stammzertifikat.
+
+**Zum Testen ohne Mosyle:** Stammzertifikat als Profil auf dem iPhone installieren und unter Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen voll vertrauen. Dazu ein VPN-Profil, das den ganzen Verkehr des iPhones durch den Tunnel schickt; das App-VPN greift nur bei Apps, die das MDM verwaltet.

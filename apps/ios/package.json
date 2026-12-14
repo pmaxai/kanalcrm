@@ -1,0 +1,10 @@
+{
+  "name": "@kanalcrm/ios",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Techniker-App für iPhone (Swift, SwiftUI); Build und Tests brauchen macOS mit Xcode",
+  "scripts": {
+    "typecheck": "scripts/xcode.sh build",
+    "test": "scripts/xcode.sh test"
+  }
+}

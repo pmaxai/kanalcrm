@@ -15,7 +15,7 @@ Selbst gehostetes CRM für KanalMax, Kanal- und Rohrreinigung in Moosbrunn: Auft
 | ------------------------------------------ | ---------------------------------------- |
 | [`apps/api`](apps/api/README.md)           | API und Worker (TypeScript)              |
 | [`apps/web`](apps/web/README.md)           | Weboberfläche für Büro und Admin-Portal  |
-| [`apps/ios`](apps/ios/README.md)           | Techniker-App für iPhone und iPad        |
+| [`apps/ios`](apps/ios/README.md)           | Techniker-App für iPhone (Swift)         |
 | [`packages/contracts`](packages/contracts) | OpenAPI-Vertrag der Schnittstelle        |
 | [`infra`](infra/README.md)                 | Docker Compose und Betriebskonfiguration |
 
@@ -28,7 +28,7 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` prüft Formatierung und den Schnittstellenvertrag. Dieselben Prüfungen laufen in der CI bei jedem Pull Request, zusätzlich eine Suche nach versehentlich eingecheckten Geheimnissen.
+`pnpm check` prüft Formatierung, den Schnittstellenvertrag und die Typen aller Pakete. Dieselben Prüfungen laufen in der CI bei jedem Pull Request, zusätzlich eine Suche nach versehentlich eingecheckten Geheimnissen. Die Techniker-App baut und testet nur ein Mac mit Xcode; ohne Mac übernimmt das der CI-Job „Techniker-App“ ([`apps/ios`](apps/ios/README.md)).
 
 ## Mitarbeiten
 
