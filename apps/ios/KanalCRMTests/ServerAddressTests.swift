@@ -13,7 +13,7 @@ struct ServerAddressTests {
 
     @Test func acceptsASingleLabelAndAnIPv4Address() {
         #expect(ServerAddress("crm")?.host == "crm")
-        #expect(ServerAddress("10.20.0.5")?.host == "10.20.0.5")
+        #expect(ServerAddress("192.0.2.10")?.host == "192.0.2.10")
     }
 
     @Test func normalizesHttpsPrefixSlashCaseAndSpaces() {
