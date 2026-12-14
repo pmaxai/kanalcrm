@@ -196,6 +196,8 @@ export interface InvoiceTable {
   visit_id: string;
   cancels_invoice_id: string | null;
   cancellation_reason: ColumnType<string | null, string | null | undefined, never>;
+  /** Why the review queue held the invoice back: [{ rule, text }] */
+  review_reasons: ColumnType<unknown, string | null | undefined, string | null>;
   job_number: string;
   purchase_order_number: string | null;
   service_date: string;
@@ -221,6 +223,14 @@ export interface InvoiceLineTable {
   quantity: number;
   unit_price_cents: number;
   amount_cents: number;
+}
+
+/** Review rules of the admin portal: on or off, and a threshold for the amount rule. */
+export interface ReviewRuleTable {
+  key: string;
+  enabled: boolean;
+  threshold_cents: number | null;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
@@ -334,6 +344,7 @@ export interface Database {
   invoice_number_counter: InvoiceNumberCounterTable;
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
+  review_rule: ReviewRuleTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

@@ -735,7 +735,8 @@ export interface paths {
         /**
          * Rechnung aus der Abrechnung ausstellen
          * @description Stellt aus der erfassten Abrechnung des Einsatzes eine Rechnung aus: Nummer, Rechnungsdatum und
-         *     alle Angaben werden festgeschrieben. 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
+         *     alle Angaben werden festgeschrieben. Greift eine Prüfregel, entsteht stattdessen ein Entwurf
+         *     ohne Nummer im Prüfkorb (`status` `in_review`). 409, wenn die Abrechnung fehlt, keine Preisliste gilt, der
          *     Einsatz schon eine gültige Rechnung hat, der Einsatz abgesagt oder der Auftrag storniert ist oder
          *     der Rechtsträger kein Bankkonto hat.
          */
@@ -755,7 +756,7 @@ export interface paths {
         };
         /**
          * Rechnungen auflisten
-         * @description Neueste zuerst.
+         * @description Neueste zuerst; der Prüfkorb ist `status=in_review`.
          */
         get: operations["listInvoices"];
         put?: never;
@@ -825,6 +826,72 @@ export interface paths {
          *     ausgestellt oder selbst ein Storno ist.
          */
         post: operations["cancelInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{invoiceId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechnung aus dem Prüfkorb freigeben
+         * @description Stellt einen geprüften Rechnungsentwurf aus: Nummer und Rechnungsdatum von heute, danach
+         *     unveränderlich. 409, wenn die Rechnung nicht im Prüfkorb ist.
+         */
+        post: operations["releaseInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{invoiceId}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rechnungsentwurf verwerfen
+         * @description Verwirft einen Entwurf aus dem Prüfkorb, ohne Nummer. Die Abrechnung des Einsatzes lässt sich
+         *     danach wieder ändern. 409, wenn die Rechnung nicht im Prüfkorb ist.
+         */
+        post: operations["discardInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prüfregeln
+         * @description Alle Regeln, nach denen eine Rechnung in den Prüfkorb geht.
+         */
+        get: operations["listReviewRules"];
+        /**
+         * Prüfregeln einstellen
+         * @description Schaltet Regeln ein und aus und setzt den Schwellwert. Gilt für alle neuen Rechnungen.
+         */
+        put: operations["updateReviewRules"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1614,10 +1681,11 @@ export interface components {
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
              *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
-             *     `invoice_cancelled` (Rechnung storniert).
+             *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
+             *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1824,15 +1892,38 @@ export interface components {
             /** @description Version des Einsatzes. */
             version: number;
         };
+        /**
+         * @description `amount_threshold` (Betrag ab Schwellwert), `custom_items` (freie Positionen, Preis von Hand),
+         *     `collective_invoice` (Kunde mit Sammelrechnung), `purchase_order_missing` (verpflichtende
+         *     Bestellnummer fehlt), `no_success_with_items` („Kein Erfolg“ zusammen mit freien Positionen).
+         * @enum {string}
+         */
+        ReviewRuleKey: "amount_threshold" | "custom_items" | "collective_invoice" | "purchase_order_missing" | "no_success_with_items";
+        ReviewRule: {
+            key: components["schemas"]["ReviewRuleKey"];
+            /** @description Ob die Regel greift. */
+            enabled: boolean;
+            /** @description Schwellwert in Cent (brutto); nur bei `amount_threshold`. */
+            thresholdCents?: number;
+        };
+        ReviewRuleList: {
+            items: components["schemas"]["ReviewRule"][];
+        };
+        ReviewReason: {
+            rule: components["schemas"]["ReviewRuleKey"];
+            /** @description Warum die Regel gegriffen hat, z. B. „Gesamtbetrag 550,46 € ab 400,00 €“. */
+            text: string;
+        };
         InvoiceCancel: {
             /** @description Grund des Stornos; steht auf der Stornorechnung. */
             reason: string;
         };
         /**
-         * @description `issued` (ausgestellt), `cancelled` (storniert).
+         * @description `in_review` (im Prüfkorb, noch ohne Nummer), `issued` (ausgestellt), `cancelled` (storniert),
+         *     `discarded` (Entwurf verworfen).
          * @enum {string}
          */
-        InvoiceStatus: "issued" | "cancelled";
+        InvoiceStatus: "in_review" | "issued" | "cancelled" | "discarded";
         /**
          * @description `invoice` (Rechnung), `cancellation` (Stornorechnung).
          * @enum {string}
@@ -1964,6 +2055,8 @@ export interface components {
             cancelledBy?: components["schemas"]["InvoiceRef"];
             /** @description Bei Stornorechnungen der Grund des Stornos. */
             cancellationReason?: string;
+            /** @description Warum die Rechnung in den Prüfkorb ging. */
+            reviewReasons?: components["schemas"]["ReviewReason"][];
         };
         InvoiceSummary: {
             /**
@@ -1988,6 +2081,8 @@ export interface components {
             jobNumber: string;
             /** @description Gesamtbetrag in Cent. */
             grossTotalCents: number;
+            /** @description Bei Entwürfen im Prüfkorb die Gründe. */
+            reviewReasons?: components["schemas"]["ReviewReason"][];
         };
         InvoiceList: {
             items: components["schemas"]["InvoiceSummary"][];
@@ -3503,6 +3598,8 @@ export interface operations {
             query?: {
                 /** @description Nur Rechnungen dieses Auftrags. */
                 jobId?: string;
+                /** @description Nur Rechnungen mit diesem Status; ohne Angabe ausgestellte und stornierte. */
+                status?: components["schemas"]["InvoiceStatus"];
                 /** @description Höchstzahl der Treffer. */
                 limit?: number;
             };
@@ -3610,6 +3707,111 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    releaseInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ausgestellt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    discardInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verworfen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listReviewRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Regeln. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRuleList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateReviewRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRuleList"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRuleList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

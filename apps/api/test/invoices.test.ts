@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { extractText } from 'unpdf';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { reviewReasons } from '../src/invoices/review.js';
 import { expectMatchesContract } from './helpers/contract.js';
 import { createMigratedDatabase, type TestDatabase } from './helpers/database.js';
 import { addStaff, requestAs } from './helpers/people.js';
@@ -605,6 +606,192 @@ describe('Rechnungen', () => {
       expect(flat).toContain('Gesamtbetrag -310,90 €');
       expect(flat).not.toContain('Zahlen mit Code');
       expect(flat).not.toContain('Zahlbar');
+    });
+  });
+
+  describe('Prüfkorb', () => {
+    type Held = Invoice & { reviewReasons?: { rule: string; text: string }[] };
+    const siphon = { customItems: [{ description: 'Siphon', quantity: 1, unitPriceCents: 1290 }] };
+    const rules = (patch: { key: string; enabled: boolean; thresholdCents?: number }[]) =>
+      as('admin', 'PUT', '/review-rules', { items: patch });
+
+    it('kennt die Regeln des Konzepts samt Schwellwert', () => {
+      const all = [
+        { key: 'amount_threshold' as const, enabled: true, thresholdCents: 40000 },
+        { key: 'custom_items' as const, enabled: true },
+        { key: 'collective_invoice' as const, enabled: true },
+        { key: 'purchase_order_missing' as const, enabled: true },
+        { key: 'no_success_with_items' as const, enabled: true },
+      ];
+      const facts = {
+        grossTotalCents: 39999,
+        lineKinds: ['flat_rate'],
+        collectiveInvoice: false,
+        purchaseOrderRequired: false,
+        purchaseOrderNumber: null,
+      };
+      expect(reviewReasons(all, facts)).toEqual([]);
+      expect(reviewReasons(all, { ...facts, grossTotalCents: 40000 })).toEqual([
+        { rule: 'amount_threshold', text: 'Gesamtbetrag 400,00 € ab 400,00 €' },
+      ]);
+      expect(
+        reviewReasons(all, {
+          ...facts,
+          lineKinds: ['no_success', 'custom'],
+          collectiveInvoice: true,
+          purchaseOrderRequired: true,
+        }).map((reason) => reason.rule),
+      ).toEqual([
+        'custom_items',
+        'collective_invoice',
+        'purchase_order_missing',
+        'no_success_with_items',
+      ]);
+      expect(
+        reviewReasons(all, { ...facts, purchaseOrderRequired: true, purchaseOrderNumber: 'B-1' }),
+      ).toEqual([]);
+      expect(
+        reviewReasons(
+          all.map((rule) => ({ ...rule, enabled: false })),
+          { ...facts, grossTotalCents: 99999, lineKinds: ['custom'], collectiveInvoice: true },
+        ),
+      ).toEqual([]);
+    });
+
+    it('hält eine Rechnung mit freier Position ohne Nummer zurück und stellt sie nach Freigabe aus', async () => {
+      const jobId = await newJob();
+      const visitId = await billedVisit(jobId, siphon);
+      const held = await invoiceFor(visitId);
+      expect(held.statusCode).toBe(201);
+      expectMatchesContract('/visits/{visitId}/invoice', 'post', held);
+      const draft = held.json() as Held;
+      expect(draft).toMatchObject({
+        status: 'in_review',
+        reviewReasons: [{ rule: 'custom_items', text: 'Freie Positionen mit Preis von Hand' }],
+      });
+      expect(draft).not.toHaveProperty('number');
+      expect(draft).not.toHaveProperty('issueDate');
+
+      // Abrechnung gesperrt, im Prüfkorb sichtbar, nicht in der normalen Liste, kein PDF
+      expect((await as('dispatcher', 'GET', `/visits/${visitId}/billing`)).json()).toMatchObject({
+        invoice: { id: draft.id, status: 'in_review' },
+      });
+      expect(
+        (await as('dispatcher', 'PUT', `/visits/${visitId}/billing`, billing(2))).statusCode,
+      ).toBe(409);
+      expect(
+        ((await as('accounting', 'GET', '/invoices')).json() as { items: unknown[] }).items,
+      ).toEqual([]);
+      const queue = await as('dispatcher', 'GET', '/invoices?status=in_review');
+      expectMatchesContract('/invoices', 'get', queue);
+      expect(queue.json()).toMatchObject({
+        items: [{ id: draft.id, reviewReasons: draft.reviewReasons }],
+      });
+      expect((await as('accounting', 'GET', `/invoices/${draft.id}/pdf`)).statusCode).toBe(404);
+
+      // Ein Entwurf verbraucht keine Nummer.
+      const direct = (await invoiceFor(await billedVisit(await newJob()))).json() as Invoice;
+      expect(direct.number).toBe('2026-0001');
+
+      await as('dispatcher', 'POST', `/jobs/${jobId}/status`, { status: 'done' });
+      const released = await as('dispatcher', 'POST', `/invoices/${draft.id}/release`);
+      expect(released.statusCode).toBe(200);
+      expectMatchesContract('/invoices/{invoiceId}/release', 'post', released);
+      expect(released.json()).toMatchObject({
+        status: 'issued',
+        number: '2026-0002',
+        issueDate: '2026-12-14',
+      });
+      expect(
+        ((await as('dispatcher', 'GET', `/jobs/${jobId}`)).json() as { status: string }).status,
+      ).toBe('invoiced');
+      expect((await as('dispatcher', 'POST', `/invoices/${draft.id}/release`)).statusCode).toBe(
+        409,
+      );
+
+      const history = (await as('dispatcher', 'GET', `/jobs/${jobId}/history`)).json() as {
+        items: { action: string; reason?: string; invoiceNumber?: string }[];
+      };
+      const actions = history.items.map((item) => item.action);
+      expect(actions.indexOf('invoice_held')).toBeLessThan(actions.indexOf('invoice_issued'));
+      expect(history.items.find((item) => item.action === 'invoice_held')?.reason).toBe(
+        'Freie Positionen mit Preis von Hand',
+      );
+    });
+
+    it('verwirft einen Entwurf und gibt die Abrechnung frei', async () => {
+      const visitId = await billedVisit(await newJob(), siphon);
+      const draft = (await invoiceFor(visitId)).json() as Held;
+      const discarded = await as('accounting', 'POST', `/invoices/${draft.id}/discard`);
+      expect(discarded.statusCode).toBe(200);
+      expect(discarded.json()).toMatchObject({ status: 'discarded' });
+      expect((await as('accounting', 'POST', `/invoices/${draft.id}/discard`)).statusCode).toBe(
+        409,
+      );
+
+      expect(
+        (await as('dispatcher', 'PUT', `/visits/${visitId}/billing`, billing(2))).statusCode,
+      ).toBe(200);
+      const invoice = (await invoiceFor(visitId)).json() as Invoice;
+      expect(invoice).toMatchObject({ status: 'issued', number: '2026-0001' });
+    });
+
+    it('hält ab dem Schwellwert zurück; Admins stellen Regeln und Schwellwert ein', async () => {
+      // 185,00 + 3 × 34,50 + 180 × 2,80 = 792,50 €
+      const far = await billedVisit(await newJob(), { distanceKm: 200 });
+      expect((await invoiceFor(far)).json()).toMatchObject({
+        status: 'in_review',
+        reviewReasons: [{ rule: 'amount_threshold', text: 'Gesamtbetrag 792,50 € ab 400,00 €' }],
+      });
+
+      const read = await as('admin', 'GET', '/review-rules');
+      expectMatchesContract('/review-rules', 'get', read);
+      expect(
+        (read.json() as { items: { key: string; enabled: boolean }[] }).items.every(
+          (rule) => rule.enabled,
+        ),
+      ).toBe(true);
+      const saved = await rules([
+        { key: 'amount_threshold', enabled: true, thresholdCents: 100000 },
+        { key: 'custom_items', enabled: false },
+      ]);
+      expect(saved.statusCode).toBe(200);
+      expectMatchesContract('/review-rules', 'put', saved);
+      expect(
+        (await invoiceFor(await billedVisit(await newJob(), { distanceKm: 200 }))).json(),
+      ).toMatchObject({
+        status: 'issued',
+      });
+      expect((await invoiceFor(await billedVisit(await newJob(), siphon))).json()).toMatchObject({
+        status: 'issued',
+      });
+
+      const missing = await rules([{ key: 'amount_threshold', enabled: true }]);
+      expect(missing.statusCode).toBe(400);
+      expect(
+        (missing.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer),
+      ).toEqual(['/items/0/thresholdCents']);
+      expect((await as('dispatcher', 'GET', '/review-rules')).statusCode).toBe(403);
+      expect((await as('dispatcher', 'PUT', '/review-rules', { items: [] })).statusCode).toBe(403);
+    });
+
+    it('prüft Sammelrechnung und verpflichtende Bestellnummer', async () => {
+      // Die Bestellnummer wurde erst nach der Auftragsanlage verpflichtend.
+      const jobId = await newJob({ clientId: managerId, billToId: managerId });
+      await as('dispatcher', 'PUT', `/customers/${managerId}`, {
+        ...verwaltung,
+        collectiveInvoice: true,
+        purchaseOrderRequired: true,
+        version: 1,
+      });
+      const draft = (await invoiceFor(await billedVisit(jobId))).json() as Held;
+      expect(draft.reviewReasons?.map((reason) => reason.rule)).toEqual([
+        'collective_invoice',
+        'purchase_order_missing',
+      ]);
+      expect((await as('management', 'POST', `/invoices/${draft.id}/release`)).statusCode).toBe(
+        403,
+      );
     });
   });
 });

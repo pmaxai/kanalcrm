@@ -52,7 +52,7 @@ export async function hasValidInvoices(db: Db, jobId: string): Promise<boolean> 
     .select('id')
     .where('job_id', '=', jobId)
     .where('kind', '=', 'invoice')
-    .where('status', 'in', ['draft', 'issued'])
+    .where('status', 'in', ['draft', 'in_review', 'issued'])
     .executeTakeFirst();
   return row !== undefined;
 }

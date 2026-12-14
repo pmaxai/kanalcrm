@@ -247,14 +247,14 @@ Das CRM rechnet mit der Preisliste der Website und erlaubt Sonderkonditionen pro
 
 **Prüfregeln**
 
-Eine Rechnung geht in den Prüfkorb statt direkt zum Kunden, wenn eine dieser Regeln greift. Jede Regel und jeder Schwellwert ist im Admin-Portal einstellbar.
+Eine Rechnung geht in den Prüfkorb statt direkt zum Kunden, wenn eine dieser Regeln greift. Jede Regel und jeder Schwellwert ist im Admin-Portal einstellbar. Im Prüfkorb wartet sie als Entwurf ohne Nummer; Dispatcher oder Buchhaltung geben sie frei, dann bekommt sie Nummer und Rechnungsdatum, oder verwerfen sie, dann lässt sich die Abrechnung wieder ändern. Ein Entwurf verbraucht keine Nummer.
 
-- Betrag ab 400 €
-- Preis oder Rabatt von Hand geändert
-- Versicherungsabwicklung gewählt
+- Betrag ab 400 € (brutto)
+- Preis oder Rabatt von Hand geändert: freie Positionen mit Preis von Hand
+- Versicherungsabwicklung gewählt (kommt mit der Versicherungsabwicklung)
 - Kunde mit Sammelrechnung, oder die verpflichtende Bestellnummer fehlt
-- Pflichtangaben fehlen, z. B. die Rechnungsadresse
-- "Kein Erfolg" zusammen mit weiteren Positionen
+- Pflichtangaben fehlen, z. B. die Rechnungsadresse: Diese Fälle lässt das CRM gar nicht erst zu. Rechnungsadresse, Umsatzsteuer-Status und Bankkonto sind Pflicht, sonst entsteht keine Rechnung.
+- "Kein Erfolg" zusammen mit weiteren Positionen: zusammen mit freien Positionen, weil Kilometer und Zuschlag zu „Kein Erfolg“ gehören (Entscheidung vom 13.12.2026)
 
 **Umsatzsteuer**
 

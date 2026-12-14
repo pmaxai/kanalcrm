@@ -2,13 +2,20 @@ import { useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { ApiError } from '../../api/errors';
-import { useCancelInvoice, useInvoice, useInvoices, useMe } from '../../api/queries';
+import {
+  useCancelInvoice,
+  useInvoice,
+  useInvoices,
+  useMe,
+  useReviewDecision,
+} from '../../api/queries';
 import { formatAddressLines } from '../../customers';
 import { formatDateTime } from '../../format';
 import {
   INVOICE_KIND_LABELS,
   INVOICE_STATUS_LABELS,
   formatIban,
+  invoiceTitle,
   type Invoice,
   type InvoiceSummary,
 } from '../../invoices';
@@ -34,7 +41,7 @@ function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boo
         {items.map((invoice) => (
           <tr key={invoice.id}>
             <th scope="row">
-              <Link to={`/rechnungen/${invoice.id}`}>{invoice.number}</Link>
+              <Link to={`/rechnungen/${invoice.id}`}>{invoice.number ?? 'Entwurf'}</Link>
               {invoice.kind === 'cancellation' && <span className="badge">Storno</span>}
             </th>
             <td>{invoice.issueDate ? formatDate(invoice.issueDate) : '–'}</td>
@@ -155,6 +162,98 @@ function DownloadPdf({ invoice }: { invoice: Invoice }) {
   );
 }
 
+/** Prüfkorb: ausstellen mit Nummer oder verwerfen. */
+function ReviewActions({ invoice }: { invoice: Invoice }) {
+  const decide = useReviewDecision(invoice);
+  const [discarding, setDiscarding] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="button-primary"
+        disabled={decide.isPending}
+        onClick={() => decide.mutate('release')}
+      >
+        Freigeben und ausstellen
+      </button>
+      {discarding ? (
+        <span className="row-actions" role="group" aria-label="Entwurf verwerfen">
+          <button
+            type="button"
+            disabled={decide.isPending}
+            onClick={() => decide.mutate('discard')}
+          >
+            Verwerfen bestätigen
+          </button>
+          <button type="button" className="button-link" onClick={() => setDiscarding(false)}>
+            Abbrechen
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => setDiscarding(true)}>
+          Verwerfen
+        </button>
+      )}
+      {decide.isError && (
+        <p className="notice" role="alert">
+          {decide.error instanceof ApiError && decide.error.status === 409
+            ? (decide.error.problem?.detail ?? 'Das ist nicht möglich.')
+            : 'Das hat nicht geklappt. Bitte erneut versuchen.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Prüfkorb: Rechnungsentwürfe, die eine Prüfregel zurückhält. */
+export function ReviewQueuePage() {
+  const queue = useInvoices(undefined, 'in_review');
+  return (
+    <section>
+      <div className="page-header">
+        <h1>Prüfkorb</h1>
+      </div>
+      <p className="lead">
+        Hier warten Rechnungen ohne Nummer, bei denen eine Prüfregel greift. Freigeben stellt sie
+        aus, Verwerfen gibt die Abrechnung wieder frei.
+      </p>
+      {queue.isPending && <p role="status">Prüfkorb wird geladen …</p>}
+      {queue.isError && (
+        <p role="alert" className="notice">
+          Der Prüfkorb konnte nicht geladen werden.
+        </p>
+      )}
+      {queue.data && queue.data.items.length === 0 && <p>Der Prüfkorb ist leer.</p>}
+      {queue.data && queue.data.items.length > 0 && (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Empfänger</th>
+              <th scope="col">Auftrag</th>
+              <th scope="col">Betrag</th>
+              <th scope="col">Gründe</th>
+            </tr>
+          </thead>
+          <tbody>
+            {queue.data.items.map((invoice) => (
+              <tr key={invoice.id}>
+                <th scope="row">
+                  <Link to={`/rechnungen/${invoice.id}`}>{invoice.recipientName}</Link>
+                </th>
+                <td>
+                  <Link to={`/auftraege/${invoice.jobId}`}>{invoice.jobNumber}</Link>
+                </td>
+                <td>{formatEuro(invoice.grossTotalCents)}</td>
+                <td>{(invoice.reviewReasons ?? []).map((reason) => reason.text).join('; ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 /** Storno mit Grund; danach geht es zur neuen Stornorechnung. */
 function CancelInvoice({ invoice }: { invoice: Invoice }) {
   const [open, setOpen] = useState(false);
@@ -241,21 +340,38 @@ export function InvoicePage() {
       </p>
       <div className="page-header">
         <div>
-          <h1>
-            {INVOICE_KIND_LABELS[data.kind]} {data.number}
-          </h1>
+          <h1>{invoiceTitle(data)}</h1>
           <p className="meta">
             <span className="badge">{INVOICE_STATUS_LABELS[data.status]}</span>
             {data.issuedAt && <> Ausgestellt am {formatDateTime(data.issuedAt)}</>}
           </p>
         </div>
         <div className="row-actions">
+          {data.status === 'in_review' &&
+            hasRole(me.data?.roles ?? [], 'dispatcher', 'accounting') && (
+              <ReviewActions invoice={data} />
+            )}
           {data.number && <DownloadPdf invoice={data} />}
           {data.kind === 'invoice' &&
             data.status === 'issued' &&
             hasRole(me.data?.roles ?? [], 'accounting') && <CancelInvoice invoice={data} />}
         </div>
       </div>
+      {data.status === 'in_review' && (
+        <div className="notice" role="status">
+          <p>Im Prüfkorb, noch ohne Nummer. Gründe:</p>
+          <ul>
+            {(data.reviewReasons ?? []).map((reason) => (
+              <li key={reason.rule}>{reason.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {data.status === 'discarded' && (
+        <p className="notice" role="status">
+          Verworfen. Die Abrechnung des Einsatzes lässt sich wieder ändern und neu verrechnen.
+        </p>
+      )}
       {data.cancelledBy && (
         <p className="notice" role="status">
           Storniert mit{' '}

@@ -3,6 +3,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
+import type { ReviewRule } from '../invoices';
 import type { LegalEntity, LegalEntityInput } from '../legalEntities';
 import type { PriceList, PriceListInput } from '../priceLists';
 import type { Property, PropertyInput } from '../properties';
@@ -40,7 +41,9 @@ export const queryKeys = {
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
   invoices: ['invoices'] as const,
-  invoiceList: (jobId?: string) => ['invoices', 'list', { jobId }] as const,
+  invoiceList: (jobId?: string, status?: string) =>
+    ['invoices', 'list', { jobId, status }] as const,
+  reviewRules: ['review-rules'] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,
   technicians: ['technicians'] as const,
   teams: ['teams'] as const,
@@ -664,12 +667,17 @@ export function useRecordBilling(jobId: string, visitId: string) {
 }
 
 /** Rechnungen, neueste zuerst; optional nur die eines Auftrags. */
-export function useInvoices(jobId?: string) {
+export function useInvoices(jobId?: string, status?: 'in_review' | 'issued' | 'cancelled') {
   const api = useApi();
   return useQuery({
-    queryKey: queryKeys.invoiceList(jobId),
+    queryKey: queryKeys.invoiceList(jobId, status),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET('/invoices', { params: { query: jobId ? { jobId } : {} }, signal })),
+      unwrap(
+        await api.GET('/invoices', {
+          params: { query: { ...(jobId ? { jobId } : {}), ...(status ? { status } : {}) } },
+          signal,
+        }),
+      ),
   });
 }
 
@@ -720,5 +728,47 @@ export function useCancelInvoice(invoice: { id: string; jobId: string; visitId: 
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
     },
+  });
+}
+
+/** Freigeben oder verwerfen aus dem Prüfkorb. */
+export function useReviewDecision(invoice: { id: string; jobId: string; visitId: string }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (decision: 'release' | 'discard') => {
+      const options = { params: { path: { invoiceId: invoice.id } } };
+      return unwrap(
+        decision === 'release'
+          ? await api.POST('/invoices/{invoiceId}/release', options)
+          : await api.POST('/invoices/{invoiceId}/discard', options),
+      );
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData(queryKeys.invoice(result.id), result);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visitBilling(invoice.visitId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.job(invoice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(invoice.jobId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+    },
+  });
+}
+
+export function useReviewRules() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.reviewRules,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/review-rules', { signal })),
+  });
+}
+
+export function useSaveReviewRules() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (items: ReviewRule[]) =>
+      unwrap(await api.PUT('/review-rules', { body: { items } })),
+    onSuccess: (rules) => queryClient.setQueryData(queryKeys.reviewRules, rules),
   });
 }

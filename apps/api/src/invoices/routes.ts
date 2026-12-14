@@ -8,7 +8,7 @@ import { present } from '../records.js';
 import { requiredText } from '../fields.js';
 import { parseOrReject } from '../validation.js';
 import { cancelInvoice } from './cancel.js';
-import { issueInvoiceForVisit, loadInvoice } from './issue.js';
+import { discardInvoice, issueInvoiceForVisit, loadInvoice, releaseInvoice } from './issue.js';
 import { pdfFileName, renderInvoicePdf } from './pdf.js';
 
 type Invoice = components['schemas']['Invoice'];
@@ -22,6 +22,7 @@ const invoiceParams = z.object({ invoiceId: z.uuid() });
 const cancelInput = z.object({ reason: requiredText(500) }).strict();
 const listQuery = z.object({
   jobId: z.uuid().optional(),
+  status: z.enum(['in_review', 'issued', 'cancelled', 'discarded']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
@@ -66,11 +67,12 @@ export function registerInvoiceRoutes(
           'job_id',
           'job_number',
           'gross_total_cents',
+          'review_reasons',
         ])
-        .where('status', '<>', 'draft');
+        .where('status', 'in', query.status ? [query.status] : ['issued', 'cancelled']);
       if (query.jobId) select = select.where('job_id', '=', query.jobId);
       const rows = await select
-        .orderBy('issued_at', 'desc')
+        .orderBy('issued_at', (order) => order.desc().nullsFirst())
         .orderBy('created_at', 'desc')
         .limit(query.limit)
         .execute();
@@ -88,6 +90,7 @@ export function registerInvoiceRoutes(
               jobId: row.job_id,
               jobNumber: row.job_number,
               grossTotalCents: row.gross_total_cents,
+              reviewReasons: row.review_reasons ?? undefined,
             }) as InvoiceSummary,
         ),
       };
@@ -140,4 +143,25 @@ export function registerInvoiceRoutes(
       return reply.code(201).send(result);
     },
   );
+
+  for (const [action, run] of [
+    ['release', releaseInvoice],
+    ['discard', discardInvoice],
+  ] as const) {
+    app.post<{ Reply: Invoice | Problem }>(
+      `/invoices/:invoiceId/${action}`,
+      { config: { roles: ['dispatcher', 'accounting'] } },
+      async (request, reply) => {
+        const params = parseOrReject(invoiceParams, request.params, reply);
+        if (!params) return reply;
+        const actor = request.identity?.subject ?? 'unbekannt';
+        const result = await db
+          .transaction()
+          .execute((trx) => run(trx, params.invoiceId, actor, clock()));
+        if (result === 'not-found') return sendProblem(reply, 404, 'Rechnung nicht gefunden');
+        if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
+        return reply.send(result);
+      },
+    );
+  }
 }

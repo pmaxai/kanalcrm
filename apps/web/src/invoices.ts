@@ -5,10 +5,29 @@ export type InvoiceSummary = components['schemas']['InvoiceSummary'];
 export type InvoiceStatus = components['schemas']['InvoiceStatus'];
 export type InvoiceKind = components['schemas']['InvoiceKind'];
 
+export type ReviewRule = components['schemas']['ReviewRule'];
+export type ReviewRuleKey = components['schemas']['ReviewRuleKey'];
+
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  in_review: 'Im Prüfkorb',
   issued: 'Ausgestellt',
   cancelled: 'Storniert',
+  discarded: 'Verworfen',
 };
+
+export const REVIEW_RULE_LABELS: Record<ReviewRuleKey, string> = {
+  amount_threshold: 'Gesamtbetrag ab Schwellwert',
+  custom_items: 'Freie Positionen mit Preis von Hand',
+  collective_invoice: 'Kunde mit Sammelrechnung',
+  purchase_order_missing: 'Verpflichtende Bestellnummer fehlt',
+  no_success_with_items: '„Kein Erfolg“ zusammen mit freien Positionen',
+};
+
+/** "Rechnung 2026-0001", "Stornorechnung 2026-0002" or "Rechnungsentwurf" without a number. */
+export function invoiceTitle(invoice: { kind: InvoiceKind; number?: string }): string {
+  if (!invoice.number) return 'Rechnungsentwurf';
+  return `${INVOICE_KIND_LABELS[invoice.kind]} ${invoice.number}`;
+}
 
 export const INVOICE_KIND_LABELS: Record<InvoiceKind, string> = {
   invoice: 'Rechnung',
