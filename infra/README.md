@@ -23,6 +23,7 @@ Voraussetzungen: Docker mit Compose-Plugin, git, und die VM ist über das VPN er
 4. Stammzertifikat verteilen: `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt kanalcrm-root.crt`. Die Datei kommt als Zertifikat-Profil in Mosyle und auf die Büro-PCs. Sie bleibt gleich, solange das Volume `caddy-data` erhalten bleibt.
 5. Keycloak einrichten: `https://<CRM_HOST>/auth/admin` mit dem Admin aus `.env` öffnen, im Realm `master` einen dauerhaften Admin anlegen und den ersten Admin löschen. Mitarbeiter im Realm `kanalcrm` anlegen; beim ersten Login richten sie die Zwei-Faktor-App ein.
 6. Erster Admin im CRM: Den eigenen Benutzernamen aus dem Realm `kanalcrm` in `.env` bei `CRM_INITIAL_ADMINS` eintragen und `./neustart.sh` ausführen. Bei der ersten Anmeldung unter `https://<CRM_HOST>/` bekommt dieses Konto die Rolle Admin, solange es noch keinen Admin gibt. Alle weiteren Rollen vergibt der Admin im Admin-Portal unter „Benutzer“.
+7. Techniker-App in Mosyle: als App-Konfiguration den Schlüssel `crmHost` mit dem Wert von `CRM_HOST` hinterlegen, siehe [`apps/ios/README.md`](../apps/ios/README.md#verbindung-zum-crm).
 
 ## Mailversand einrichten
 

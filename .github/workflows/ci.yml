@@ -28,6 +28,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: Shell-Skripte der App prüfen
+        run: shellcheck apps/ios/scripts/*.sh
 
   secrets:
     name: Suche nach Geheimnissen
@@ -119,6 +121,66 @@ jobs:
       - name: Aufräumen
         if: always()
         run: docker compose down -v
+
+  ios:
+    name: Techniker-App
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: XcodeGen installieren
+        run: scripts/install-xcodegen.sh
+      - name: Build und Tests im iOS-Simulator
+        run: scripts/xcode.sh test
+
+  testflight:
+    name: App zu TestFlight
+    # Bei PRs wird nur signiert, hochgeladen wird nach dem Merge auf main.
+    needs: [check, secrets, api, web, stack, ios]
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'upload' || 'export' }}
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Änderungen an App, Vertrag oder CI?
+        id: changes
+        run: |
+          # HEAD^ ist bei PRs der Stand von main, auf main der vorige Merge.
+          if git diff --quiet HEAD^ HEAD -- . ../../packages/contracts/openapi.yaml ../../.github/workflows/ci.yml; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Keine Änderung an App, Vertrag oder CI: kein neuer Build für TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: XcodeGen installieren
+        if: steps.changes.outputs.build == 'true'
+        run: scripts/install-xcodegen.sh
+      - name: Archivieren, signieren und bei main hochladen
+        if: steps.changes.outputs.build == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          # Steigt mit jedem Lauf; ein wiederholter Lauf bekommt eine höhere Nachkommastelle.
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          scripts/xcode.sh "$MODE"
+          if [ "$MODE" = upload ]; then
+            echo "Build $BUILD_NUMBER zu App Store Connect hochgeladen. TestFlight verarbeitet ihn in einigen Minuten." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Build $BUILD_NUMBER signiert, hochgeladen wird nach dem Merge." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   release:
     name: Images veröffentlichen

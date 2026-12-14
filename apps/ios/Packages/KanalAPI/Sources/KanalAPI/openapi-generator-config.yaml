@@ -1,0 +1,11 @@
+# Einstellungen für den Swift OpenAPI Generator (ADR 0016).
+# openapi.yaml daneben ist ein Verweis auf packages/contracts/openapi.yaml.
+# Erzeugt werden nur die Operationen, die die App aufruft; neue kommen hier dazu.
+generate:
+  - types
+  - client
+accessModifier: public
+namingStrategy: idiomatic
+filter:
+  operations:
+    - getHealth

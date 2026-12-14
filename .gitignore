@@ -16,8 +16,11 @@ playwright-report/
 *.p12
 *.pfx
 *.mobileprovision
+*.p8
 
 # Xcode und Swift
+# Das Xcode-Projekt der App erzeugt XcodeGen aus apps/ios/project.yml.
+apps/ios/*.xcodeproj/
 DerivedData/
 xcuserdata/
 *.xcuserstate
