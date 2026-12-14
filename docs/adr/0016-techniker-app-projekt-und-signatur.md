@@ -15,7 +15,7 @@
 - **Nur iPhone ab iOS 26, Swift 6** mit vollständiger Prüfung der Nebenläufigkeit. Bundle-ID `com.antalyse.kanalcrm`.
 - **Adresse des CRM** aus der App-Konfiguration des MDM (Schlüssel `crmHost`), sonst einmal auf dem Gerät eingegeben. Hostnamen stehen nie im Repo. Die App verbindet sich nur über HTTPS und vertraut dem Stammzertifikat, das das MDM verteilt.
 - **Signatur über das Cloud-Zertifikat von Apple:** Die CI archiviert unsigniert und signiert beim Export mit dem API-Schlüssel (`-allowProvisioningUpdates`). Apple verwaltet Zertifikat und Profil. Es gibt keine Zertifikate, privaten Schlüssel oder Profile im Repo oder in den Secrets außer dem API-Schlüssel.
-- **CI:** Der Job „Techniker-App“ baut die App bei jedem PR auf einem macOS-Runner und testet sie im Simulator. Der Job „App zu TestFlight“ signiert bei PRs zur Probe und lädt nach dem Merge auf `main` hoch, sofern App, Vertrag oder CI sich geändert haben. Die Build-Nummer ist die Laufnummer der CI.
+- **CI:** Der Job „Techniker-App“ baut die App bei jedem PR auf einem macOS-Runner, testet sie im Simulator und signiert sie zur Probe, wenn sich App, Vertrag oder CI geändert haben. Nach dem Merge auf `main` lädt der Job „App zu TestFlight“ sie in diesem Fall hoch, sobald alle anderen Prüfungen grün sind. Die Build-Nummer ist die Laufnummer der CI.
 - **Tests mit Swift Testing** im Simulator, das Netz wird durch einen eigenen Transport ersetzt.
 
 ## Folgen

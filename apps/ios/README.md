@@ -42,7 +42,7 @@ scripts/xcode.sh test    # Tests im Simulator (IOS_SIMULATOR="iPhone 17")
 
 ## Auslieferung
 
-Die CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) baut und testet die App bei jedem PR auf einem macOS-Runner. Der Job „App zu TestFlight“ signiert bei PRs zur Probe und lädt nach dem Merge auf `main` hoch, wenn sich App, Vertrag oder CI geändert haben. Die Build-Nummer ist die Laufnummer der CI, die Version steht in `project.yml` (`MARKETING_VERSION`).
+Die CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) baut und testet die App bei jedem PR auf einem macOS-Runner (Job „Techniker-App“). Haben sich App, Vertrag oder CI geändert, signiert sie bei PRs zur Probe und lädt nach dem Merge auf `main` hoch (Job „App zu TestFlight“). Die Build-Nummer ist die Laufnummer der CI, die Version steht in `project.yml` (`MARKETING_VERSION`).
 
 Signiert wird mit dem Cloud-Zertifikat von Apple über den API-Schlüssel für App Store Connect. Er liegt mit der Rolle Admin in den GitHub-Secrets `APPLE_TEAM_ID`, `ASC_ISSUER_ID`, `ASC_KEY_ID` und `ASC_PRIVATE_KEY` (Inhalt der `.p8`-Datei). Zertifikate, Profile und Schlüssel kommen nie ins Repo.
 
