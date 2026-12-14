@@ -9,20 +9,36 @@ import { present } from '../records.js';
 import { requiredText } from '../fields.js';
 import { balance, paidByInvoice } from '../payments/balance.js';
 import { viennaDate } from '../time.js';
-import { parseOrReject } from '../validation.js';
+import { parseOrReject, sendInvalid } from '../validation.js';
 import { cancelInvoice } from './cancel.js';
+import { createCollectiveInvoice, pendingGroups } from './collective.js';
 import { discardInvoice, issueInvoiceForVisit, loadInvoice, releaseInvoice } from './issue.js';
 import { pdfFileName, renderInvoicePdf } from './pdf.js';
 
 type Invoice = components['schemas']['Invoice'];
 type InvoiceList = components['schemas']['InvoiceList'];
 type InvoiceSummary = components['schemas']['InvoiceSummary'];
+type CollectiveInvoicePending = components['schemas']['CollectiveInvoicePending'];
 
 const READ = ['dispatcher', 'accounting', 'management'] as const;
 
 const visitParams = z.object({ visitId: z.uuid() });
 const invoiceParams = z.object({ invoiceId: z.uuid() });
 const cancelInput = z.object({ reason: requiredText(500) }).strict();
+const visitInvoiceInput = z.object({ single: z.boolean().optional() }).strict();
+const month = z
+  .string('Bitte einen Monat angeben.')
+  .regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/, 'Bitte einen Monat als JJJJ-MM angeben.');
+const pendingQuery = z.object({ month });
+const collectiveInput = z
+  .object({
+    month,
+    legalEntityId: z.uuid(),
+    billToId: z.uuid(),
+    propertyId: z.uuid(),
+    vatStatus: z.enum(['small_business', 'standard']),
+  })
+  .strict();
 const listQuery = z.object({
   jobId: z.uuid().optional(),
   status: z.enum(['in_review', 'issued', 'cancelled', 'discarded']).optional(),
@@ -45,11 +61,55 @@ export function registerInvoiceRoutes(
     async (request, reply) => {
       const params = parseOrReject(visitParams, request.params, reply);
       if (!params) return reply;
+      const input = parseOrReject(visitInvoiceInput, request.body ?? {}, reply);
+      if (!input) return reply;
+      if (input.single && !request.currentUser?.roles.includes('accounting')) {
+        return sendProblem(
+          reply,
+          403,
+          'Keine Berechtigung',
+          'Eine Einzelrechnung für einen Kunden mit Sammelrechnung stellt nur die Buchhaltung aus.',
+        );
+      }
+      const actor = request.identity?.subject ?? 'unbekannt';
+      const result = await db.transaction().execute((trx) =>
+        issueInvoiceForVisit(trx, params.visitId, actor, clock(), mail, {
+          single: input.single === true,
+        }),
+      );
+      if (result === 'not-found') return sendProblem(reply, 404, 'Einsatz nicht gefunden');
+      if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
+      return reply.code(201).send(result);
+    },
+  );
+
+  app.get<{ Reply: CollectiveInvoicePending | Problem }>(
+    '/collective-invoices/pending',
+    { config: { roles: ['accounting', 'management'] } },
+    async (request, reply) => {
+      const query = parseOrReject(pendingQuery, request.query, reply);
+      if (!query) return reply;
+      return { month: query.month, groups: await pendingGroups(db, query.month) };
+    },
+  );
+
+  app.post<{ Reply: Invoice | Problem }>(
+    '/collective-invoices',
+    { config: { roles: ['accounting'] } },
+    async (request, reply) => {
+      const input = parseOrReject(collectiveInput, request.body, reply);
+      if (!input) return reply;
+      const now = clock();
+      if (input.month > viennaDate(now).slice(0, 7)) {
+        return sendInvalid(reply, [
+          { pointer: '/month', detail: 'Der Monat darf nicht in der Zukunft liegen.' },
+        ]);
+      }
       const actor = request.identity?.subject ?? 'unbekannt';
       const result = await db
         .transaction()
-        .execute((trx) => issueInvoiceForVisit(trx, params.visitId, actor, clock(), mail));
-      if (result === 'not-found') return sendProblem(reply, 404, 'Einsatz nicht gefunden');
+        .execute((trx) => createCollectiveInvoice(trx, input, actor, now, mail));
+      if (result === 'not-found') return sendProblem(reply, 404, 'Nicht gefunden');
       if ('conflict' in result) return sendProblem(reply, 409, result.conflict, result.detail);
       return reply.code(201).send(result);
     },
@@ -73,11 +133,32 @@ export function registerInvoiceRoutes(
           'recipient',
           'job_id',
           'job_number',
+          'billing_month',
           'gross_total_cents',
           'review_reasons',
+          (eb) =>
+            eb
+              .selectFrom('invoice_section as s')
+              .select((sub) => sub.fn.countAll<string>().as('count'))
+              .whereRef('s.invoice_id', '=', 'invoice.id')
+              .as('section_count'),
         ])
         .where('status', 'in', query.status ? [query.status] : ['issued', 'cancelled']);
-      if (query.jobId) select = select.where('job_id', '=', query.jobId);
+      if (query.jobId) {
+        const jobId = query.jobId;
+        select = select.where((eb) =>
+          eb.or([
+            eb('job_id', '=', jobId),
+            eb.exists(
+              eb
+                .selectFrom('invoice_section as s')
+                .select('s.invoice_id')
+                .whereRef('s.invoice_id', '=', 'invoice.id')
+                .where('s.job_id', '=', jobId),
+            ),
+          ]),
+        );
+      }
       if (query.open) {
         // Offene Posten: issued invoices whose payments do not cover them, oldest due date first.
         select = select
@@ -120,6 +201,8 @@ export function registerInvoiceRoutes(
               recipientName: (row.recipient as { name: string }).name,
               jobId: row.job_id,
               jobNumber: row.job_number,
+              billingMonth: row.billing_month,
+              sectionCount: row.billing_month ? Number(row.section_count) : undefined,
               grossTotalCents: row.gross_total_cents,
               reviewReasons: row.review_reasons ?? undefined,
             }) as InvoiceSummary,

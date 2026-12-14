@@ -85,7 +85,12 @@ export async function ensureDefaultLegalEntity(page: Page): Promise<void> {
 export async function createJobForNewCustomer(
   page: Page,
   lastName: string,
-  options: { email?: string; siteContact?: { name: string; email?: string } } = {},
+  options: {
+    email?: string;
+    siteContact?: { name: string; email?: string };
+    /** Bekommt Sammelrechnungen */
+    collective?: boolean;
+  } = {},
 ): Promise<string> {
   const nav = page.getByRole('navigation', { name: 'Bereiche' });
   const field = (name: string) => page.getByRole('textbox', { name, exact: true });
@@ -93,6 +98,7 @@ export async function createJobForNewCustomer(
   await page.getByRole('link', { name: 'Neuer Kunde' }).click();
   await field('Nachname').fill(lastName);
   if (options.email) await field('E-Mail').fill(options.email);
+  if (options.collective) await page.getByRole('checkbox', { name: 'Sammelrechnung' }).check();
   await field('Straße und Hausnummer').fill('Einsatzgasse 5');
   await field('PLZ').fill('2485');
   await field('Ort').fill('Testdorf');

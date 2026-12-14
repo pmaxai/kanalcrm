@@ -5,6 +5,7 @@ type Seller = components['schemas']['InvoiceSeller'];
 
 export const MAIL_KINDS = [
   'invoice',
+  'collective_invoice',
   'cancellation_invoice',
   'visit_planned',
   'visit_changed',
@@ -53,6 +54,17 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
     leistungsort: 'Adresse des Einsatzes',
     auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
   },
+  collective_invoice: {
+    anrede: 'Anrede, z. B. „Sehr geehrte Damen und Herren“',
+    rechnungsnummer: 'Rechnungsnummer, z. B. 2026-0001',
+    rechnungsdatum: 'Rechnungsdatum',
+    betrag: 'Gesamtbetrag, z. B. 1.234,50 €',
+    faellig: 'Fälligkeitsdatum',
+    abrechnungsmonat: 'Abrechnungsmonat, z. B. Dezember 2026',
+    einsaetze: 'Anzahl der Einsätze, z. B. 3',
+    leistungsort: 'Adresse des Objekts',
+    auftragsnummern: 'Auftragsnummern der Einsätze, z. B. A-2026-0001, A-2026-0004',
+  },
   cancellation_invoice: {
     anrede: 'Anrede, z. B. „Sehr geehrte Frau Mag. Musterfrau“',
     rechnungsnummer: 'Nummer der Stornorechnung',
@@ -84,6 +96,20 @@ export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
       'Bitte überweisen Sie den Betrag bis {faellig}. Am einfachsten geht das mit dem QR-Code auf der Rechnung in Ihrer Banking-App.',
       '',
       'Vielen Dank für Ihren Auftrag!',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
+  collective_invoice: {
+    subject: 'Sammelrechnung {rechnungsnummer} für {abrechnungsmonat}',
+    body: [
+      '{anrede},',
+      '',
+      'anbei erhalten Sie unsere Sammelrechnung {rechnungsnummer} über {betrag} für {einsaetze} Einsätze im {abrechnungsmonat} in {leistungsort}.',
+      '',
+      'Bitte überweisen Sie den Betrag bis {faellig}. Am einfachsten geht das mit dem QR-Code auf der Rechnung in Ihrer Banking-App.',
+      '',
+      'Vielen Dank für Ihre Aufträge!',
       '',
       'Mit freundlichen Grüßen',
     ].join('\n'),

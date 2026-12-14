@@ -202,13 +202,13 @@ export interface InvoiceTable {
   issue_date: string | null;
   due_date: string | null;
   payment_term_days: number | null;
-  job_id: string;
-  visit_id: string;
+  job_id: string | null;
+  visit_id: string | null;
   cancels_invoice_id: string | null;
   cancellation_reason: ColumnType<string | null, string | null | undefined, never>;
   /** Why the review queue held the invoice back: [{ rule, text }] */
   review_reasons: ColumnType<unknown, string | null | undefined, string | null>;
-  job_number: string;
+  job_number: string | null;
   purchase_order_number: string | null;
   service_date: string;
   seller: unknown;
@@ -220,14 +220,33 @@ export interface InvoiceTable {
   net_total_cents: number;
   vat_cents: number;
   gross_total_cents: number;
+  /** Collective invoice (Sammelrechnung) of this month "YYYY-MM"; then job and visit are null */
+  billing_month: ColumnType<string | null, string | null | undefined, never>;
   created_by: string;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** One visit of a collective invoice, with what its heading shows. */
+export interface InvoiceSectionTable {
+  invoice_id: string;
+  position: number;
+  visit_id: string;
+  job_id: string;
+  job_number: string;
+  purchase_order_number: string | null;
+  /** "YYYY-MM-DD" in Vienna */
+  service_date: string;
+  unit: string | null;
+  client: unknown;
+  net_cents: number;
+}
+
 export interface InvoiceLineTable {
   invoice_id: string;
   position: number;
+  /** Position of the section in a collective invoice */
+  section: ColumnType<number | null, number | null | undefined, never>;
   kind: string;
   description: string;
   quantity: number;
@@ -252,7 +271,7 @@ export interface OutgoingMailTable {
   recipient: string;
   subject: string;
   body: string;
-  job_id: string;
+  job_id: string | null;
   invoice_id: string | null;
   visit_id: ColumnType<string | null, string | null | undefined, never>;
   dunning_notice_id: ColumnType<string | null, string | null | undefined, never>;
@@ -317,7 +336,7 @@ export interface BaseRateTable {
 export interface DunningNoticeTable {
   id: Generated<string>;
   invoice_id: string;
-  job_id: string;
+  job_id: string | null;
   level: string;
   issued_at: Date;
   issue_date: string;
@@ -326,7 +345,7 @@ export interface DunningNoticeTable {
   invoice_date: string;
   invoice_due_date: string;
   invoice_gross_cents: number;
-  job_number: string;
+  job_number: string | null;
   paid_cents: number;
   open_cents: number;
   /** [{ from, until, days, principalCents, rateBasisPoints, cents }] */
@@ -497,6 +516,7 @@ export interface Database {
   invoice_number_counter: InvoiceNumberCounterTable;
   invoice: InvoiceTable;
   invoice_line: InvoiceLineTable;
+  invoice_section: InvoiceSectionTable;
   review_rule: ReviewRuleTable;
   outgoing_mail: OutgoingMailTable;
   mail_template: MailTemplateTable;

@@ -117,7 +117,7 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   // In der Rechnungsliste
   await page
     .getByRole('navigation', { name: 'Bereiche' })
-    .getByRole('link', { name: 'Rechnungen' })
+    .getByRole('link', { name: 'Rechnungen', exact: true })
     .click();
   await expect(
     page.getByRole('row').filter({ has: page.getByRole('link', { name: invoiceNumber }) }),
@@ -188,7 +188,7 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   // Übergebene Zahlungen bleiben stehen
   await page
     .getByRole('navigation', { name: 'Bereiche' })
-    .getByRole('link', { name: 'Rechnungen' })
+    .getByRole('link', { name: 'Rechnungen', exact: true })
     .click();
   await page.getByRole('link', { name: invoiceNumber, exact: true }).click();
   await expect(

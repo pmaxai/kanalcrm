@@ -16,20 +16,38 @@ export async function settleJob(trx: Transaction<Database>, jobId: string, actor
     .forUpdate()
     .executeTakeFirst();
   if (job?.status !== 'done') return;
+  // Invoiced: an issued invoice of its own, or a section of an issued collective invoice.
   const visits = await trx
     .selectFrom('visit as v')
-    .leftJoin('invoice as i', (join) =>
-      join
-        .onRef('i.visit_id', '=', 'v.id')
-        .on('i.kind', '=', 'invoice')
-        .on('i.status', '=', 'issued'),
-    )
-    .select(['v.id', 'i.id as invoice_id'])
+    .select((eb) => [
+      'v.id',
+      eb
+        .or([
+          eb.exists(
+            eb
+              .selectFrom('invoice as i')
+              .select('i.id')
+              .whereRef('i.visit_id', '=', 'v.id')
+              .where('i.kind', '=', 'invoice')
+              .where('i.status', '=', 'issued'),
+          ),
+          eb.exists(
+            eb
+              .selectFrom('invoice_section as s')
+              .innerJoin('invoice as i', 'i.id', 's.invoice_id')
+              .select('i.id')
+              .whereRef('s.visit_id', '=', 'v.id')
+              .where('i.kind', '=', 'invoice')
+              .where('i.status', '=', 'issued'),
+          ),
+        ])
+        .as('invoiced'),
+    ])
     .where('v.job_id', '=', jobId)
     .where('v.status', '=', 'planned')
     .where('v.outcome', 'is not', null)
     .execute();
-  if (visits.length === 0 || visits.some((visit) => !visit.invoice_id)) return;
+  if (visits.length === 0 || visits.some((visit) => !visit.invoiced)) return;
 
   await trx
     .updateTable('job')
@@ -50,7 +68,18 @@ export async function hasValidInvoices(db: Db, jobId: string): Promise<boolean> 
   const row = await db
     .selectFrom('invoice')
     .select('id')
-    .where('job_id', '=', jobId)
+    .where((eb) =>
+      eb.or([
+        eb('job_id', '=', jobId),
+        eb.exists(
+          eb
+            .selectFrom('invoice_section as s')
+            .select('s.invoice_id')
+            .whereRef('s.invoice_id', '=', 'invoice.id')
+            .where('s.job_id', '=', jobId),
+        ),
+      ]),
+    )
     .where('kind', '=', 'invoice')
     .where('status', 'in', ['draft', 'in_review', 'issued'])
     .executeTakeFirst();
@@ -78,4 +107,37 @@ export async function unsettleJob(trx: Transaction<Database>, jobId: string, act
     entityId: jobId,
     changes: { status: { before: 'invoiced', after: 'done' }, reason: 'Rechnung storniert' },
   });
+}
+
+/** The jobs an invoice is about: its own, or those of the sections of a collective invoice. */
+export async function jobsOfInvoice(
+  db: Db,
+  invoice: { id: string; job_id: string | null },
+): Promise<string[]> {
+  if (invoice.job_id) return [invoice.job_id];
+  const rows = await db
+    .selectFrom('invoice_section')
+    .select('job_id')
+    .distinct()
+    .where('invoice_id', '=', invoice.id)
+    .execute();
+  return rows.map((row) => row.job_id).sort();
+}
+
+/**
+ * The job that names the bill-to customer of an invoice. A collective invoice has none of its
+ * own; all its sections share the bill-to customer, so the first one stands for them.
+ */
+export async function billingJobOf(
+  db: Db,
+  invoice: { id: string; job_id: string | null },
+): Promise<string> {
+  if (invoice.job_id) return invoice.job_id;
+  const section = await db
+    .selectFrom('invoice_section')
+    .select('job_id')
+    .where('invoice_id', '=', invoice.id)
+    .orderBy('position')
+    .executeTakeFirstOrThrow();
+  return section.job_id;
 }

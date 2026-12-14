@@ -397,6 +397,7 @@ describe('Mailversand', () => {
       expect(list).toMatchObject({ sendingEnabled: true, sender: SENDER });
       expect(list.items.map((item) => [item.kind, item.custom])).toEqual([
         ['invoice', false],
+        ['collective_invoice', false],
         ['cancellation_invoice', false],
         ['visit_planned', false],
         ['visit_changed', false],
@@ -406,7 +407,7 @@ describe('Mailversand', () => {
         ['second_dunning', false],
       ]);
       expect(list.items[0]).toMatchObject({ subject: 'Rechnung {rechnungsnummer}' });
-      expect(list.items[3]?.placeholders.map((placeholder) => placeholder.name)).toContain(
+      expect(list.items[4]?.placeholders.map((placeholder) => placeholder.name)).toContain(
         'alter_termin',
       );
       expect(list.items[2]?.placeholders.map((placeholder) => placeholder.name)).not.toContain(

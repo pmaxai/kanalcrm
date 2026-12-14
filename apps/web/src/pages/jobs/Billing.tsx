@@ -266,8 +266,19 @@ function workText(billing: VisitBilling): string {
   return `${formatVisitStart(billing.workStartedAt)}–${isoToVienna(billing.workEndedAt).time} (${billing.workMinutes ?? 0} Min.)`;
 }
 
-/** Ausstellen mit Rückfrage: ab der Nummer ist die Rechnung unveränderlich. */
-function CreateInvoice({ jobId, visitId }: { jobId: string; visitId: string }) {
+/**
+ * Ausstellen mit Rückfrage: ab der Nummer ist die Rechnung unveränderlich. `single`: Einzelrechnung
+ * als Ausnahme für einen Kunden mit Sammelrechnung.
+ */
+function CreateInvoice({
+  jobId,
+  visitId,
+  single = false,
+}: {
+  jobId: string;
+  visitId: string;
+  single?: boolean;
+}) {
   const [confirming, setConfirming] = useState(false);
   const create = useCreateInvoice(jobId, visitId);
   const problem =
@@ -278,17 +289,33 @@ function CreateInvoice({ jobId, visitId }: { jobId: string; visitId: string }) {
         : undefined;
   if (!confirming) {
     return (
-      <button type="button" className="button-primary" onClick={() => setConfirming(true)}>
-        Rechnung erstellen
+      <button
+        type="button"
+        className={single ? undefined : 'button-primary'}
+        onClick={() => setConfirming(true)}
+      >
+        {single ? 'Einzelrechnung ausstellen' : 'Rechnung erstellen'}
       </button>
     );
   }
   return (
-    <div className="confirm" role="group" aria-label="Rechnung ausstellen">
-      <p>
-        Rechnung jetzt ausstellen? Sie bekommt eine Nummer und ist danach unveränderlich;
-        Korrekturen gehen nur über ein Storno.
-      </p>
+    <div
+      className="confirm"
+      role="group"
+      aria-label={single ? 'Einzelrechnung ausstellen' : 'Rechnung ausstellen'}
+    >
+      {single ? (
+        <p>
+          Der Rechnungsempfänger bekommt Sammelrechnungen. Trotzdem eine Einzelrechnung für diesen
+          Einsatz ausstellen? Der Einsatz fällt dann aus der Sammelrechnung. Die Rechnung bekommt
+          eine Nummer und ist danach unveränderlich; Korrekturen gehen nur über ein Storno.
+        </p>
+      ) : (
+        <p>
+          Rechnung jetzt ausstellen? Sie bekommt eine Nummer und ist danach unveränderlich;
+          Korrekturen gehen nur über ein Storno.
+        </p>
+      )}
       {problem && (
         <p className="notice" role="alert">
           {problem}
@@ -299,9 +326,13 @@ function CreateInvoice({ jobId, visitId }: { jobId: string; visitId: string }) {
           type="button"
           className="button-primary"
           disabled={create.isPending}
-          onClick={() => create.mutate(undefined, { onSuccess: () => setConfirming(false) })}
+          onClick={() => create.mutate({ single }, { onSuccess: () => setConfirming(false) })}
         >
-          {create.isPending ? 'Wird ausgestellt …' : 'Ausstellen'}
+          {create.isPending
+            ? 'Wird ausgestellt …'
+            : single
+              ? 'Einzelrechnung bestätigen'
+              : 'Ausstellen'}
         </button>
         <button type="button" className="button-link" onClick={() => setConfirming(false)}>
           Abbrechen
@@ -324,7 +355,9 @@ export function Billing({
   const billing = useVisitBilling(visit.id);
   const me = useMe();
   const [editing, setEditing] = useState(false);
-  const canInvoice = hasRole(me.data?.roles ?? [], 'dispatcher', 'accounting');
+  const roles = me.data?.roles ?? [];
+  const canInvoice = hasRole(roles, 'dispatcher', 'accounting');
+  const accounting = hasRole(roles, 'accounting');
   const headingId = useId();
 
   if (billing.isPending) return <p role="status">Abrechnung wird geladen …</p>;
@@ -386,6 +419,12 @@ export function Billing({
               </tfoot>
             </table>
           )}
+          {data.collectiveInvoice && data.recorded && data.priceList && !data.invoice && (
+            <p className="invoice-ref" role="status">
+              Kommt in die Sammelrechnung seines Monats; die Buchhaltung stellt sie unter
+              „Sammelrechnungen“ aus.
+            </p>
+          )}
           {data.invoice && data.invoice.status === 'in_review' && (
             <p className="invoice-ref">
               <Link to={`/rechnungen/${data.invoice.id}`}>Rechnungsentwurf im Prüfkorb</Link>
@@ -403,9 +442,16 @@ export function Billing({
                 {data.recorded ? 'Abrechnung ändern' : 'Abrechnung erfassen'}
               </button>
             )}
-            {canInvoice && data.recorded && data.priceList && !data.invoice && (
-              <CreateInvoice jobId={jobId} visitId={visit.id} />
-            )}
+            {canInvoice &&
+              !data.collectiveInvoice &&
+              data.recorded &&
+              data.priceList &&
+              !data.invoice && <CreateInvoice jobId={jobId} visitId={visit.id} />}
+            {accounting &&
+              data.collectiveInvoice &&
+              data.recorded &&
+              data.priceList &&
+              !data.invoice && <CreateInvoice jobId={jobId} visitId={visit.id} single />}
           </div>
         </>
       )}

@@ -16,7 +16,6 @@ type Db = Kysely<Database> | Transaction<Database>;
 export const RULE_KEYS = [
   'amount_threshold',
   'custom_items',
-  'collective_invoice',
   'purchase_order_missing',
   'no_success_with_items',
 ] as const;
@@ -36,7 +35,6 @@ export async function loadRules(db: Db): Promise<ReviewRule[]> {
 export interface ReviewFacts {
   grossTotalCents: number;
   lineKinds: string[];
-  collectiveInvoice: boolean;
   purchaseOrderRequired: boolean;
   purchaseOrderNumber: string | null;
 }
@@ -56,9 +54,6 @@ export function reviewReasons(rules: ReviewRule[], facts: ReviewFacts): ReviewRe
   const custom = facts.lineKinds.includes('custom');
   if (on('custom_items') && custom) {
     reasons.push({ rule: 'custom_items', text: 'Freie Positionen mit Preis von Hand' });
-  }
-  if (on('collective_invoice') && facts.collectiveInvoice) {
-    reasons.push({ rule: 'collective_invoice', text: 'Kunde mit Sammelrechnung' });
   }
   if (on('purchase_order_missing') && facts.purchaseOrderRequired && !facts.purchaseOrderNumber) {
     reasons.push({ rule: 'purchase_order_missing', text: 'Verpflichtende Bestellnummer fehlt' });

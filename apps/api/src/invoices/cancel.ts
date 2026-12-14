@@ -5,9 +5,10 @@ import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
+import { present } from '../records.js';
 import { viennaDate } from '../time.js';
 import { loadInvoice } from './issue.js';
-import { unsettleJob } from './settle.js';
+import { jobsOfInvoice, unsettleJob } from './settle.js';
 
 type Invoice = components['schemas']['Invoice'];
 
@@ -65,6 +66,7 @@ export async function cancelInvoice(
       job_number: original.job_number,
       purchase_order_number: original.purchase_order_number,
       service_date: original.service_date,
+      billing_month: original.billing_month,
       seller: json(original.seller),
       bank_account: json(original.bank_account),
       recipient: json(original.recipient),
@@ -84,6 +86,7 @@ export async function cancelInvoice(
       lines.map((line) => ({
         invoice_id: draft.id,
         position: line.position,
+        section: line.section,
         kind: line.kind,
         description: line.description,
         quantity: line.quantity,
@@ -92,6 +95,27 @@ export async function cancelInvoice(
       })),
     )
     .execute();
+
+  // A collective invoice: the same sections with negative subtotals.
+  const sections = await trx
+    .selectFrom('invoice_section')
+    .selectAll()
+    .where('invoice_id', '=', original.id)
+    .execute();
+  if (sections.length > 0) {
+    await trx
+      .insertInto('invoice_section')
+      .values(
+        sections.map((section) => ({
+          ...section,
+          invoice_id: draft.id,
+          client: json(section.client),
+          net_cents: -section.net_cents,
+        })),
+      )
+      .execute();
+  }
+  const jobIds = await jobsOfInvoice(trx, original);
 
   const number = await issueInvoiceNumber(trx, original.legal_entity_id, now);
   await trx
@@ -109,15 +133,16 @@ export async function cancelInvoice(
     action: 'invoice.cancelled',
     entityType: 'invoice',
     entityId: original.id,
-    changes: {
+    changes: present({
       jobId: original.job_id,
+      jobIds: original.job_id ? undefined : jobIds,
       number: original.number,
       cancellationId: draft.id,
       cancellationNumber: number,
       reason,
-    },
+    }),
   });
-  await unsettleJob(trx, original.job_id, actor);
+  for (const jobId of jobIds) await unsettleJob(trx, jobId, actor);
   await queueInvoiceMail(trx, draft.id, { actor, now, mail });
   return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
 }

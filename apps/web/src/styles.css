@@ -759,3 +759,17 @@ h2 {
   max-width: 32rem;
   height: 1rem;
 }
+
+.collective-group {
+  margin-bottom: 2rem;
+}
+
+.billing-table .section-heading th {
+  padding-top: 1rem;
+  font-weight: 600;
+}
+
+.billing-table .subtotal th,
+.billing-table .subtotal td {
+  font-weight: 600;
+}
