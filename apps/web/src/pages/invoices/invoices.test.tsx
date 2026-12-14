@@ -737,6 +737,7 @@ describe('Zahlungen', () => {
     amountCents: 10000,
     note: 'bar',
     recordedBy: 'Erika Musterfrau',
+    exported: false,
     createdAt: '2026-12-20T09:00:00Z',
   };
 
@@ -808,6 +809,45 @@ describe('Zahlungen', () => {
     );
     await waitFor(() =>
       expect(requests().some((request) => request.method === 'DELETE')).toBe(true),
+    );
+  });
+
+  it('lässt übergebene Zahlungen stehen und zeigt, warum Entfernen scheitert', async () => {
+    const exported = {
+      ...payment,
+      id: '9c3a0000-0000-4000-8000-000000000502',
+      paidOn: '2026-12-18',
+      exported: true,
+    };
+    api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () => json(issued),
+      [`GET /invoices/${invoice.id}/payments`]: () => json({ items: [exported, payment] }),
+      [`DELETE /payments/${payment.id}`]: () =>
+        json(
+          {
+            type: 'about:blank',
+            title: 'Zahlung schon übergeben',
+            status: 409,
+            detail: 'Die Zahlung ist schon an den Steuerberater übergeben.',
+          },
+          409,
+        ),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Zahlungen' });
+    const row = (await within(section).findByRole('rowheader', { name: '18.12.2026' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getAllByRole('cell').at(-1)?.textContent).toBe('An Steuerberater übergeben');
+    expect(within(row).queryByRole('button')).toBeNull();
+
+    await userEvent.click(
+      within(section).getByRole('button', {
+        name: 'Zahlung vom 20.12.2026 über 100,00 € entfernen',
+      }),
+    );
+    expect((await within(section).findByRole('alert')).textContent).toBe(
+      'Die Zahlung ist schon an den Steuerberater übergeben.',
     );
   });
 

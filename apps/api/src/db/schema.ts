@@ -345,6 +345,35 @@ export interface DunningHoldTable {
   lifted_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
 }
 
+/** Accounts and tax codes for the BMD booking file; exactly one row. */
+export interface ExportSettingsTable {
+  id: ColumnType<boolean, boolean | undefined, never>;
+  customer_account: string;
+  revenue_account: string;
+  revenue_account_exempt: string;
+  bank_account: string;
+  tax_code: string;
+  tax_code_exempt: string;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** One export for the tax adviser; its items say what went into it. */
+export interface AccountingExportTable {
+  id: Generated<string>;
+  /** "YYYY-MM" */
+  month: string;
+  /** Export settings as they were, so a later download gives the same file */
+  settings: ColumnType<unknown, string, never>;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+}
+
+export interface AccountingExportItemTable {
+  export_id: string;
+  invoice_id: string | null;
+  payment_id: string | null;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -465,6 +494,9 @@ export interface Database {
   base_rate: BaseRateTable;
   dunning_notice: DunningNoticeTable;
   dunning_hold: DunningHoldTable;
+  export_settings: ExportSettingsTable;
+  accounting_export: AccountingExportTable;
+  accounting_export_item: AccountingExportItemTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

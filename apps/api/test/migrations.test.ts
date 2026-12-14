@@ -35,6 +35,7 @@ describe('database migrations', () => {
       '0018_dunning',
       '0019_dunning_mail',
       '0020_dunning_hold',
+      '0021_accounting_export',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

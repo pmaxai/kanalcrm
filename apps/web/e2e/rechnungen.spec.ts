@@ -156,5 +156,47 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
   await expect(again.getByRole('button', { name: 'Abrechnung ändern' })).toBeVisible();
   await expect(again.getByRole('button', { name: 'Rechnung erstellen' })).toBeVisible();
 
+  // Export an den Steuerberater: der laufende Monat mit Rechnung, Storno und beiden Zahlungen
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vienna' })
+    .format(new Date())
+    .slice(0, 7);
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Export', exact: true })
+    .click();
+  await page.getByRole('combobox', { name: 'Monat' }).selectOption(month);
+  await expect(page.getByLabel('Noch nicht übergeben')).toContainText(/\d+ Rechnungen/);
+  await page.getByRole('button', { name: /^Export .* erstellen$/ }).click();
+  const created = page.getByRole('status', { name: 'Export erstellt' });
+  await expect(created).toBeVisible();
+  const zipping = page.waitForEvent('download');
+  await created.getByRole('button', { name: /^ZIP / }).click();
+  const zip = await zipping;
+  expect(zip.suggestedFilename()).toBe(`Export-Steuerberater-${month}.zip`);
+  // Dateinamen stehen im ZIP unkomprimiert; den Inhalt prüfen die Tests der API.
+  const archive = readFileSync(await zip.path());
+  expect(archive.subarray(0, 2).toString()).toBe('PK');
+  for (const name of [
+    `BMD-Buchungen-${month}.csv`,
+    `Rechnungsausgangsbuch-${month}.csv`,
+    `Belege/Rechnung-${invoiceNumber}.pdf`,
+  ]) {
+    expect(archive.includes(name)).toBe(true);
+  }
+  await expect(page.getByLabel('Noch nicht übergeben')).toHaveText(/ist alles übergeben\.$/);
+
+  // Übergebene Zahlungen bleiben stehen
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Rechnungen' })
+    .click();
+  await page.getByRole('link', { name: invoiceNumber, exact: true }).click();
+  await expect(
+    page.getByRole('region', { name: 'Zahlungen' }).getByText('An Steuerberater übergeben'),
+  ).toHaveCount(2);
+  await expect(
+    page.getByRole('region', { name: 'Zahlungen' }).getByRole('button', { name: /entfernen$/ }),
+  ).toHaveCount(0);
+
   expect(problems).toEqual([]);
 });

@@ -532,21 +532,32 @@ function InvoicePayments({ invoice }: { invoice: Invoice }) {
                 <td>{payment.recordedBy}</td>
                 {accounting && (
                   <td>
-                    <button
-                      type="button"
-                      className="button-link"
-                      disabled={change.isPending}
-                      aria-label={`Zahlung vom ${formatDate(payment.paidOn)} über ${formatEuro(payment.amountCents)} entfernen`}
-                      onClick={() => change.mutate({ remove: payment.id })}
-                    >
-                      Entfernen
-                    </button>
+                    {payment.exported ? (
+                      'An Steuerberater übergeben'
+                    ) : (
+                      <button
+                        type="button"
+                        className="button-link"
+                        disabled={change.isPending}
+                        aria-label={`Zahlung vom ${formatDate(payment.paidOn)} über ${formatEuro(payment.amountCents)} entfernen`}
+                        onClick={() => change.mutate({ remove: payment.id })}
+                      >
+                        Entfernen
+                      </button>
+                    )}
                   </td>
                 )}
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {change.isError && (
+        <p className="notice" role="alert">
+          {change.error instanceof ApiError && change.error.status === 409
+            ? (change.error.problem?.detail ?? 'Das ist nicht möglich.')
+            : 'Das hat nicht geklappt. Bitte erneut versuchen.'}
+        </p>
       )}
       {accounting &&
         invoice.status === 'issued' &&

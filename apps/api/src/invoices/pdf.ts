@@ -55,6 +55,7 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
     seller,
     recipient: invoice.recipient,
     facts,
+    ...(invoice.issuedAt ? { issuedAt: new Date(invoice.issuedAt) } : {}),
   });
 
   // What was done where

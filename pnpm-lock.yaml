@@ -20,6 +20,9 @@ importers:
       fastify:
         specifier: 5.12.9
         version: 5.12.9
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       jose:
         specifier: 6.3.1
         version: 6.3.1

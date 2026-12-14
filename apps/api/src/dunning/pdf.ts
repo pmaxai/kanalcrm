@@ -57,6 +57,7 @@ export async function renderNoticePdf(notice: NoticeForPdf): Promise<Buffer> {
   const { doc, finish } = startLetter({
     title,
     subject: `Rechnung ${notice.invoiceNumber}`,
+    issuedAt: new Date(notice.createdAt),
     seller: notice.seller,
     recipient: notice.recipient,
     facts: [

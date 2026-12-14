@@ -39,6 +39,7 @@ export function registerPaymentRoutes(
     let select = db
       .selectFrom('payment as p')
       .leftJoin('app_user as u', 'u.subject', 'p.created_by')
+      .leftJoin('accounting_export_item as x', 'x.payment_id', 'p.id')
       .select([
         'p.id',
         'p.invoice_id',
@@ -48,6 +49,7 @@ export function registerPaymentRoutes(
         'p.created_at',
         'u.name',
         'u.username',
+        'x.export_id',
       ])
       .where('p.invoice_id', '=', invoiceId);
     if (paymentId) select = select.where('p.id', '=', paymentId);
@@ -61,6 +63,7 @@ export function registerPaymentRoutes(
           amountCents: row.amount_cents,
           note: row.note,
           recordedBy: row.name ?? row.username ?? 'Unbekannt',
+          exported: row.export_id !== null,
           createdAt: row.created_at.toISOString(),
         }) as Payment,
     );
@@ -158,6 +161,12 @@ export function registerPaymentRoutes(
       if (!params) return reply;
       const actor = request.identity?.subject ?? 'unbekannt';
       const removed = await db.transaction().execute(async (trx) => {
+        const exported = await trx
+          .selectFrom('accounting_export_item')
+          .select('export_id')
+          .where('payment_id', '=', params.paymentId)
+          .executeTakeFirst();
+        if (exported) return 'exported' as const;
         const payment = await trx
           .deleteFrom('payment')
           .where('id', '=', params.paymentId)
@@ -185,6 +194,14 @@ export function registerPaymentRoutes(
         });
         return true;
       });
+      if (removed === 'exported') {
+        return sendProblem(
+          reply,
+          409,
+          'Zahlung schon übergeben',
+          'Die Zahlung ist schon an den Steuerberater übergeben und bleibt deshalb erhalten. Bitte mit dem Steuerberater klären.',
+        );
+      }
       if (!removed) return sendProblem(reply, 404, 'Zahlung nicht gefunden');
       return reply.code(204).send(null);
     },
