@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { ApiError } from '../../api/errors';
 import {
@@ -10,23 +10,46 @@ import {
   useJob,
   useMails,
   useMe,
+  usePaymentChange,
+  usePayments,
   useReviewDecision,
   useSendInvoiceMail,
 } from '../../api/queries';
+import { TextField } from '../../components/fields';
 import { MailList } from '../../components/MailList';
 import { formatAddressLines } from '../../customers';
 import { formatDateTime } from '../../format';
 import {
   INVOICE_KIND_LABELS,
   INVOICE_STATUS_LABELS,
+  PAYMENT_STATUS_LABELS,
   formatIban,
   invoiceTitle,
   type Invoice,
   type InvoiceSummary,
 } from '../../invoices';
 import { formatDate } from '../../legalEntities';
-import { formatEuro } from '../../money';
+import { centsToInput, formatEuro, parseEuro } from '../../money';
+import { isoToVienna } from '../../viennaTime';
 import { hasRole } from '../../roles';
+
+/** „Offen 310,90 €“, „Bezahlt“ … und „Überfällig“; leer für Entwürfe und Stornorechnungen. */
+function PaymentState({
+  invoice,
+}: {
+  invoice: Pick<InvoiceSummary, 'paymentStatus' | 'openCents' | 'overdue'>;
+}) {
+  if (!invoice.paymentStatus) return <>–</>;
+  const open =
+    invoice.openCents && invoice.openCents > 0 ? ` · offen ${formatEuro(invoice.openCents)}` : '';
+  return (
+    <>
+      {PAYMENT_STATUS_LABELS[invoice.paymentStatus]}
+      {invoice.paymentStatus === 'partially_paid' || invoice.paymentStatus === 'open' ? open : ''}
+      {invoice.overdue && <span className="badge badge-overdue">Überfällig</span>}
+    </>
+  );
+}
 
 function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boolean }) {
   return (
@@ -40,6 +63,7 @@ function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boo
           <th scope="col">Betrag</th>
           <th scope="col">Fällig</th>
           <th scope="col">Status</th>
+          <th scope="col">Zahlung</th>
         </tr>
       </thead>
       <tbody>
@@ -59,6 +83,9 @@ function InvoiceRows({ items, showJob }: { items: InvoiceSummary[]; showJob: boo
             <td>{formatEuro(invoice.grossTotalCents)}</td>
             <td>{invoice.dueDate ? formatDate(invoice.dueDate) : '–'}</td>
             <td>{INVOICE_STATUS_LABELS[invoice.status]}</td>
+            <td>
+              <PaymentState invoice={invoice} />
+            </td>
           </tr>
         ))}
       </tbody>
@@ -76,7 +103,9 @@ export function JobInvoices({ jobId }: { jobId: string }) {
 }
 
 export function InvoiceListPage() {
-  const invoices = useInvoices();
+  const [search, setSearch] = useSearchParams();
+  const onlyOpen = search.get('offen') === '1';
+  const invoices = useInvoices(undefined, undefined, onlyOpen);
   return (
     <section>
       <div className="page-header">
@@ -86,13 +115,23 @@ export function InvoiceListPage() {
         Rechnungen entstehen aus der Abrechnung eines Einsatzes auf der Auftragskarte. Ab der Nummer
         sind sie unveränderlich.
       </p>
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={onlyOpen}
+          onChange={(event) => setSearch(event.target.checked ? { offen: '1' } : {})}
+        />
+        Nur offene, die älteste Fälligkeit zuerst
+      </label>
       {invoices.isPending && <p role="status">Rechnungen werden geladen …</p>}
       {invoices.isError && (
         <p role="alert" className="notice">
           Die Rechnungen konnten nicht geladen werden. Bitte später erneut versuchen.
         </p>
       )}
-      {invoices.data && invoices.data.items.length === 0 && <p>Noch keine Rechnung ausgestellt.</p>}
+      {invoices.data && invoices.data.items.length === 0 && (
+        <p>{onlyOpen ? 'Keine offenen Rechnungen.' : 'Noch keine Rechnung ausgestellt.'}</p>
+      )}
       {invoices.data && invoices.data.items.length > 0 && (
         <InvoiceRows items={invoices.data.items} showJob />
       )}
@@ -402,6 +441,154 @@ function InvoiceMails({ invoice }: { invoice: Invoice }) {
   );
 }
 
+const todayInVienna = () => isoToVienna(new Date().toISOString()).date;
+
+/** Zahlung erfassen: Tag und Betrag, vorbelegt mit heute und dem offenen Betrag. */
+function RecordPayment({ invoice, onDone }: { invoice: Invoice; onDone: () => void }) {
+  const [paidOn, setPaidOn] = useState(todayInVienna);
+  const [amount, setAmount] = useState(centsToInput(invoice.openCents ?? 0));
+  const [note, setNote] = useState('');
+  const [amountError, setAmountError] = useState<string>();
+  const change = usePaymentChange(invoice);
+  const serverErrors =
+    change.error instanceof ApiError && change.error.status === 400
+      ? Object.fromEntries(
+          (change.error.problem?.errors ?? []).map((error) => [error.pointer, error.detail]),
+        )
+      : {};
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const cents = parseEuro(amount);
+    if (cents === undefined || cents <= 0) {
+      setAmountError('Bitte einen Betrag wie 310,90 eingeben.');
+      return;
+    }
+    setAmountError(undefined);
+    change.mutate(
+      { record: { paidOn, amountCents: cents, ...(note.trim() ? { note: note.trim() } : {}) } },
+      { onSuccess: onDone },
+    );
+  }
+  return (
+    <form className="confirm" aria-label="Zahlung erfassen" onSubmit={submit} noValidate>
+      <div className="field-row">
+        <TextField
+          label="Zahlungseingang am"
+          type="date"
+          value={paidOn}
+          onChange={setPaidOn}
+          error={serverErrors['/paidOn']}
+        />
+        <TextField
+          label="Betrag (€)"
+          value={amount}
+          onChange={setAmount}
+          error={amountError ?? serverErrors['/amountCents']}
+        />
+        <TextField
+          label="Notiz"
+          hint="Z. B. Überweisung oder bar"
+          value={note}
+          onChange={setNote}
+        />
+      </div>
+      {change.isError && !(change.error instanceof ApiError && change.error.status === 400) && (
+        <p className="notice" role="alert">
+          {change.error instanceof ApiError && change.error.status === 409
+            ? (change.error.problem?.detail ?? 'Das ist nicht möglich.')
+            : 'Das hat nicht geklappt. Bitte erneut versuchen.'}
+        </p>
+      )}
+      <div className="row-actions">
+        <button type="submit" className="button-primary" disabled={change.isPending}>
+          Zahlung speichern
+        </button>
+        <button type="button" className="button-link" onClick={onDone}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Zahlungen einer Rechnung: Stand, Liste, erfassen und entfernen (Buchhaltung). */
+function InvoicePayments({ invoice }: { invoice: Invoice }) {
+  const payments = usePayments(invoice.id);
+  const me = useMe();
+  const change = usePaymentChange(invoice);
+  const [open, setOpen] = useState(false);
+  const accounting = hasRole(me.data?.roles ?? [], 'accounting');
+  const status = invoice.paymentStatus;
+  if (!status) return null;
+  const owed = invoice.status === 'cancelled' ? 0 : invoice.grossTotalCents;
+  return (
+    <section aria-label="Zahlungen">
+      <h2>Zahlungen</h2>
+      <p>
+        <span className="badge">{PAYMENT_STATUS_LABELS[status]}</span>
+        {invoice.overdue && <span className="badge badge-overdue">Überfällig</span>} Bezahlt{' '}
+        {formatEuro(invoice.paidCents ?? 0)} von {formatEuro(owed)}
+        {(invoice.openCents ?? 0) > 0 && <>, offen {formatEuro(invoice.openCents ?? 0)}</>}
+        {status === 'overpaid' && (
+          <>
+            , zu viel {formatEuro((invoice.paidCents ?? 0) - owed)}: bitte gutschreiben oder
+            zurückzahlen
+          </>
+        )}
+        .
+      </p>
+      {payments.isPending && <p role="status">Zahlungen werden geladen …</p>}
+      {payments.isError && <p role="alert">Die Zahlungen konnten nicht geladen werden.</p>}
+      {payments.data && payments.data.items.length > 0 && (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Eingang</th>
+              <th scope="col">Betrag</th>
+              <th scope="col">Notiz</th>
+              <th scope="col">Erfasst von</th>
+              {accounting && <th scope="col">Aktion</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {payments.data.items.map((payment) => (
+              <tr key={payment.id}>
+                <th scope="row">{formatDate(payment.paidOn)}</th>
+                <td>{formatEuro(payment.amountCents)}</td>
+                <td>{payment.note ?? '–'}</td>
+                <td>{payment.recordedBy}</td>
+                {accounting && (
+                  <td>
+                    <button
+                      type="button"
+                      className="button-link"
+                      disabled={change.isPending}
+                      aria-label={`Zahlung vom ${formatDate(payment.paidOn)} über ${formatEuro(payment.amountCents)} entfernen`}
+                      onClick={() => change.mutate({ remove: payment.id })}
+                    >
+                      Entfernen
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {accounting &&
+        invoice.status === 'issued' &&
+        (open ? (
+          <RecordPayment invoice={invoice} onDone={() => setOpen(false)} />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)}>
+            Zahlung erfassen
+          </button>
+        ))}
+    </section>
+  );
+}
+
 export function InvoicePage() {
   const { invoiceId = '' } = useParams();
   const invoice = useInvoice(invoiceId);
@@ -483,6 +670,7 @@ export function InvoicePage() {
         </p>
       )}
 
+      <InvoicePayments invoice={data} />
       {data.number && <InvoiceMails invoice={data} />}
 
       <div className="card-grid">

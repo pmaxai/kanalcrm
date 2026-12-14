@@ -13,6 +13,7 @@ import {
 } from '../../api/queries';
 import { formatAddress, formatPhone } from '../../customers';
 import { MailList } from '../../components/MailList';
+import { formatEuro } from '../../money';
 import { MAIL_KIND_LABELS } from '../../mails';
 import { formatDateTime } from '../../format';
 import {
@@ -293,6 +294,10 @@ function historyText(entry: JobHistoryEntry): string {
     return `Rechnung ${entry.invoiceNumber ?? ''} storniert mit Stornorechnung ${entry.cancellationNumber ?? ''}${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }
   if (entry.action === 'invoice_issued') return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt`;
+  if (entry.action === 'payment_recorded' || entry.action === 'payment_removed') {
+    const amount = entry.amountCents !== undefined ? formatEuro(entry.amountCents) : '';
+    return `Zahlung ${amount} zu Rechnung ${entry.invoiceNumber ?? ''} ${entry.action === 'payment_recorded' ? 'erfasst' : 'entfernt'}`;
+  }
   if (entry.action === 'mail_queued') {
     const what = entry.mailKind ? MAIL_KIND_LABELS[entry.mailKind] : 'E-Mail';
     return `${what}${entry.invoiceNumber ? ` ${entry.invoiceNumber}` : ''} per E-Mail an ${entry.recipient ?? ''}`;

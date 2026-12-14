@@ -271,6 +271,18 @@ export interface MailTemplateTable {
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** Payment received for an invoice; amounts in cents. */
+export interface PaymentTable {
+  id: Generated<string>;
+  invoice_id: string;
+  /** "YYYY-MM-DD" */
+  paid_on: string;
+  amount_cents: number;
+  note: string | null;
+  created_by: string;
+  created_at: ColumnType<Date, Date | undefined, never>;
+}
+
 /** Invoice numbers per legal entity and year; `issued` locks the start number. */
 export interface InvoiceNumberCounterTable {
   legal_entity_id: string;
@@ -386,6 +398,7 @@ export interface Database {
   review_rule: ReviewRuleTable;
   outgoing_mail: OutgoingMailTable;
   mail_template: MailTemplateTable;
+  payment: PaymentTable;
   job: JobTable;
   job_number_counter: JobNumberCounterTable;
   team: TeamTable;

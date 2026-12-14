@@ -77,6 +77,22 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
     timeout: 30_000,
   });
 
+  // Zahlungseingänge: erst eine Teilzahlung, dann der Rest
+  const payments = page.getByRole('region', { name: 'Zahlungen' });
+  await expect(payments).toContainText('Offen');
+  await payments.getByRole('button', { name: 'Zahlung erfassen' }).click();
+  const paymentForm = payments.getByRole('form', { name: 'Zahlung erfassen' });
+  await expect(paymentForm.getByRole('textbox', { name: 'Betrag (€)' })).toHaveValue('310,90');
+  await paymentForm.getByRole('textbox', { name: 'Betrag (€)' }).fill('100,00');
+  await paymentForm.getByRole('textbox', { name: /^Notiz/ }).fill('Anzahlung bar');
+  await paymentForm.getByRole('button', { name: 'Zahlung speichern' }).click();
+  await expect(payments).toContainText('Teilweise bezahlt');
+  await expect(payments).toContainText('offen 210,90 €');
+  await payments.getByRole('button', { name: 'Zahlung erfassen' }).click();
+  await paymentForm.getByRole('button', { name: 'Zahlung speichern' }).click();
+  await expect(payments.getByText('Bezahlt', { exact: true })).toBeVisible();
+  await expect(payments.getByRole('row')).toHaveCount(3);
+
   // Das PDF zum Herunterladen, z. B. für den Postweg
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'PDF herunterladen' }).click();
@@ -112,6 +128,9 @@ test('Büro stellt aus der Abrechnung eine Rechnung aus, der Auftrag wird verrec
 
   await page.getByRole('link', { name: jobNumber }).click();
   await expect(page.getByText('Erledigt', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(`Zahlung 210,90 € zu Rechnung ${invoiceNumber} erfasst`),
+  ).toBeVisible();
   await expect(
     page.getByText(
       new RegExp(

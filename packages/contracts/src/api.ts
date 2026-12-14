@@ -902,6 +902,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{invoiceId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Zahlungen einer Rechnung
+         * @description Alle erfassten Zahlungen, die älteste zuerst.
+         */
+        get: operations["listPayments"];
+        put?: never;
+        /**
+         * Zahlung erfassen
+         * @description Erfasst einen Zahlungseingang; Teilzahlungen sind möglich. Die Rechnung selbst ändert sich
+         *     nicht. 409 für Entwürfe, Stornorechnungen und stornierte Rechnungen.
+         */
+        post: operations["recordPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Zahlung entfernen
+         * @description Für falsch erfasste Zahlungen; im Audit-Log bleibt sie erhalten.
+         */
+        delete: operations["removePayment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mails": {
         parameters: {
             query?: never;
@@ -1782,10 +1827,11 @@ export interface components {
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
              *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
-             *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt).
+             *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
+             *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -1804,6 +1850,8 @@ export interface components {
             mailKind?: components["schemas"]["MailKind"];
             /** @description Bei E-Mails der Empfänger. */
             recipient?: string;
+            /** @description Bei Zahlungen der Betrag in Cent. */
+            amountCents?: number;
         };
         JobHistory: {
             items: components["schemas"]["JobHistoryEntry"][];
@@ -2135,6 +2183,43 @@ export interface components {
          */
         InvoiceStatus: "in_review" | "issued" | "cancelled" | "discarded";
         /**
+         * @description `open` (nichts bezahlt), `partially_paid` (teilweise bezahlt), `paid` (bezahlt),
+         *     `overpaid` (mehr bezahlt als geschuldet, z. B. nach einem Storno).
+         * @enum {string}
+         */
+        PaymentStatus: "open" | "partially_paid" | "paid" | "overpaid";
+        Payment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            invoiceId: string;
+            /**
+             * Format: date
+             * @description Tag des Zahlungseingangs.
+             */
+            paidOn: string;
+            /** @description Betrag in Cent. */
+            amountCents: number;
+            /** @description Z. B. „Überweisung“ oder „bar“. */
+            note?: string;
+            /** @description Wer die Zahlung erfasst hat. */
+            recordedBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PaymentList: {
+            items: components["schemas"]["Payment"][];
+        };
+        PaymentInput: {
+            /**
+             * Format: date
+             * @description Tag des Zahlungseingangs, nicht in der Zukunft.
+             */
+            paidOn: string;
+            amountCents: number;
+            note?: string;
+        };
+        /**
          * @description `invoice` (Rechnung), `cancellation` (Stornorechnung).
          * @enum {string}
          */
@@ -2267,6 +2352,13 @@ export interface components {
             cancellationReason?: string;
             /** @description Warum die Rechnung in den Prüfkorb ging. */
             reviewReasons?: components["schemas"]["ReviewReason"][];
+            /** @description Summe der erfassten Zahlungen in Cent; nur bei Rechnungen mit Nummer. */
+            paidCents?: number;
+            /** @description Noch offen in Cent; bei stornierten Rechnungen 0. */
+            openCents?: number;
+            paymentStatus?: components["schemas"]["PaymentStatus"];
+            /** @description Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen. */
+            overdue?: boolean;
         };
         InvoiceSummary: {
             /**
@@ -2293,6 +2385,13 @@ export interface components {
             grossTotalCents: number;
             /** @description Bei Entwürfen im Prüfkorb die Gründe. */
             reviewReasons?: components["schemas"]["ReviewReason"][];
+            /** @description Summe der erfassten Zahlungen in Cent; nur bei Rechnungen mit Nummer. */
+            paidCents?: number;
+            /** @description Noch offen in Cent; bei stornierten Rechnungen 0. */
+            openCents?: number;
+            paymentStatus?: components["schemas"]["PaymentStatus"];
+            /** @description Nach dem Fälligkeitstag (Wiener Zeit) ist noch etwas offen. */
+            overdue?: boolean;
         };
         InvoiceList: {
             items: components["schemas"]["InvoiceSummary"][];
@@ -3812,6 +3911,8 @@ export interface operations {
                 jobId?: string;
                 /** @description Nur Rechnungen mit diesem Status; ohne Angabe ausgestellte und stornierte. */
                 status?: components["schemas"]["InvoiceStatus"];
+                /** @description Nur ausgestellte Rechnungen mit offenem Betrag, die älteste Fälligkeit zuerst. */
+                open?: boolean;
                 /** @description Höchstzahl der Treffer. */
                 limit?: number;
             };
@@ -4007,6 +4108,90 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Zahlungen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recordPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Rechnung im CRM. */
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Erfasst. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Payment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung der Zahlung. */
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entfernt. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMails: {

@@ -2,6 +2,7 @@ import { sql, type Kysely, type Selectable, type Updateable } from 'kysely';
 import type { Database, OutgoingMailTable } from '../db/schema.js';
 import { loadInvoice } from '../invoices/issue.js';
 import { pdfFileName, renderInvoicePdf } from '../invoices/pdf.js';
+import { viennaDate } from '../time.js';
 import type { Attachment, MailTransport, SendResult } from './graph.js';
 
 /** After this many tries a mail counts as failed; the office can send it again by hand. */
@@ -60,10 +61,10 @@ async function claim(db: Kysely<Database>, now: Date): Promise<Row | undefined> 
     .executeTakeFirst();
 }
 
-async function attachments(db: Kysely<Database>, mail: Row): Promise<Attachment[]> {
+async function attachments(db: Kysely<Database>, mail: Row, now: Date): Promise<Attachment[]> {
   if (!mail.invoice_id) return [];
   // Invoices are immutable, so the PDF is the same as on the day the mail was queued.
-  const invoice = await loadInvoice(db, mail.invoice_id);
+  const invoice = await loadInvoice(db, mail.invoice_id, viennaDate(now));
   if (!invoice?.number) throw new Error('invoice without number');
   return [
     {
@@ -136,7 +137,7 @@ export async function sendNextMail(
         to: mail.recipient,
         subject: mail.subject,
         body: mail.body,
-        attachments: await attachments(db, mail),
+        attachments: await attachments(db, mail, now),
       });
     } catch (error) {
       log.error({ ...context, error: (error as Error).name }, 'mail could not be prepared');

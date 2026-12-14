@@ -119,5 +119,5 @@ export async function cancelInvoice(
   });
   await unsettleJob(trx, original.job_id, actor);
   await queueInvoiceMail(trx, draft.id, { actor, now, mail });
-  return (await loadInvoice(trx, draft.id)) as Invoice;
+  return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
 }

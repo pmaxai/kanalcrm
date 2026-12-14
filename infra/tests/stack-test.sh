@@ -174,6 +174,9 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
   "Ohne passende Rolle keine Abrechnung"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/invoices")" "403" \
   "Ohne passende Rolle keine Rechnungen"
+expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
+  "$base/api/invoices/00000000-0000-4000-8000-000000000000/payments")" "403" \
+  "Ohne passende Rolle keine Zahlungen"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" "$base/api/review-rules")" "403" \
   "Ohne passende Rolle keine Prüfregeln"
 

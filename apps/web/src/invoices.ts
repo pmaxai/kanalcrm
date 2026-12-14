@@ -5,6 +5,9 @@ export type InvoiceSummary = components['schemas']['InvoiceSummary'];
 export type InvoiceStatus = components['schemas']['InvoiceStatus'];
 export type InvoiceKind = components['schemas']['InvoiceKind'];
 
+export type Payment = components['schemas']['Payment'];
+export type PaymentStatus = components['schemas']['PaymentStatus'];
+
 export type ReviewRule = components['schemas']['ReviewRule'];
 export type ReviewRuleKey = components['schemas']['ReviewRuleKey'];
 
@@ -38,3 +41,10 @@ export const INVOICE_KIND_LABELS: Record<InvoiceKind, string> = {
 export function formatIban(iban: string): string {
   return iban.replace(/(.{4})/g, '$1 ').trim();
 }
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  open: 'Offen',
+  partially_paid: 'Teilweise bezahlt',
+  paid: 'Bezahlt',
+  overpaid: 'Überzahlt',
+};

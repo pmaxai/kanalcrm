@@ -248,6 +248,7 @@ describe('Rechnungen', () => {
       '310,90 €',
       '28.12.2026',
       'Ausgestellt',
+      '–',
     ]);
   });
 
@@ -718,5 +719,123 @@ describe('E-Mail-Versand', () => {
     expect(
       await screen.findByText(/Rechnung 2026-0001 per E-Mail an mia@example\.test/),
     ).toBeTruthy();
+  });
+});
+
+describe('Zahlungen', () => {
+  const issued = {
+    ...invoice,
+    paidCents: 10000,
+    openCents: 21090,
+    paymentStatus: 'partially_paid',
+    overdue: true,
+  };
+  const payment = {
+    id: '9c3a0000-0000-4000-8000-000000000501',
+    invoiceId: invoice.id,
+    paidOn: '2026-12-20',
+    amountCents: 10000,
+    note: 'bar',
+    recordedBy: 'Erika Musterfrau',
+    createdAt: '2026-12-20T09:00:00Z',
+  };
+
+  it('zeigt bezahlt, offen und überfällig und erfasst eine Teilzahlung', async () => {
+    const { requests } = api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () => json(issued),
+      [`GET /invoices/${invoice.id}/payments`]: () => json({ items: [payment] }),
+      [`POST /invoices/${invoice.id}/payments`]: () => json(payment, 201),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Zahlungen' });
+    expect(section.textContent).toContain(
+      'Teilweise bezahltÜberfällig Bezahlt 100,00 € von 310,90 €, offen 210,90 €.',
+    );
+    const row = (await within(section).findByRole('rowheader', { name: '20.12.2026' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['100,00 €', 'bar', 'Erika Musterfrau', 'Entfernen']);
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Zahlung erfassen' }));
+    const form = within(section).getByRole('form', { name: 'Zahlung erfassen' });
+    expect(within(form).getByRole('textbox', { name: 'Betrag (€)' })).toHaveProperty(
+      'value',
+      '210,90',
+    );
+    await userEvent.clear(within(form).getByLabelText('Zahlungseingang am'));
+    await userEvent.type(within(form).getByLabelText('Zahlungseingang am'), '2026-12-21');
+    await userEvent.clear(within(form).getByRole('textbox', { name: 'Betrag (€)' }));
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Betrag (€)' }), '100');
+    await userEvent.type(within(form).getByRole('textbox', { name: /^Notiz/ }), 'Überweisung');
+    await userEvent.click(within(form).getByRole('button', { name: 'Zahlung speichern' }));
+    await waitFor(() =>
+      expect(within(section).queryByRole('form', { name: 'Zahlung erfassen' })).toBeNull(),
+    );
+    const post = requests().find((request) => request.method === 'POST');
+    expect(await post?.json()).toEqual({
+      paidOn: '2026-12-21',
+      amountCents: 10000,
+      note: 'Überweisung',
+    });
+  });
+
+  it('nimmt keinen unlesbaren Betrag und entfernt eine Zahlung', async () => {
+    const { requests } = api(['accounting'], {
+      [`GET /invoices/${invoice.id}`]: () => json(issued),
+      [`GET /invoices/${invoice.id}/payments`]: () => json({ items: [payment] }),
+      [`DELETE /payments/${payment.id}`]: () => new Response(null, { status: 204 }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Zahlungen' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Zahlung erfassen' }));
+    const amount = within(section).getByRole('textbox', { name: 'Betrag (€)' });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '12.50');
+    await userEvent.click(within(section).getByRole('button', { name: 'Zahlung speichern' }));
+    expect(
+      await within(section).findByText('Bitte einen Betrag wie 310,90 eingeben.'),
+    ).toBeTruthy();
+    expect(requests().some((request) => request.method === 'POST')).toBe(false);
+
+    await userEvent.click(
+      await within(section).findByRole('button', {
+        name: 'Zahlung vom 20.12.2026 über 100,00 € entfernen',
+      }),
+    );
+    await waitFor(() =>
+      expect(requests().some((request) => request.method === 'DELETE')).toBe(true),
+    );
+  });
+
+  it('zeigt Dispatchern die Zahlungen ohne Erfassen und listet offene Rechnungen', async () => {
+    const { requests } = api(['dispatcher'], {
+      [`GET /invoices/${invoice.id}`]: () => json(issued),
+      [`GET /invoices/${invoice.id}/payments`]: () => json({ items: [payment] }),
+      'GET /invoices': () =>
+        json({
+          items: [{ ...summary, openCents: 21090, paymentStatus: 'partially_paid', overdue: true }],
+        }),
+    });
+    renderApp(`/rechnungen/${invoice.id}`);
+    const section = await screen.findByRole('region', { name: 'Zahlungen' });
+    expect(await within(section).findByRole('rowheader', { name: '20.12.2026' })).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: 'Zahlung erfassen' })).toBeNull();
+    expect(within(section).queryByRole('button', { name: /entfernen/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole('link', { name: '← Rechnungen' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Nur offene/ }));
+    await waitFor(() =>
+      expect(requests().some((request) => request.url.endsWith('/invoices?open=true'))).toBe(true),
+    );
+    const row = (await screen.findByRole('rowheader', { name: '2026-0001' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getAllByRole('cell').at(-1)?.textContent).toBe(
+      'Teilweise bezahlt · offen 210,90 €Überfällig',
+    );
   });
 });

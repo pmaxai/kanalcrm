@@ -610,6 +610,17 @@ export function registerJobRoutes(
             invoiceNumber: changes.number as string,
           };
         }
+        if (row.action === 'invoice.payment_recorded' || row.action === 'invoice.payment_removed') {
+          return {
+            ...base,
+            action:
+              row.action === 'invoice.payment_recorded'
+                ? ('payment_recorded' as const)
+                : ('payment_removed' as const),
+            invoiceNumber: changes.invoiceNumber as string,
+            amountCents: changes.amountCents as number,
+          };
+        }
         if (row.action.endsWith('.mail_queued')) {
           return present({
             ...base,
