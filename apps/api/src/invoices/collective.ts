@@ -9,16 +9,8 @@ import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { viennaDate } from '../time.js';
 import { checkSmallBusinessLimit } from '../vat/small-business-limit.js';
-import {
-  bankAccountOn,
-  issueDraft,
-  party,
-  sellerOf,
-  STANDARD_VAT_PERCENT,
-  vatOf,
-  vatStatusOn,
-  type IssueResult,
-} from './issue.js';
+import { bankAccountOn, issueDraft, party, sellerOf, type IssueResult } from './issue.js';
+import { STANDARD_VAT_PERCENT, vatOf, vatStatusOn } from '../vat/status.js';
 
 type CollectiveInvoiceGroup = components['schemas']['CollectiveInvoiceGroup'];
 type CollectiveInvoiceVisit = components['schemas']['CollectiveInvoiceVisit'];

@@ -5,12 +5,13 @@ import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
 import type { Database } from '../db/schema.js';
 import { requiredText } from '../fields.js';
-import { defaultPricesOn, pricesOn } from '../price-lists/routes.js';
+import { pricesOn } from '../price-lists/routes.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { differences, present } from '../records.js';
 import { viennaDate } from '../time.js';
 import { parseOrReject } from '../validation.js';
 import { calculate } from './calculate.js';
+import { visitConditions } from './conditions.js';
 
 type VisitBilling = components['schemas']['VisitBilling'];
 type CustomLineItem = components['schemas']['CustomLineItem'];
@@ -221,32 +222,18 @@ async function loadBilling(db: Db, visit: VisitRow): Promise<VisitBilling> {
   }) as VisitBilling;
 }
 
-/**
- * Price list and discount of a visit. Fixed when billing is first recorded: the bill-to customer's
- * own price list (unless archived) or else the default, and the customer's discount. The period
- * always follows the day the job was created.
- */
+/** Price list and discount to hold at the visit when billing is first recorded. */
 async function conditionsFor(db: Db, visit: VisitRow) {
-  const day = viennaDate(visit.job_created_at);
-  if (visit.price_list_id) {
-    const prices = await pricesOn(db, visit.price_list_id, day);
-    return prices && { priceListId: visit.price_list_id, discountPercent: visit.discount_percent };
-  }
-  const customer = await db
-    .selectFrom('customer as c')
-    .leftJoin('price_list as p', (join) =>
-      join.onRef('p.id', '=', 'c.price_list_id').on('p.archived_at', 'is', null),
-    )
-    .select(['p.id as price_list_id', 'c.discount_percent'])
-    .where('c.id', '=', visit.bill_to_id)
-    .executeTakeFirst();
-  const prices = customer?.price_list_id
-    ? await pricesOn(db, customer.price_list_id, day)
-    : await defaultPricesOn(db, day);
+  const conditions = await visitConditions(db, {
+    priceListId: visit.price_list_id,
+    discountPercent: visit.discount_percent,
+    billToId: visit.bill_to_id,
+    jobCreatedAt: visit.job_created_at,
+  });
   return (
-    prices && {
-      priceListId: prices.priceList.id,
-      discountPercent: customer?.discount_percent ?? null,
+    conditions && {
+      priceListId: conditions.priceList.id,
+      discountPercent: conditions.discountPercent,
     }
   );
 }

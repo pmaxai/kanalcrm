@@ -1,0 +1,823 @@
+{
+  "description": "Rechenbeispiele für die Abrechnung eines Einsatzes. Das CRM (apps/api) und die Techniker-App (apps/ios) müssen für jedes Beispiel genau diese Positionen, Texte und Beträge liefern. Zeitpunkte in UTC, gerechnet wird in Europe/Vienna. Beträge in Cent. Umsatzsteuer: vatPercent 0 bei Kleinunternehmern.",
+  "examples": [
+    {
+      "name": "Erfolg in der enthaltenen Zeit, werktags tagsüber",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T08:00:00Z",
+        "workEndedAt": "2026-12-15T08:30:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          }
+        ],
+        "netTotalCents": 18500,
+        "vatCents": 0,
+        "grossTotalCents": 18500
+      }
+    },
+    {
+      "name": "Angefangene Viertelstunden; eine angefangene Minute zählt, mit 20 % Umsatzsteuer",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 20,
+      "facts": {
+        "workStartedAt": "2026-12-15T08:00:00Z",
+        "workEndedAt": "2026-12-15T09:00:30Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 61,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "extra_quarter_hours",
+            "description": "Jede weitere angefangene Viertelstunde",
+            "quantity": 3,
+            "unitPriceCents": 3450,
+            "amountCents": 10350
+          }
+        ],
+        "netTotalCents": 28850,
+        "vatCents": 5770,
+        "grossTotalCents": 34620
+      }
+    },
+    {
+      "name": "Kein Erfolg mit Kilometern über den enthaltenen",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T13:00:00Z",
+        "workEndedAt": "2026-12-15T13:20:00Z",
+        "outcome": "no_success",
+        "distanceKm": 27,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 20,
+        "lineItems": [
+          {
+            "kind": "no_success",
+            "description": "Kein Erfolg (Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 7500,
+            "amountCents": 7500
+          },
+          {
+            "kind": "mileage",
+            "description": "Anfahrt über 20 km, je km einfache Strecke",
+            "quantity": 7,
+            "unitPriceCents": 280,
+            "amountCents": 1960
+          }
+        ],
+        "netTotalCents": 9460,
+        "vatCents": 0,
+        "grossTotalCents": 9460
+      }
+    },
+    {
+      "name": "Freie Positionen, Kilometer genau an der Grenze",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-16T09:00:00Z",
+        "workEndedAt": "2026-12-16T09:30:00Z",
+        "outcome": "success",
+        "distanceKm": 20,
+        "customItems": [
+          {
+            "description": "Rohrstück DN 100",
+            "quantity": 2,
+            "unitPriceCents": 1290
+          },
+          {
+            "description": "Entsorgung Spülwasser",
+            "quantity": 1,
+            "unitPriceCents": 4500
+          }
+        ]
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "custom",
+            "description": "Rohrstück DN 100",
+            "quantity": 2,
+            "unitPriceCents": 1290,
+            "amountCents": 2580
+          },
+          {
+            "kind": "custom",
+            "description": "Entsorgung Spülwasser",
+            "quantity": 1,
+            "unitPriceCents": 4500,
+            "amountCents": 4500
+          }
+        ],
+        "netTotalCents": 25580,
+        "vatCents": 0,
+        "grossTotalCents": 25580
+      }
+    },
+    {
+      "name": "Nachts ab 18:00 in Wien, Winterzeit",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T17:00:00Z",
+        "workEndedAt": "2026-12-15T17:45:00Z",
+        "outcome": "success",
+        "distanceKm": 5,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 45,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "extra_quarter_hours",
+            "description": "Jede weitere angefangene Viertelstunde",
+            "quantity": 1,
+            "unitPriceCents": 3450,
+            "amountCents": 3450
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts)",
+            "quantity": 1,
+            "unitPriceCents": 15365,
+            "amountCents": 15365
+          }
+        ],
+        "netTotalCents": 37315,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 37315
+      }
+    },
+    {
+      "name": "Beginn 17:50, Ende nach 18 Uhr: kein Zuschlag",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T16:50:00Z",
+        "workEndedAt": "2026-12-15T17:20:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          }
+        ],
+        "netTotalCents": 18500,
+        "vatCents": 0,
+        "grossTotalCents": 18500
+      }
+    },
+    {
+      "name": "Sommerzeit: 07:30 in Wien ist nicht mehr nachts",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-07-01T05:30:00Z",
+        "workEndedAt": "2026-07-01T06:00:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          }
+        ],
+        "netTotalCents": 18500,
+        "vatCents": 0,
+        "grossTotalCents": 18500
+      }
+    },
+    {
+      "name": "Sommerzeit: 06:45 in Wien ist noch nachts",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-07-01T04:45:00Z",
+        "workEndedAt": "2026-07-01T05:15:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts)",
+            "quantity": 1,
+            "unitPriceCents": 12950,
+            "amountCents": 12950
+          }
+        ],
+        "netTotalCents": 31450,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 31450
+      }
+    },
+    {
+      "name": "Sonntag nachts",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-20T21:00:00Z",
+        "workEndedAt": "2026-12-20T21:30:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts, Sonntag)",
+            "quantity": 1,
+            "unitPriceCents": 12950,
+            "amountCents": 12950
+          }
+        ],
+        "netTotalCents": 31450,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night", "sunday"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 31450
+      }
+    },
+    {
+      "name": "Feiertag beginnt um Mitternacht in Wien, nicht in UTC",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-24T23:30:00Z",
+        "workEndedAt": "2026-12-25T00:00:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts, Feiertag Christtag)",
+            "quantity": 1,
+            "unitPriceCents": 12950,
+            "amountCents": 12950
+          }
+        ],
+        "netTotalCents": 31450,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night", "public_holiday"],
+          "holiday": "Christtag"
+        },
+        "vatCents": 0,
+        "grossTotalCents": 31450
+      }
+    },
+    {
+      "name": "Beweglicher Feiertag: Fronleichnam",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-06-04T08:00:00Z",
+        "workEndedAt": "2026-06-04T08:30:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (Feiertag Fronleichnam)",
+            "quantity": 1,
+            "unitPriceCents": 12950,
+            "amountCents": 12950
+          }
+        ],
+        "netTotalCents": 31450,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["public_holiday"],
+          "holiday": "Fronleichnam"
+        },
+        "vatCents": 0,
+        "grossTotalCents": 31450
+      }
+    },
+    {
+      "name": "Der 24. Dezember ist kein Feiertag",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-24T09:00:00Z",
+        "workEndedAt": "2026-12-24T09:30:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          }
+        ],
+        "netTotalCents": 18500,
+        "vatCents": 0,
+        "grossTotalCents": 18500
+      }
+    },
+    {
+      "name": "Abschlag zuletzt, auch auf den Zuschlag",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "discountPercent": 10,
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T17:00:00Z",
+        "workEndedAt": "2026-12-15T17:45:00Z",
+        "outcome": "success",
+        "distanceKm": 5,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 45,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "extra_quarter_hours",
+            "description": "Jede weitere angefangene Viertelstunde",
+            "quantity": 1,
+            "unitPriceCents": 3450,
+            "amountCents": 3450
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts)",
+            "quantity": 1,
+            "unitPriceCents": 15365,
+            "amountCents": 15365
+          },
+          {
+            "kind": "discount",
+            "description": "Abschlag 10 %",
+            "quantity": 1,
+            "unitPriceCents": -3732,
+            "amountCents": -3732
+          }
+        ],
+        "netTotalCents": 33583,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 33583
+      }
+    },
+    {
+      "name": "Abschlag und Umsatzsteuer runden kaufmännisch auf ganze Cent",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "discountPercent": 10,
+      "vatPercent": 20,
+      "facts": {
+        "workStartedAt": "2026-12-16T09:00:00Z",
+        "workEndedAt": "2026-12-16T09:30:00Z",
+        "outcome": "success",
+        "distanceKm": 10,
+        "customItems": [
+          {
+            "description": "Kleinmaterial",
+            "quantity": 1,
+            "unitPriceCents": 35
+          }
+        ]
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "custom",
+            "description": "Kleinmaterial",
+            "quantity": 1,
+            "unitPriceCents": 35,
+            "amountCents": 35
+          },
+          {
+            "kind": "discount",
+            "description": "Abschlag 10 %",
+            "quantity": 1,
+            "unitPriceCents": -1854,
+            "amountCents": -1854
+          }
+        ],
+        "netTotalCents": 16681,
+        "vatCents": 3336,
+        "grossTotalCents": 20017
+      }
+    },
+    {
+      "name": "Zuschlag auch auf „Kein Erfolg“",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-15T18:00:00Z",
+        "workEndedAt": "2026-12-15T18:10:00Z",
+        "outcome": "no_success",
+        "distanceKm": 20,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 10,
+        "lineItems": [
+          {
+            "kind": "no_success",
+            "description": "Kein Erfolg (Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 7500,
+            "amountCents": 7500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts)",
+            "quantity": 1,
+            "unitPriceCents": 5250,
+            "amountCents": 5250
+          }
+        ],
+        "netTotalCents": 12750,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 12750
+      }
+    },
+    {
+      "name": "Preisstand ohne Zuschlag",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 0,
+        "nightStart": "18:00",
+        "nightEnd": "07:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-20T09:00:00Z",
+        "workEndedAt": "2026-12-20T09:30:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          }
+        ],
+        "netTotalCents": 18500,
+        "vatCents": 0,
+        "grossTotalCents": 18500
+      }
+    },
+    {
+      "name": "Nachtzeit über Mitternacht: 05:45 bei 20:00 bis 06:00",
+      "period": {
+        "validFrom": "2026-01-01",
+        "flatRateCents": 18500,
+        "includedMinutes": 30,
+        "includedKilometers": 20,
+        "noSuccessCents": 7500,
+        "extraQuarterHourCents": 3450,
+        "perKilometerCents": 280,
+        "surchargePercent": 70,
+        "nightStart": "20:00",
+        "nightEnd": "06:00"
+      },
+      "vatPercent": 0,
+      "facts": {
+        "workStartedAt": "2026-12-16T04:45:00Z",
+        "workEndedAt": "2026-12-16T05:15:00Z",
+        "outcome": "success",
+        "distanceKm": 12,
+        "customItems": []
+      },
+      "expected": {
+        "workMinutes": 30,
+        "lineItems": [
+          {
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1,
+            "unitPriceCents": 18500,
+            "amountCents": 18500
+          },
+          {
+            "kind": "surcharge",
+            "description": "Zuschlag 70 % (nachts)",
+            "quantity": 1,
+            "unitPriceCents": 12950,
+            "amountCents": 12950
+          }
+        ],
+        "netTotalCents": 31450,
+        "surcharge": {
+          "percent": 70,
+          "reasons": ["night"]
+        },
+        "vatCents": 0,
+        "grossTotalCents": 31450
+      }
+    }
+  ]
+}

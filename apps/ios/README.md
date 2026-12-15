@@ -65,6 +65,10 @@ Der Reiter „Einsätze“ zeigt heute und die nächsten 7 Tage aus `GET /api/my
 
 Im Einsatz meldet der Techniker „Unterwegs“ (öffnet zusätzlich die Route), „Vor Ort“ und „Abschließen“ (mit Rückfrage); angeboten wird nur der nächste sinnvolle Schritt. Jede Meldung kommt mit der Uhrzeit am iPhone in einen Ausgang (`Visits/ProgressOutbox.swift`, vollständiger Dateischutz) und geht von dort der Reihe nach an `POST /api/visits/{visitId}/progress`, sofort oder nach einem Funkloch beim nächsten Laden. Bis dahin steht „wird gesendet“ dabei. Lehnt das CRM eine Meldung ab, zeigt die App den Grund beim Einsatz. Vor Ort läuft die Zeit sichtbar mit. Beim Abmelden warnt die App, wenn noch Meldungen im Ausgang liegen.
 
+## Preise
+
+Mit jedem Einsatz kommen die Preise, die für ihn gelten (`prices` in `GET /api/my-visits`): Preisliste und Preisstand, Abschlag und Umsatzsteuer. Sie liegen mit dem Einsatz auf dem Gerät, und der Einsatz zeigt sie im Abschnitt „Preise“, auch ohne Netz. `Billing/PriceCalculator.swift` rechnet eine Abrechnung nach denselben Regeln wie das CRM; `BillingExampleTests` prüft das an den gemeinsamen Rechenbeispielen in `packages/contracts/examples/billing-examples.json`, die das Projekt als Ressource in die Tests einbindet ([ADR 0019](../../docs/adr/0019-app-rechnet-preise.md)). Verbindlich ist die Rechnung des CRM.
+
 ## Verbindung zum CRM
 
 Die App erreicht das CRM nur über das VPN ([ADR 0004](../../docs/adr/0004-nur-vpn-oeffentlich.md)) und vertraut dem Stammzertifikat der internen Zertifizierungsstelle, das Mosyle verteilt ([`infra/README.md`](../../infra/README.md)).
