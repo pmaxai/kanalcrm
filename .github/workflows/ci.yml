@@ -137,7 +137,9 @@ jobs:
           fetch-depth: 2
       - name: XcodeGen installieren
         run: scripts/install-xcodegen.sh
+      # Eigene Zeitlimits unter dem des Jobs: Ein hängender Schritt scheitert mit Protokoll.
       - name: Build und Tests im iOS-Simulator
+        timeout-minutes: 35
         run: scripts/xcode.sh test
       - name: Änderungen an App, Vertrag oder CI?
         id: changes
@@ -151,6 +153,7 @@ jobs:
       # Bei PRs nur zur Probe signieren, damit der Upload nach dem Merge nicht scheitert.
       - name: Zur Probe signieren
         if: github.event_name == 'pull_request' && steps.changes.outputs.changed == 'true'
+        timeout-minutes: 20
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -177,6 +180,7 @@ jobs:
       - name: XcodeGen installieren
         run: scripts/install-xcodegen.sh
       - name: Archivieren, signieren und hochladen
+        timeout-minutes: 45
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
