@@ -11,7 +11,7 @@
     "./openapi.yaml": "./openapi.yaml"
   },
   "scripts": {
-    "generate": "openapi-typescript openapi.yaml --output src/api.ts"
+    "generate": "openapi-typescript openapi.yaml --output src/api.ts && node scripts/app-contract.mjs"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",

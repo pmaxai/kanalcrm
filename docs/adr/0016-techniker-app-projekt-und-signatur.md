@@ -1,6 +1,6 @@
 # 0016: Techniker-App: Projekt, Netzwerk-Code und Signatur
 
-- **Status:** Angenommen
+- **Status:** Angenommen; der Verweis auf den Vertrag ist ersetzt durch [0018](0018-app-vertraegt-neue-felder.md)
 - **Datum:** 14.12.2026
 
 ## Kontext

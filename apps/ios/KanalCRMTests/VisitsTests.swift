@@ -164,6 +164,23 @@ struct VisitsModelTests {
         #expect(reopened.fetchedText == "Stand: 15.12.2026, 10:00")
     }
 
+    @Test func toleratesFieldsFromANewerServer() async throws {
+        let newer = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000005",
+            start: "2026-12-15T12:00:00.000Z",
+            end: "2026-12-15T13:30:00.000Z",
+            extra: ["feldAusDerZukunft": "neu"],
+            job: ["nochEinNeuesFeld": ["tief": true]]
+        )
+        let body = VisitFixtures.list([newer])
+        server.on("GET", "/api/my-visits") { _ in (200, body) }
+        let visits = model()
+        await visits.refresh(using: client)
+
+        #expect(visits.problem == nil)
+        #expect(visits.snapshot?.visits.map(\.id) == ["00000000-0000-4000-8000-000000000005"])
+    }
+
     @Test func visitsGoneOnTheServerDisappear() async throws {
         server.on("GET", "/api/my-visits") { _ in (200, VisitFixtures.list([VisitFixtures.later, VisitFixtures.today])) }
         let visits = model()

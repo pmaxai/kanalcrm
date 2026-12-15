@@ -4,22 +4,23 @@ Jede grundlegende technische Entscheidung steht hier als eigene Datei. Sie wird 
 
 Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mit der nächsten freien Nummer.
 
-| Nr.                                                  | Entscheidung                                       | Status                                   |
-| ---------------------------------------------------- | -------------------------------------------------- | ---------------------------------------- |
-| [0001](0001-architekturentscheidungen-festhalten.md) | Architekturentscheidungen im Repo festhalten       | Angenommen                               |
-| [0002](0002-monorepo-typescript-swift.md)            | Ein Repo mit TypeScript und nativer iOS-App        | Angenommen                               |
-| [0003](0003-betrieb-exoscale-docker-compose.md)      | Betrieb auf Exoscale mit Docker Compose            | Angenommen                               |
-| [0004](0004-nur-vpn-oeffentlich.md)                  | Nur der VPN-Zugang ist aus dem Internet erreichbar | Angenommen                               |
-| [0005](0005-eigener-login-dienst.md)                 | Eigener Login-Dienst mit OpenID Connect            | Angenommen                               |
-| [0006](0006-sprache.md)                              | Englisch im Code, Deutsch in Oberfläche und Doku   | Angenommen                               |
-| [0007](0007-belege-unveraenderlich.md)               | Belege und Beweise sind unveränderlich             | Angenommen                               |
-| [0008](0008-abnahme-durch-pruefungen.md)             | Abnahme durch Prüfungen, der Agent merged selbst   | Angenommen, teilweise ersetzt durch 0010 |
-| [0009](0009-auslieferung.md)                         | Auslieferung als Container-Images und App-Builds   | Angenommen                               |
-| [0010](0010-oeffentliches-repo.md)                   | Öffentliches Repo ohne Branch-Schutz               | Angenommen                               |
-| [0011](0011-basisdienste.md)                         | Basisdienste Keycloak, Caddy und PostgreSQL 18     | Angenommen                               |
-| [0012](0012-api-fastify-kysely.md)                   | API mit Fastify, Kysely und Vertragstests          | Angenommen                               |
-| [0013](0013-weboberflaeche-react-vite.md)            | Weboberfläche mit React, Vite und Anmeldung        | Angenommen                               |
-| [0014](0014-rollen-im-crm.md)                        | Rollen im CRM, Rechte im Vertrag                   | Angenommen                               |
-| [0015](0015-mailversand-worker.md)                   | Mailversand über Microsoft Graph aus einem Worker  | Angenommen                               |
-| [0016](0016-techniker-app-projekt-und-signatur.md)   | Techniker-App: Projekt, Netzwerk-Code und Signatur | Angenommen                               |
-| [0017](0017-anmeldung-techniker-app.md)              | Anmeldung der Techniker-App                        | Angenommen                               |
+| Nr.                                                  | Entscheidung                                        | Status                                   |
+| ---------------------------------------------------- | --------------------------------------------------- | ---------------------------------------- |
+| [0001](0001-architekturentscheidungen-festhalten.md) | Architekturentscheidungen im Repo festhalten        | Angenommen                               |
+| [0002](0002-monorepo-typescript-swift.md)            | Ein Repo mit TypeScript und nativer iOS-App         | Angenommen                               |
+| [0003](0003-betrieb-exoscale-docker-compose.md)      | Betrieb auf Exoscale mit Docker Compose             | Angenommen                               |
+| [0004](0004-nur-vpn-oeffentlich.md)                  | Nur der VPN-Zugang ist aus dem Internet erreichbar  | Angenommen                               |
+| [0005](0005-eigener-login-dienst.md)                 | Eigener Login-Dienst mit OpenID Connect             | Angenommen                               |
+| [0006](0006-sprache.md)                              | Englisch im Code, Deutsch in Oberfläche und Doku    | Angenommen                               |
+| [0007](0007-belege-unveraenderlich.md)               | Belege und Beweise sind unveränderlich              | Angenommen                               |
+| [0008](0008-abnahme-durch-pruefungen.md)             | Abnahme durch Prüfungen, der Agent merged selbst    | Angenommen, teilweise ersetzt durch 0010 |
+| [0009](0009-auslieferung.md)                         | Auslieferung als Container-Images und App-Builds    | Angenommen                               |
+| [0010](0010-oeffentliches-repo.md)                   | Öffentliches Repo ohne Branch-Schutz                | Angenommen                               |
+| [0011](0011-basisdienste.md)                         | Basisdienste Keycloak, Caddy und PostgreSQL 18      | Angenommen                               |
+| [0012](0012-api-fastify-kysely.md)                   | API mit Fastify, Kysely und Vertragstests           | Angenommen                               |
+| [0013](0013-weboberflaeche-react-vite.md)            | Weboberfläche mit React, Vite und Anmeldung         | Angenommen                               |
+| [0014](0014-rollen-im-crm.md)                        | Rollen im CRM, Rechte im Vertrag                    | Angenommen                               |
+| [0015](0015-mailversand-worker.md)                   | Mailversand über Microsoft Graph aus einem Worker   | Angenommen                               |
+| [0016](0016-techniker-app-projekt-und-signatur.md)   | Techniker-App: Projekt, Netzwerk-Code und Signatur  | Angenommen, teilweise ersetzt durch 0018 |
+| [0017](0017-anmeldung-techniker-app.md)              | Anmeldung der Techniker-App                         | Angenommen                               |
+| [0018](0018-app-vertraegt-neue-felder.md)            | Die Techniker-App verträgt neue Felder in Antworten | Angenommen                               |

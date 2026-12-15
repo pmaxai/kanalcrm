@@ -13,7 +13,7 @@
     "format:check": "prettier --check .",
     "lint:openapi": "redocly lint packages/contracts/openapi.yaml",
     "contracts:generate": "pnpm --filter @kanalcrm/contracts generate",
-    "contracts:check": "pnpm run contracts:generate && git diff --exit-code -- packages/contracts/src",
+    "contracts:check": "pnpm run contracts:generate && git diff --exit-code -- packages/contracts/src apps/ios/Packages/KanalAPI/Sources/KanalAPI/openapi.yaml",
     "typecheck": "pnpm --recursive --if-present typecheck",
     "test": "pnpm --recursive --if-present test"
   },
