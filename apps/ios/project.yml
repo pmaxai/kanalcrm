@@ -59,6 +59,9 @@ targets:
     platform: iOS
     sources:
       - path: KanalCRMTests
+      # Rechenbeispiele, die auch die Tests des CRM prüfen (ADR 0019).
+      - path: ../../packages/contracts/examples/billing-examples.json
+        buildPhase: resources
     dependencies:
       - target: KanalCRM
     settings:

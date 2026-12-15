@@ -1,23 +1,59 @@
 import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
+import { visitConditions } from '../billing/conditions.js';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
+import { viennaDate } from '../time.js';
 import { parseOrReject } from '../validation.js';
+import { vatOf, vatStatusOn } from '../vat/status.js';
 import { loadProgress } from './progress-state.js';
 import { scheduleQuery } from './routes.js';
 
 type MyVisit = components['schemas']['MyVisit'];
 type MyVisitList = components['schemas']['MyVisitList'];
+type VisitPrices = components['schemas']['VisitPrices'];
 
 const MINUTE = 60_000;
 
 /**
+ * Prices of a visit for the app: what billing would use, and VAT by the legal entity's status on
+ * the planned day (PO decision, 15.12.2026: technicians quote prices without network).
+ */
+async function pricesOf(
+  db: Kysely<Database>,
+  row: {
+    planned_start: Date;
+    price_list_id: string | null;
+    discount_percent: number | null;
+    legal_entity_id: string;
+    bill_to_id: string;
+    job_created_at: Date;
+  },
+): Promise<VisitPrices | undefined> {
+  const conditions = await visitConditions(db, {
+    priceListId: row.price_list_id,
+    discountPercent: row.discount_percent,
+    billToId: row.bill_to_id,
+    jobCreatedAt: row.job_created_at,
+  });
+  if (!conditions) return undefined;
+  const vatStatus = await vatStatusOn(db, row.legal_entity_id, viennaDate(row.planned_start));
+  return present({
+    priceListName: conditions.priceList.name,
+    period: conditions.period,
+    discountPercent: conditions.discountPercent,
+    vat: vatStatus ? vatOf(vatStatus) : undefined,
+  }) as VisitPrices;
+}
+
+/**
  * Planned visits of one technician that fall into or reach into the range, with what is needed on
- * site. Leaves out cancelled visits, visits of cancelled jobs, customer, price and invoice data.
+ * site, prices included. Leaves out cancelled visits, visits of cancelled jobs, customer and invoice
+ * data.
  */
 export async function loadMyVisits(
   db: Kysely<Database>,
@@ -38,7 +74,12 @@ export async function loadMyVisits(
       'v.duration_minutes',
       'v.notes',
       'v.version',
+      'v.price_list_id',
+      'v.discount_percent',
       'j.id as job_id',
+      'j.legal_entity_id',
+      'j.bill_to_id',
+      'j.created_at as job_created_at',
       'j.number',
       'j.status as job_status',
       'j.problem_area',
@@ -74,6 +115,8 @@ export async function loadMyVisits(
     db,
     rows.map((row) => row.id),
   );
+  const prices = new Map<string, VisitPrices | undefined>();
+  for (const row of rows) prices.set(row.id, await pricesOf(db, row));
 
   const crew = await db
     .selectFrom('visit_crew as c')
@@ -102,6 +145,7 @@ export async function loadMyVisits(
       leadTechnician: lead ? technicianRef(lead) : undefined,
       notes: row.notes,
       progress: progress.get(row.id) ?? { state: 'not_started' },
+      prices: prices.get(row.id),
       version: row.version,
       job: present({
         id: row.job_id,

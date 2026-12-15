@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { sql } from 'kysely';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { expectMatchesContract } from './helpers/contract.js';
@@ -592,6 +593,93 @@ describe('teams and visits', () => {
       expect(JSON.stringify(response.json())).not.toContain('Intern:');
       expect(site?.job.siteContact?.email).toBeUndefined();
       expect(list[0]?.notes).toBeUndefined();
+    });
+
+    it('liefert die Preise des Einsatzes, damit die App ohne Netz Auskunft gibt', async () => {
+      const own = { crewIds: [tech.technician], leadTechnicianId: tech.technician };
+      const range = ['2026-12-13T23:00:00Z', '2026-12-16T23:00:00Z'] as const;
+      const plain = await newJob();
+      const first = (
+        await plan(plain, visit({ ...own, plannedStart: '2026-12-14T07:00:00Z' }))
+      ).json() as { id: string };
+      // Ohne Preisliste gibt es nichts zu nennen.
+      expect((await items(...range))[0]).not.toHaveProperty('prices');
+
+      const period = {
+        validFrom: '2026-01-01',
+        flatRateCents: 18500,
+        includedMinutes: 30,
+        includedKilometers: 20,
+        noSuccessCents: 7500,
+        extraQuarterHourCents: 3450,
+        perKilometerCents: 280,
+        surchargePercent: 70,
+        nightStart: '18:00',
+        nightEnd: '07:00',
+      };
+      expect(
+        (
+          await as('admin', 'POST', '/price-lists', {
+            name: 'Website',
+            isDefault: true,
+            periods: [period, { ...period, validFrom: '2027-01-01', flatRateCents: 19500 }],
+          })
+        ).statusCode,
+      ).toBe(201);
+      const created = await as('dispatcher', 'POST', '/customers', {
+        type: 'property_manager',
+        companyName: 'Hausverwaltung Probe GmbH',
+        billingAddress: address,
+        phones: [],
+        collectiveInvoice: false,
+        purchaseOrderRequired: false,
+        contacts: [],
+        discountPercent: 10,
+      });
+      expect(created.statusCode).toBe(201);
+      const discounted = created.json() as { id: string };
+      const framework = (
+        (
+          await as('dispatcher', 'POST', '/jobs', { ...jobBody, billToId: discounted.id })
+        ).json() as {
+          id: string;
+        }
+      ).id;
+      const second = (
+        await plan(framework, visit({ ...own, plannedStart: '2026-12-16T08:00:00Z' }))
+      ).json() as { id: string };
+      // Der Preisstand richtet sich nach dem Tag der Auftragsanlage.
+      await sql`update job set created_at = ${new Date('2026-12-10T09:00:00Z')}`.execute(
+        database.db,
+      );
+      // Ab 16.12. Regelbesteuerung: maßgeblich ist der geplante Tag.
+      const entity = await database.db
+        .selectFrom('legal_entity')
+        .select('id')
+        .executeTakeFirstOrThrow();
+      await database.db
+        .insertInto('vat_period')
+        .values({ legal_entity_id: entity.id, valid_from: '2026-12-16', status: 'standard' })
+        .execute();
+
+      const response = await mine(...range);
+      expectMatchesContract('/my-visits', 'get', response);
+      const list = (response.json() as { items: (MyVisit & { prices?: unknown })[] }).items;
+      expect(list.find((item) => item.id === first.id)?.prices).toEqual({
+        priceListName: 'Website',
+        period,
+        vat: {
+          status: 'small_business',
+          ratePercent: 0,
+          note: 'Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG',
+        },
+      });
+      expect(list.find((item) => item.id === second.id)?.prices).toEqual({
+        priceListName: 'Website',
+        period,
+        discountPercent: 10,
+        vat: { status: 'standard', ratePercent: 20 },
+      });
     });
 
     it('nimmt Einsätze mit, die in den Zeitraum hineinreichen', async () => {

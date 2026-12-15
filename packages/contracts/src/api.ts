@@ -3391,7 +3391,11 @@ export interface components {
         MyVisitList: {
             items: components["schemas"]["MyVisit"][];
         };
-        /** @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird. */
+        /**
+         * @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird, einschließlich der
+         *     Preise. Umsatzsteuer (`prices.vat`) nach dem Status des Rechtsträgers am geplanten Tag; fehlt,
+         *     wenn keiner hinterlegt ist.
+         */
         MyVisit: {
             /**
              * Format: uuid
@@ -3416,11 +3420,25 @@ export interface components {
             /** @description Hinweis für die Techniker. */
             notes?: string;
             progress: components["schemas"]["VisitProgress"];
+            prices?: components["schemas"]["VisitPrices"];
             /** @description Steigt mit jeder Änderung des Einsatzes. */
             version: number;
             job: components["schemas"]["MyVisitJob"];
         };
-        /** @description Auftrag zum Einsatz, ohne Kunden-, Preis- und Rechnungsdaten. */
+        /**
+         * @description Preise, die für den Einsatz gelten, damit die App auch ohne Netz Auskunft geben und rechnen
+         *     kann; fehlt, wenn kein Preisstand gilt. Preisliste und Preisstand wie bei der Abrechnung, nach
+         *     dem ersten Erfassen die dort festgehaltenen. Verbindlich rechnet das CRM.
+         */
+        VisitPrices: {
+            /** @description Name der Preisliste. */
+            priceListName: string;
+            period: components["schemas"]["PriceListPeriod"];
+            /** @description Abschlag des Rechnungsempfängers in Prozent; fehlt ohne Abschlag. */
+            discountPercent?: number;
+            vat?: components["schemas"]["InvoiceVat"];
+        };
+        /** @description Auftrag zum Einsatz, ohne Kunden- und Rechnungsdaten. */
         MyVisitJob: {
             /**
              * Format: uuid

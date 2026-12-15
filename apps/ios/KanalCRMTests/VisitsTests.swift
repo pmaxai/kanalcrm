@@ -166,6 +166,36 @@ struct VisitsModelTests {
         #expect(reopened.fetchedText == "Stand: 15.12.2026, 10:00")
     }
 
+    @Test func keepsThePricesOnTheDeviceForQuotesWithoutNetwork() async throws {
+        let prices: [String: Any] = [
+            "priceListName": "Website",
+            "period": [
+                "validFrom": "2026-01-01", "flatRateCents": 18500, "includedMinutes": 30,
+                "includedKilometers": 20, "noSuccessCents": 7500, "extraQuarterHourCents": 3450,
+                "perKilometerCents": 280, "surchargePercent": 70, "nightStart": "18:00", "nightEnd": "07:00",
+            ],
+            "discountPercent": 10,
+            "vat": ["status": "standard", "ratePercent": 20],
+        ]
+        let withPrices = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000003", start: "2026-12-15T12:00:00.000Z",
+            end: "2026-12-15T13:30:00.000Z", extra: ["prices": prices])
+        let list = VisitFixtures.list([withPrices, VisitFixtures.later])
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        await model().refresh(using: client)
+
+        // Ohne Netz, aus der Ablage.
+        let offline = model()
+        let visit = try #require(offline.visit(withId: "00000000-0000-4000-8000-000000000003"))
+        let stored = try #require(visit.prices)
+        #expect(stored.priceListName == "Website")
+        #expect(stored.period.flatRateCents == 18500)
+        #expect(stored.period.nightStart == "18:00")
+        #expect(stored.discountPercent == 10)
+        #expect(stored.vatPercent == 20)
+        #expect(offline.visit(withId: "00000000-0000-4000-8000-000000000002")?.prices == nil)
+    }
+
     @Test func toleratesFieldsFromANewerServer() async throws {
         let newer = VisitFixtures.visit(
             id: "00000000-0000-4000-8000-000000000005",

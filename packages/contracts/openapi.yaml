@@ -6557,7 +6557,10 @@ components:
             $ref: '#/components/schemas/MyVisit'
     MyVisit:
       type: object
-      description: Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird.
+      description: |
+        Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird, einschließlich der
+        Preise. Umsatzsteuer (`prices.vat`) nach dem Status des Rechtsträgers am geplanten Tag; fehlt,
+        wenn keiner hinterlegt ist.
       additionalProperties: false
       required:
         - id
@@ -6597,15 +6600,40 @@ components:
           description: Hinweis für die Techniker.
         progress:
           $ref: '#/components/schemas/VisitProgress'
+        prices:
+          $ref: '#/components/schemas/VisitPrices'
         version:
           type: integer
           minimum: 1
           description: Steigt mit jeder Änderung des Einsatzes.
         job:
           $ref: '#/components/schemas/MyVisitJob'
+    VisitPrices:
+      type: object
+      additionalProperties: false
+      description: |
+        Preise, die für den Einsatz gelten, damit die App auch ohne Netz Auskunft geben und rechnen
+        kann; fehlt, wenn kein Preisstand gilt. Preisliste und Preisstand wie bei der Abrechnung, nach
+        dem ersten Erfassen die dort festgehaltenen. Verbindlich rechnet das CRM.
+      required:
+        - priceListName
+        - period
+      properties:
+        priceListName:
+          type: string
+          description: Name der Preisliste.
+        period:
+          $ref: '#/components/schemas/PriceListPeriod'
+        discountPercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Abschlag des Rechnungsempfängers in Prozent; fehlt ohne Abschlag.
+        vat:
+          $ref: '#/components/schemas/InvoiceVat'
     MyVisitJob:
       type: object
-      description: Auftrag zum Einsatz, ohne Kunden-, Preis- und Rechnungsdaten.
+      description: Auftrag zum Einsatz, ohne Kunden- und Rechnungsdaten.
       additionalProperties: false
       required:
         - id

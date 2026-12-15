@@ -24,3 +24,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0016](0016-techniker-app-projekt-und-signatur.md)   | Techniker-App: Projekt, Netzwerk-Code und Signatur  | Angenommen, teilweise ersetzt durch 0018 |
 | [0017](0017-anmeldung-techniker-app.md)              | Anmeldung der Techniker-App                         | Angenommen                               |
 | [0018](0018-app-vertraegt-neue-felder.md)            | Die Techniker-App verträgt neue Felder in Antworten | Angenommen                               |
+| [0019](0019-app-rechnet-preise.md)                   | Die Techniker-App rechnet Preise ohne Netz          | Angenommen                               |

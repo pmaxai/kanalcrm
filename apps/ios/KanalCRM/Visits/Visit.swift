@@ -2,7 +2,7 @@ import Foundation
 import KanalAPI
 
 /// Ein Einsatz, wie ihn die App anzeigt und auf dem Gerät ablegt. Enthält nur, was vor Ort
-/// gebraucht wird; Kunden-, Preis- und Rechnungsdaten liefert `GET /api/my-visits` nicht.
+/// gebraucht wird, dazu die Preise; Kunden- und Rechnungsdaten liefert `GET /api/my-visits` nicht.
 struct Visit: Codable, Hashable, Identifiable, Sendable {
     struct Address: Codable, Hashable, Sendable {
         var street: String
@@ -45,6 +45,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var enRouteAt: Date?
     var onSiteAt: Date?
     var completedAt: Date?
+    /// Preise, die für den Einsatz gelten; fehlen, wenn das CRM keinen Preisstand kennt.
+    var prices: VisitPrices?
 }
 
 /// Schritte der Statusmeldung, nur vorwärts.
@@ -111,7 +113,8 @@ extension Visit {
             progress: ProgressStep(rawValue: visit.progress.state.rawValue),
             enRouteAt: visit.progress.enRoute?.at,
             onSiteAt: visit.progress.onSite?.at,
-            completedAt: visit.progress.completed?.at
+            completedAt: visit.progress.completed?.at,
+            prices: visit.prices.map { VisitPrices($0) }
         )
     }
 

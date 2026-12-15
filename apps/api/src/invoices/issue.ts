@@ -7,6 +7,7 @@ import { billingForInvoice, invoiceOfVisit } from '../billing/routes.js';
 import type { CustomerTable, Database, InvoiceTable, LegalEntityTable } from '../db/schema.js';
 import { issueInvoiceNumber } from '../legal-entities/invoice-numbers.js';
 import { checkSmallBusinessLimit } from '../vat/small-business-limit.js';
+import { STANDARD_VAT_PERCENT, vatOf, vatStatusOn } from '../vat/status.js';
 import { insuranceForInvoice } from '../insurers/routes.js';
 import { queueInvoiceMail } from '../mail/invoice-mail.js';
 import { activeHolds } from '../dunning/holds.js';
@@ -22,14 +23,7 @@ type InvoiceParty = components['schemas']['InvoiceParty'];
 type InvoiceSeller = components['schemas']['InvoiceSeller'];
 type LineItem = components['schemas']['LineItem'];
 type InvoiceSection = components['schemas']['InvoiceSection'];
-type InvoiceVat = components['schemas']['InvoiceVat'];
 type Db = Kysely<Database> | Transaction<Database>;
-
-/** Austrian standard rate; reduced rates do not apply to drain cleaning. */
-export const STANDARD_VAT_PERCENT = 20;
-/** Wording of the WKO template for small businesses (Stand Mai 2025). */
-export const SMALL_BUSINESS_NOTE =
-  'Umsatzsteuerbefreit – Kleinunternehmer gem. § 6 Abs. 1 Z 27 UStG';
 
 const SALUTATIONS: Record<string, string> = { ms: 'Frau', mr: 'Herr' };
 
@@ -77,25 +71,6 @@ export function sellerOf(entity: Selectable<LegalEntityTable>): InvoiceSeller {
     companyRegisterNumber: entity.company_register_number,
     companyRegisterCourt: entity.company_register_court,
   }) as InvoiceSeller;
-}
-
-/** VAT as the invoice shows it, by the legal entity's status on the service date. */
-export function vatOf(status: string): InvoiceVat {
-  return (
-    status === 'small_business'
-      ? { status, ratePercent: 0, note: SMALL_BUSINESS_NOTE }
-      : { status, ratePercent: STANDARD_VAT_PERCENT }
-  ) as InvoiceVat;
-}
-
-/** VAT status of a legal entity on a day, if one is recorded. */
-export async function vatStatusOn(db: Db, legalEntityId: string, day: string) {
-  const periods = await db
-    .selectFrom('vat_period')
-    .select(['valid_from as validFrom', 'status'])
-    .where('legal_entity_id', '=', legalEntityId)
-    .execute();
-  return validOn(periods, day)?.status;
 }
 
 /** Bank account of a legal entity on the issue date, as the invoice shows it. */

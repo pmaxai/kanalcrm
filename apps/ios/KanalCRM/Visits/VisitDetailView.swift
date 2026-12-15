@@ -72,6 +72,10 @@ struct VisitDetailView: View {
                 LongText(title: "Problem", text: visit.problem)
             }
 
+            if let prices = visit.prices {
+                PricesSection(prices: prices)
+            }
+
             Section("Besetzung") {
                 ForEach(Array(visit.crew.enumerated()), id: \.offset) { _, name in
                     LabeledContent(name, value: name == visit.leadTechnician ? "Einsatzleiter" : "")
