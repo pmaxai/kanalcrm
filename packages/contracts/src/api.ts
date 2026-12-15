@@ -3429,9 +3429,10 @@ export interface components {
             suggestedDistanceKm?: number;
             /**
              * @description Ob Rechnungen mit freien Positionen in den Prüfkorb gehen (Prüfregel eingeschaltet), damit die
-             *     App es beim Erfassen sagen kann.
+             *     App es beim Erfassen sagen kann. Immer gesetzt; im Vertrag optional, damit eine neuere App
+             *     auch mit einem älteren Server läuft.
              */
-            customItemsReviewed: boolean;
+            customItemsReviewed?: boolean;
             /** @description Steigt mit jeder Änderung des Einsatzes. */
             version: number;
             job: components["schemas"]["MyVisitJob"];
