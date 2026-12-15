@@ -12,3 +12,5 @@ filter:
     - getMe
     - listMyVisits
     - reportVisitProgress
+    - getVisitBilling
+    - recordVisitBilling

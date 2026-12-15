@@ -80,8 +80,8 @@ struct AccountView: View {
         guard pendingReports > 0 else { return base }
         let lost =
             pendingReports == 1
-            ? "Eine Statusmeldung ist noch nicht beim CRM und geht verloren."
-            : "\(pendingReports) Statusmeldungen sind noch nicht beim CRM und gehen verloren."
+            ? "Eine Statusmeldung oder Abrechnung ist noch nicht beim CRM und geht verloren."
+            : "\(pendingReports) Statusmeldungen oder Abrechnungen sind noch nicht beim CRM und gehen verloren."
         return "\(lost) \(base)"
     }
 

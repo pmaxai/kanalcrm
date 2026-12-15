@@ -6571,6 +6571,7 @@ components:
         - leadTechnician
         - job
         - progress
+        - customItemsReviewed
         - version
       properties:
         id:
@@ -6602,12 +6603,70 @@ components:
           $ref: '#/components/schemas/VisitProgress'
         prices:
           $ref: '#/components/schemas/VisitPrices'
+        billing:
+          $ref: '#/components/schemas/MyVisitBilling'
+        suggestedDistanceKm:
+          type: integer
+          minimum: 0
+          description: |
+            Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
+            Abrechnung; fehlt ohne solchen Einsatz.
+        customItemsReviewed:
+          type: boolean
+          description: |
+            Ob Rechnungen mit freien Positionen in den Prüfkorb gehen (Prüfregel eingeschaltet), damit die
+            App es beim Erfassen sagen kann.
         version:
           type: integer
           minimum: 1
           description: Steigt mit jeder Änderung des Einsatzes.
         job:
           $ref: '#/components/schemas/MyVisitJob'
+    MyVisitBilling:
+      type: object
+      additionalProperties: false
+      description: |
+        Erfasste Abrechnung des Einsatzes, wie das CRM sie berechnet; fehlt, solange keine erfasst ist.
+        Beträge in Cent ohne Umsatzsteuer.
+      required:
+        - workStartedAt
+        - workEndedAt
+        - outcome
+        - distanceKm
+        - customItems
+        - lineItems
+        - netTotalCents
+        - locked
+      properties:
+        workStartedAt:
+          type: string
+          format: date-time
+          description: Arbeitsbeginn vor Ort (UTC).
+        workEndedAt:
+          type: string
+          format: date-time
+          description: Arbeitsende vor Ort (UTC).
+        outcome:
+          $ref: '#/components/schemas/VisitOutcome'
+        distanceKm:
+          type: integer
+          description: Kilometer der einfachen Strecke ab Moosbrunn.
+        customItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomLineItem'
+        lineItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItem'
+        netTotalCents:
+          type: integer
+          description: Nettogesamtbetrag einschließlich Zuschlag und Abschlag.
+        locked:
+          type: boolean
+          description: |
+            Es gibt eine Rechnung oder der Auftrag ist verrechnet; ändern lässt sich die Abrechnung nicht
+            mehr.
     VisitPrices:
       type: object
       additionalProperties: false

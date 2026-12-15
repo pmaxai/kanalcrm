@@ -171,3 +171,124 @@ struct VisitPricesTests {
         #expect(result.grossTotalCents == 20017)
     }
 }
+
+struct BillingFormTests {
+    private func visit(suggested: Int? = 27) -> Visit {
+        Visit(
+            id: "00000000-0000-4000-8000-000000000001",
+            plannedStart: instant("2026-12-15T09:00:00Z"),
+            plannedEnd: instant("2026-12-15T10:30:00Z"),
+            crew: ["Anna Technikerin"],
+            leadTechnician: "Anna Technikerin",
+            jobNumber: "A-2026-0042",
+            jobStatus: "in_progress",
+            problemArea: "kitchen",
+            problem: "Abfluss verstopft",
+            urgency: "normal",
+            propertyName: "Probeweg 7, 2485 Testdorf",
+            address: Visit.Address(street: "Probeweg 7", postalCode: "2485", city: "Testdorf", country: "AT"),
+            suggestedDistanceKm: suggested
+        )
+    }
+
+    @Test func startsFromOnSiteAndCompletedWithTheSuggestedKilometres() throws {
+        let onSite = instant("2026-12-15T09:05:00Z")
+        let completed = instant("2026-12-15T09:52:00Z")
+        let form = BillingForm(
+            facts: nil, visit: visit(), onSite: onSite, completed: completed, now: instant("2026-12-15T11:00:00Z"))
+        #expect(form.outcome == .success)
+        #expect(form.start == onSite)
+        #expect(form.end == completed)
+        #expect(form.distance == "27")
+        #expect(form.distanceHint == "Vorschlag aus dem letzten Einsatz an diesem Objekt.")
+        let facts = try #require(form.validated().facts)
+        #expect(facts.distanceKm == 27)
+        #expect(facts.customItems.isEmpty)
+    }
+
+    @Test func withoutCompletionTheWorkEndsNowButNeverBeforeItStarts() {
+        let onSite = instant("2026-12-15T09:05:00Z")
+        let running = BillingForm(
+            facts: nil, visit: visit(suggested: nil), onSite: onSite, completed: nil,
+            now: instant("2026-12-15T09:40:00Z"))
+        #expect(running.end == instant("2026-12-15T09:40:00Z"))
+        #expect(running.distance.isEmpty)
+        #expect(running.distanceHint == nil)
+        #expect(running.validated().problems[.distance] == "Bitte die Kilometer angeben.")
+
+        let early = BillingForm(
+            facts: nil, visit: visit(), onSite: nil, completed: nil, now: instant("2026-12-15T08:00:00Z"))
+        #expect(early.start == instant("2026-12-15T09:00:00Z"))
+        #expect(early.end == early.start)
+    }
+
+    @Test func showsWhatWasRecorded() {
+        let facts = BillingFacts(
+            workStartedAt: instant("2026-12-15T09:00:00Z"), workEndedAt: instant("2026-12-15T09:45:00Z"),
+            outcome: .noSuccess, distanceKm: 12,
+            customItems: [CustomItem(description: "Entsorgung", quantity: 2, unitPriceCents: 123450)])
+        let form = BillingForm(facts: facts, visit: visit(), onSite: nil, completed: nil, now: Date())
+        #expect(form.outcome == .noSuccess)
+        #expect(form.distance == "12")
+        #expect(form.distanceHint == nil)
+        #expect(form.items.map(\.price) == ["1.234,50"])
+        #expect(form.items.map(\.quantity) == ["2"])
+        #expect(form.validated().facts == facts)
+    }
+
+    @Test func checksLikeTheCRM() {
+        var form = BillingForm(
+            facts: nil, visit: visit(), onSite: instant("2026-12-15T09:00:00Z"),
+            completed: instant("2026-12-15T08:59:00Z"), now: Date())
+        form.end = instant("2026-12-15T08:59:00Z")
+        form.distance = "12,5"
+        var item = BillingForm.Item()
+        item.description = "  "
+        item.quantity = "0"
+        item.price = "12.50"
+        form.items = [item]
+        let result = form.validated()
+        #expect(result.facts == nil)
+        #expect(result.problems[.end] == "Das Arbeitsende muss nach dem Arbeitsbeginn liegen.")
+        #expect(result.problems[.distance] == "Bitte ganze Kilometer angeben.")
+        #expect(result.problems[.text(item.id)] == "Bitte ausfüllen.")
+        #expect(result.problems[.quantity(item.id)] == "Mindestens 1.")
+        #expect(result.problems[.price(item.id)] == "Bitte einen Betrag wie 12,90 angeben.")
+
+        form.end = instant("2026-12-16T09:01:00Z")
+        form.distance = "1001"
+        #expect(form.validated().problems[.end]?.hasPrefix("Höchstens 24 Stunden") == true)
+        #expect(form.validated().problems[.distance] == "Höchstens 1000 km.")
+
+        form.end = instant("2026-12-15T09:45:00Z")
+        form.distance = " 27 "
+        form.items[0].description = "  Rohrstück DN 100 "
+        form.items[0].quantity = "2"
+        form.items[0].price = "12,90 €"
+        let facts = form.validated().facts
+        #expect(facts?.distanceKm == 27)
+        #expect(facts?.customItems == [CustomItem(description: "Rohrstück DN 100", quantity: 2, unitPriceCents: 1290)])
+    }
+
+    @Test func readsAmountsTheAustrianWay() {
+        #expect(Money.cents(from: "185") == 18500)
+        #expect(Money.cents(from: "185,5") == 18550)
+        #expect(Money.cents(from: "1.234,50") == 123450)
+        #expect(Money.cents(from: "1.234") == 123400)
+        #expect(Money.cents(from: "12,90 €") == 1290)
+        #expect(Money.cents(from: "12.50") == nil)
+        #expect(Money.cents(from: "1.2345") == nil)
+        #expect(Money.cents(from: "12,") == nil)
+        #expect(Money.cents(from: "") == nil)
+        #expect(Money.cents(from: "-5") == nil)
+        #expect(Money.input(1290) == "12,90")
+    }
+
+    @Test func summarisesABillingToCompareIt() {
+        let facts = BillingFacts(
+            workStartedAt: instant("2026-12-15T09:00:00Z"), workEndedAt: instant("2026-12-15T09:45:00Z"),
+            outcome: .success, distanceKm: 27,
+            customItems: [CustomItem(description: "Rohrstück", quantity: 1, unitPriceCents: 1290)])
+        #expect(facts.summary == "Erfolg · 15.12.2026, 10:00–10:45 · 27 km · 1 freie Position")
+    }
+}

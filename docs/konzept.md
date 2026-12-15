@@ -208,7 +208,7 @@ Die App führt den Techniker von der Benachrichtigung bis zum Abschluss durch de
 1. Grundgerüst (umgesetzt): Adresse des CRM aus der App-Konfiguration von Mosyle oder einmal eingegeben, Verbindungsprüfung, Build und Upload zu TestFlight durch die CI.
 2. Anmeldung mit dem Firmenkonto und Face ID (umgesetzt, [ADR 0017](adr/0017-anmeldung-techniker-app.md)).
 3. Eigene Einsätze von heute und den nächsten 7 Tagen, auch ohne Netz (umgesetzt).
-4. Status und Abrechnung: unterwegs, vor Ort, Positionen und Abschluss mit Rechnung. Umgesetzt sind die Statusmeldungen: Die App schickt sie, nach einem Funkloch der Reihe nach mit der ursprünglichen Uhrzeit; Disposition und Auftragskarte zeigen sie, „vor Ort“ und „abgeschlossen“ setzen die Arbeitszeit und den Auftragsstatus. Die App zeigt im Einsatz die Preise, auch ohne Netz.
+4. Status und Abrechnung: unterwegs, vor Ort, Positionen und Abschluss mit Rechnung. Umgesetzt sind die Statusmeldungen: Die App schickt sie, nach einem Funkloch der Reihe nach mit der ursprünglichen Uhrzeit; Disposition und Auftragskarte zeigen sie, „vor Ort“ und „abgeschlossen“ setzen die Arbeitszeit und den Auftragsstatus. Die App zeigt im Einsatz die Preise, auch ohne Netz. Der Techniker erfasst die Abrechnung in der App; ohne Netz rechnet die App die Summe selbst und schickt die Abrechnung später, vor einem danach gemeldeten Abschluss. Hat das Büro inzwischen etwas anderes erfasst, zeigt die App beide Fassungen, und der Techniker entscheidet.
 5. Fotos, Videos, Bericht, Unterschrift und Schadensbericht.
 
 Zuerst nur für iPhone ab iOS 26. Bis Push-Nachrichten kommen, lädt die App neue Einsätze beim Öffnen und beim Herunterziehen. Testversionen gehen über TestFlight zuerst nur an den Product Owner, später an die Techniker.

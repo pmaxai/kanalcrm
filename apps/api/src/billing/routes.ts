@@ -24,7 +24,7 @@ interface User {
 
 const DAY = 24 * 60 * 60_000;
 /** Billing can no longer change once the job is invoiced or cancelled. */
-const LOCKED_JOB = ['invoiced', 'cancelled'];
+export const LOCKED_JOB = ['invoiced', 'cancelled'];
 
 const instant = z.iso
   .datetime({ offset: true, error: 'Bitte einen Zeitpunkt angeben.' })
@@ -153,6 +153,12 @@ export async function invoiceOfVisit(db: Db, visitId: string) {
       issueDate: row.issue_date,
     }) as NonNullable<VisitBilling['invoice']>)
   );
+}
+
+/** Billing of a visit as `GET /visits/{visitId}/billing` shows it, without the access rules. */
+export async function billingOfVisit(db: Db, visitId: string) {
+  const visit = await selectVisit(db, visitId);
+  return visit && loadBilling(db, visit);
 }
 
 /** Billing of a visit for issuing an invoice, without the access rules of the endpoints. */

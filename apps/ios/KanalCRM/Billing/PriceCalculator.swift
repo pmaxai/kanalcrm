@@ -13,12 +13,19 @@ struct CustomItem: Codable, Hashable, Sendable {
 }
 
 /// Was der Techniker zur Abrechnung erfasst.
-struct BillingFacts: Hashable, Sendable {
+struct BillingFacts: Codable, Hashable, Sendable {
     var workStartedAt: Date
     var workEndedAt: Date
     var outcome: VisitOutcome
     var distanceKm: Int
     var customItems: [CustomItem]
+
+    /// Gleich bis auf die Millisekunde, so genau, wie das CRM Zeitpunkte speichert.
+    func matches(_ other: BillingFacts) -> Bool {
+        func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+        return ms(workStartedAt) == ms(other.workStartedAt) && ms(workEndedAt) == ms(other.workEndedAt)
+            && outcome == other.outcome && distanceKm == other.distanceKm && customItems == other.customItems
+    }
 }
 
 struct LineItem: Codable, Hashable, Sendable {

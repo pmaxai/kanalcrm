@@ -47,6 +47,12 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var completedAt: Date?
     /// Preise, die für den Einsatz gelten; fehlen, wenn das CRM keinen Preisstand kennt.
     var prices: VisitPrices?
+    /// Abrechnung laut CRM; fehlt, solange keine erfasst ist.
+    var billing: RecordedBilling?
+    /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt.
+    var suggestedDistanceKm: Int?
+    /// Ob Rechnungen mit freien Positionen in den Prüfkorb gehen; ältere Ablagen kennen das nicht.
+    var customItemsReviewed: Bool?
 }
 
 /// Schritte der Statusmeldung, nur vorwärts.
@@ -114,7 +120,10 @@ extension Visit {
             enRouteAt: visit.progress.enRoute?.at,
             onSiteAt: visit.progress.onSite?.at,
             completedAt: visit.progress.completed?.at,
-            prices: visit.prices.map { VisitPrices($0) }
+            prices: visit.prices.map { VisitPrices($0) },
+            billing: visit.billing.map { RecordedBilling($0) },
+            suggestedDistanceKm: visit.suggestedDistanceKm,
+            customItemsReviewed: visit.customItemsReviewed
         )
     }
 

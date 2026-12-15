@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Ein Einsatz mit allem für vor Ort. Die Adresse öffnet Apple Karten, die Telefonnummer ruft an.
-/// Oben stehen die Statusmeldungen: unterwegs, vor Ort, abschließen.
+/// Oben stehen die Statusmeldungen (unterwegs, vor Ort, abschließen) und die Abrechnung.
 struct VisitDetailView: View {
     /// Der Einsatz, wie er beim Öffnen war; angezeigt wird der aktuelle Stand aus dem Modell.
     let initial: Visit
@@ -10,6 +10,7 @@ struct VisitDetailView: View {
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
     @State private var confirmsCompletion = false
+    @State private var editsBilling = false
 
     init(visit: Visit, model: VisitsModel) {
         initial = visit
@@ -23,6 +24,7 @@ struct VisitDetailView: View {
     var body: some View {
         Form {
             statusSection
+            billingSection
 
             Section("Termin") {
                 LabeledContent("Datum", value: Vienna.date(visit.plannedStart))
@@ -90,6 +92,51 @@ struct VisitDetailView: View {
             }
         } message: {
             Text("Die Arbeitszeit endet jetzt. Danach lässt sich der Status nicht mehr zurücknehmen.")
+        }
+        .sheet(isPresented: $editsBilling) {
+            BillingView(visit: visit, model: model)
+                .environment(session)
+        }
+    }
+
+    private var billingSection: some View {
+        Section("Abrechnung") {
+            if let conflict = model.billingConflict(for: visit) {
+                Label("Das Büro hat die Abrechnung inzwischen geändert.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                LongText(title: "Im CRM", text: conflict.office?.facts.summary ?? "Keine Abrechnung")
+                LongText(title: "Deine", text: conflict.mine.summary)
+                Button("Meine Abrechnung senden") {
+                    let current = visit
+                    Task {
+                        await model.keepMyBilling(for: current, using: session.apiClient())
+                    }
+                }
+                Button("Die aus dem CRM übernehmen") {
+                    model.takeOfficeBilling(for: visit)
+                }
+            }
+            if let rejection = model.billingRejection(for: visit) {
+                Label(rejection.message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Button("Verstanden") {
+                    model.dismissBillingRejection(for: visit)
+                }
+            }
+            if let text = model.billingText(for: visit) {
+                Text(text)
+            } else if model.billingConflict(for: visit) == nil {
+                Text("Noch nicht erfasst.")
+                    .foregroundStyle(.secondary)
+            }
+            if visit.billing?.locked != true {
+                Button(
+                    model.billingFacts(for: visit) == nil ? "Abrechnung erfassen" : "Abrechnung ändern",
+                    systemImage: "eurosign.circle"
+                ) {
+                    editsBilling = true
+                }
+            }
         }
     }
 
