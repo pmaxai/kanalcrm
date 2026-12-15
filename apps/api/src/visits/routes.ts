@@ -57,7 +57,7 @@ const DAY = 24 * 60 * MINUTE;
 const instant = z.iso
   .datetime({ offset: true, error: 'Bitte einen Zeitpunkt angeben.' })
   .transform((value) => new Date(value));
-const scheduleQuery = z
+export const scheduleQuery = z
   .object({ from: instant, to: instant })
   .refine((range) => range.to > range.from, {
     path: ['to'],

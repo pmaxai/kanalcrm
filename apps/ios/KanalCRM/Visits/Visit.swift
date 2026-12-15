@@ -1,0 +1,128 @@
+import Foundation
+import KanalAPI
+
+/// Ein Einsatz, wie ihn die App anzeigt und auf dem Gerät ablegt. Enthält nur, was vor Ort
+/// gebraucht wird; Kunden-, Preis- und Rechnungsdaten liefert `GET /api/my-visits` nicht.
+struct Visit: Codable, Hashable, Identifiable, Sendable {
+    struct Address: Codable, Hashable, Sendable {
+        var street: String
+        var postalCode: String
+        var city: String
+        var country: String
+
+        /// „Probeweg 7, 2485 Testdorf“, bei Adressen außerhalb Österreichs mit Ländercode.
+        var singleLine: String {
+            let line = "\(street), \(postalCode) \(city)"
+            return country == "AT" ? line : "\(line), \(country)"
+        }
+    }
+
+    struct Contact: Codable, Hashable, Sendable {
+        var name: String
+        var phone: String?
+    }
+
+    var id: String
+    var plannedStart: Date
+    var plannedEnd: Date
+    var crew: [String]
+    var leadTechnician: String
+    /// Hinweis für die Techniker.
+    var notes: String?
+    var jobNumber: String
+    var jobStatus: String
+    var problemArea: String
+    /// Beschreibung des Problems aus dem Auftrag.
+    var problem: String
+    var urgency: String
+    var propertyName: String
+    var address: Address
+    var accessNotes: String?
+    var unit: String?
+    var siteContact: Contact?
+}
+
+extension Visit {
+    init(_ visit: Components.Schemas.MyVisit) {
+        let job = visit.job
+        self.init(
+            id: visit.id,
+            plannedStart: visit.plannedStart,
+            plannedEnd: visit.plannedEnd,
+            crew: visit.crew.map(\.displayName),
+            leadTechnician: visit.leadTechnician.displayName,
+            notes: visit.notes,
+            jobNumber: job.number,
+            jobStatus: job.status.rawValue,
+            problemArea: job.problemArea.rawValue,
+            problem: job.description,
+            urgency: job.urgency.rawValue,
+            propertyName: job.property.displayName,
+            address: Address(
+                street: job.property.address.street,
+                postalCode: job.property.address.postalCode,
+                city: job.property.address.city,
+                country: job.property.address.country
+            ),
+            accessNotes: job.property.accessNotes,
+            unit: job.unit?.displayName,
+            siteContact: job.siteContact.map { Contact(name: $0.name, phone: $0.phone) }
+        )
+    }
+
+    var isEmergency: Bool {
+        urgency == "emergency"
+    }
+
+    var urgencyLabel: String {
+        switch urgency {
+        case "emergency": "Notfall"
+        case "today": "Heute"
+        default: "Normal"
+        }
+    }
+
+    var problemAreaLabel: String {
+        switch problemArea {
+        case "kitchen": "Küche"
+        case "bathroom": "Bad"
+        case "toilet": "WC"
+        case "garden": "Garten"
+        default: "Sonstiges"
+        }
+    }
+
+    var jobStatusLabel: String {
+        switch jobStatus {
+        case "open": "Offen"
+        case "scheduled": "Geplant"
+        case "in_progress": "In Arbeit"
+        case "done": "Erledigt"
+        case "invoiced": "Verrechnet"
+        case "cancelled": "Storniert"
+        default: jobStatus
+        }
+    }
+
+    /// Objekt und Einheit in einer Zeile.
+    var place: String {
+        if let unit { "\(propertyName), \(unit)" } else { propertyName }
+    }
+}
+
+/// Links aus der App heraus: Navigation mit Apple Karten und Anruf.
+enum VisitLinks {
+    static func directions(to address: Visit.Address) -> URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "maps.apple.com"
+        components.path = "/"
+        components.queryItems = [URLQueryItem(name: "daddr", value: address.singleLine)]
+        return components.url
+    }
+
+    static func call(_ phone: String) -> URL? {
+        let number = phone.filter { $0 == "+" || $0.isASCII && $0.isNumber }
+        return number.isEmpty ? nil : URL(string: "tel:\(number)")
+    }
+}

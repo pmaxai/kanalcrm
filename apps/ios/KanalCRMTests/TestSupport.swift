@@ -74,12 +74,14 @@ final class FakeServer: HTTPSending, ClientTransport, @unchecked Sendable {
         baseURL: URL,
         operationID: String
     ) async throws -> (HTTPResponse, HTTPBody?) {
-        let path = (request.path ?? "").split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        let parts = (request.path ?? "").split(separator: "?", maxSplits: 1).map(String.init)
+        let path = parts.first ?? ""
+        let query = parts.count > 1 ? URLComponents(string: "?" + parts[1])?.queryItems : nil
         let reply = try respond(
             to: Request(
                 method: request.method.rawValue,
                 path: baseURL.path + path,
-                query: [:],
+                query: Self.fields(query),
                 form: [:],
                 authorization: request.headerFields[.authorization]
             ))

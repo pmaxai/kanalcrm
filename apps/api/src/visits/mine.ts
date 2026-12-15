@@ -1,0 +1,146 @@
+import type { FastifyInstance } from 'fastify';
+import { sql, type Kysely } from 'kysely';
+import type { components } from '@kanalcrm/contracts';
+import type { Database } from '../db/schema.js';
+import { sendProblem, type Problem } from '../problem.js';
+import { unitName } from '../properties/routes.js';
+import { present } from '../records.js';
+import { technicianRef } from '../technicians.js';
+import { parseOrReject } from '../validation.js';
+import { scheduleQuery } from './routes.js';
+
+type MyVisit = components['schemas']['MyVisit'];
+type MyVisitList = components['schemas']['MyVisitList'];
+
+const MINUTE = 60_000;
+
+/**
+ * Planned visits of one technician that fall into or reach into the range, with what is needed on
+ * site. Leaves out cancelled visits, visits of cancelled jobs, customer, price and invoice data.
+ */
+export async function loadMyVisits(
+  db: Kysely<Database>,
+  userId: string,
+  range: { from: Date; to: Date },
+): Promise<MyVisit[]> {
+  const rows = await db
+    .selectFrom('visit as v')
+    .innerJoin('visit_crew as mine', (join) =>
+      join.onRef('mine.visit_id', '=', 'v.id').on('mine.user_id', '=', userId),
+    )
+    .innerJoin('job as j', 'j.id', 'v.job_id')
+    .innerJoin('property as p', 'p.id', 'j.property_id')
+    .leftJoin('unit as u', 'u.id', 'j.unit_id')
+    .select([
+      'v.id',
+      'v.planned_start',
+      'v.duration_minutes',
+      'v.notes',
+      'v.version',
+      'j.id as job_id',
+      'j.number',
+      'j.status as job_status',
+      'j.problem_area',
+      'j.description',
+      'j.urgency',
+      'j.site_contact_name',
+      'j.site_contact_phone',
+      'p.id as property_id',
+      'p.display_name as property_name',
+      'p.street',
+      'p.postal_code',
+      'p.city',
+      'p.country',
+      'p.access_notes',
+      'u.id as unit_id',
+      'u.staircase',
+      'u.door',
+      'u.label as unit_label',
+    ])
+    .where('v.status', '=', 'planned')
+    .where('j.status', '<>', 'cancelled')
+    .where('v.planned_start', '<', range.to)
+    .where(sql<Date>`v.planned_start + v.duration_minutes * interval '1 minute'`, '>', range.from)
+    .orderBy('v.planned_start')
+    .orderBy('v.created_at')
+    .execute();
+  if (rows.length === 0) return [];
+
+  const crew = await db
+    .selectFrom('visit_crew as c')
+    .innerJoin('app_user as u', 'u.id', 'c.user_id')
+    .select(['c.visit_id', 'c.is_lead_technician', 'u.id', 'u.name', 'u.username'])
+    .where(
+      'c.visit_id',
+      'in',
+      rows.map((row) => row.id),
+    )
+    .orderBy('c.is_lead_technician', 'desc')
+    .orderBy(sql`coalesce(u.name, u.username)`)
+    .execute();
+
+  return rows.map((row) => {
+    const own = crew.filter((member) => member.visit_id === row.id);
+    const lead = own.find((member) => member.is_lead_technician) ?? own[0];
+    return present({
+      id: row.id,
+      plannedStart: row.planned_start.toISOString(),
+      plannedEnd: new Date(
+        row.planned_start.getTime() + row.duration_minutes * MINUTE,
+      ).toISOString(),
+      durationMinutes: row.duration_minutes,
+      crew: own.map(technicianRef),
+      leadTechnician: lead ? technicianRef(lead) : undefined,
+      notes: row.notes,
+      version: row.version,
+      job: present({
+        id: row.job_id,
+        number: row.number,
+        status: row.job_status,
+        problemArea: row.problem_area,
+        description: row.description,
+        urgency: row.urgency,
+        property: present({
+          id: row.property_id,
+          displayName: row.property_name,
+          address: {
+            street: row.street,
+            postalCode: row.postal_code,
+            city: row.city,
+            country: row.country,
+          },
+          accessNotes: row.access_notes,
+        }),
+        unit: row.unit_id
+          ? {
+              id: row.unit_id,
+              displayName: unitName({
+                staircase: row.staircase,
+                door: row.door,
+                label: row.unit_label,
+              }),
+            }
+          : undefined,
+        siteContact: row.site_contact_name
+          ? present({ name: row.site_contact_name, phone: row.site_contact_phone })
+          : undefined,
+      }),
+    }) as MyVisit;
+  });
+}
+
+export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
+  const { db } = deps;
+
+  app.get<{ Reply: MyVisitList | Problem }>(
+    '/my-visits',
+    { config: { roles: ['technician'] } },
+    async (request, reply) => {
+      const query = parseOrReject(scheduleQuery, request.query, reply);
+      if (!query) return reply;
+      const user = request.currentUser;
+      if (!user) return sendProblem(reply, 403, 'Keine Berechtigung');
+      return { items: await loadMyVisits(db, user.id, query) };
+    },
+  );
+}

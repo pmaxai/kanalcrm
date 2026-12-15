@@ -480,4 +480,158 @@ describe('teams and visits', () => {
       expect(all.items).toHaveLength(3);
     });
   });
+
+  describe('Meine Einsätze (Techniker-App)', () => {
+    const mine = (from: string, to: string, who: 'technician' | 'dispatcher' = 'technician') =>
+      as(who, 'GET', `/my-visits?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    type MyVisit = {
+      id: string;
+      plannedStart: string;
+      plannedEnd: string;
+      crew: { displayName: string }[];
+      leadTechnician: { id: string };
+      notes?: string;
+      job: Record<string, unknown> & {
+        id: string;
+        number: string;
+        property: { displayName: string; accessNotes?: string; address: { street: string } };
+        unit?: { displayName: string };
+        siteContact?: { name: string; phone?: string; email?: string };
+      };
+    };
+    const items = async (from: string, to: string) =>
+      ((await mine(from, to)).json() as { items: MyVisit[] }).items;
+
+    it('zeigt dem Techniker nur seine geplanten Einsätze mit allem für vor Ort', async () => {
+      const property = (
+        await as('dispatcher', 'POST', '/properties', {
+          address: { ...address, street: 'Probeweg 7' },
+          accessNotes: 'Schlüssel liegt beim Hausbesorger, Top 1',
+          notes: 'Intern: Verwaltung zahlt spät',
+          units: [{ staircase: '2', door: '5' }],
+        })
+      ).json() as { id: string; units: { id: string }[] };
+      const withSite = (
+        await as('dispatcher', 'POST', '/jobs', {
+          ...jobBody,
+          propertyId: property.id,
+          unitId: property.units[0]?.id,
+          siteContact: {
+            name: 'Frau Testerin',
+            phone: '+436641234567',
+            email: 'testerin@example.test',
+          },
+          urgency: 'emergency',
+          notes: 'Intern: Kunde zahlt bar',
+        })
+      ).json() as { id: string; number: string };
+      const plain = await newJob();
+      const othersOnly = await newJob();
+      const cancelledJob = await newJob();
+
+      const own = { crewIds: [tech.technician, tech.anna], leadTechnicianId: tech.anna };
+      const late = (
+        await plan(withSite.id, visit({ ...own, plannedStart: '2026-12-14T13:00:00Z' }))
+      ).json() as { id: string };
+      const early = (
+        await plan(plain, visit({ ...own, plannedStart: '2026-12-14T07:00:00Z', notes: undefined }))
+      ).json() as { id: string };
+      await plan(othersOnly, visit({ plannedStart: '2026-12-14T09:00:00Z' }));
+      const called = (
+        await plan(plain, visit({ ...own, plannedStart: '2026-12-14T10:00:00Z' }))
+      ).json() as { id: string };
+      await as('dispatcher', 'POST', `/visits/${called.id}/cancel`, {});
+      await plan(cancelledJob, visit({ ...own, plannedStart: '2026-12-14T11:00:00Z' }));
+      await as('dispatcher', 'POST', `/jobs/${cancelledJob}/status`, {
+        status: 'cancelled',
+        reason: 'Kunde hat abgesagt',
+      });
+      await plan(plain, visit({ ...own, plannedStart: '2026-12-16T07:00:00Z' }));
+
+      const response = await mine('2026-12-13T23:00:00Z', '2026-12-14T23:00:00Z');
+      expect(response.statusCode).toBe(200);
+      expectMatchesContract('/my-visits', 'get', response);
+      const list = (response.json() as { items: MyVisit[] }).items;
+      expect(list.map((item) => item.id)).toEqual([early.id, late.id]);
+
+      const site = list[1];
+      expect(site?.plannedEnd).toBe('2026-12-14T14:30:00.000Z');
+      expect(site?.crew.map((member) => member.displayName)).toEqual([
+        'Anna Technikerin',
+        'techniker',
+      ]);
+      expect(site?.leadTechnician.id).toBe(tech.anna);
+      expect(site?.notes).toBe('Schlüssel beim Hausbesorger');
+      expect(site?.job).toMatchObject({
+        id: withSite.id,
+        number: withSite.number,
+        status: 'scheduled',
+        problemArea: 'kitchen',
+        description: 'Abfluss verstopft',
+        urgency: 'emergency',
+        property: {
+          id: property.id,
+          address: { street: 'Probeweg 7', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+          accessNotes: 'Schlüssel liegt beim Hausbesorger, Top 1',
+        },
+        unit: { id: property.units[0]?.id, displayName: 'Stiege 2, Top 5' },
+        siteContact: { name: 'Frau Testerin', phone: '+436641234567' },
+      });
+      // Nur was vor Ort gebraucht wird: keine Kunden, keine internen Notizen, keine E-Mail-Adresse.
+      for (const key of [
+        'client',
+        'billTo',
+        'legalEntity',
+        'notes',
+        'channel',
+        'purchaseOrderNumber',
+      ]) {
+        expect(site?.job).not.toHaveProperty(key);
+      }
+      expect(site?.job.property).not.toHaveProperty('notes');
+      expect(JSON.stringify(response.json())).not.toContain('Intern:');
+      expect(site?.job.siteContact?.email).toBeUndefined();
+      expect(list[0]?.notes).toBeUndefined();
+    });
+
+    it('nimmt Einsätze mit, die in den Zeitraum hineinreichen', async () => {
+      const job = await newJob();
+      const night = (
+        await plan(
+          job,
+          visit({
+            plannedStart: '2026-12-13T22:00:00Z',
+            durationMinutes: 120,
+            crewIds: [tech.technician],
+            leadTechnicianId: tech.technician,
+          }),
+        )
+      ).json() as { id: string };
+      expect(
+        (await items('2026-12-13T23:00:00Z', '2026-12-14T23:00:00Z')).map((v) => v.id),
+      ).toEqual([night.id]);
+      expect(await items('2026-12-14T00:00:00Z', '2026-12-14T23:00:00Z')).toEqual([]);
+    });
+
+    it('ist nur für Techniker und verlangt einen Zeitraum von höchstens 15 Tagen', async () => {
+      expect(
+        (await mine('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'dispatcher')).statusCode,
+      ).toBe(403);
+      expect(
+        (
+          await as(
+            'accounting',
+            'GET',
+            '/my-visits?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z',
+          )
+        ).statusCode,
+      ).toBe(403);
+      const reversed = await mine('2026-12-15T00:00:00Z', '2026-12-14T00:00:00Z');
+      expect(reversed.statusCode).toBe(400);
+      expect(pointers(reversed)).toEqual(['/to']);
+      expect((await mine('2026-12-01T00:00:00Z', '2026-12-17T00:00:00Z')).statusCode).toBe(400);
+      expect((await mine('2026-12-01T00:00:00Z', '2026-12-16T00:00:00Z')).statusCode).toBe(200);
+      expect((await as('technician', 'GET', '/my-visits')).statusCode).toBe(400);
+    });
+  });
 });

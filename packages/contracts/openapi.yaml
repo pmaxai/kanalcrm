@@ -1647,6 +1647,47 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /my-visits:
+    get:
+      tags:
+        - visits
+      operationId: listMyVisits
+      summary: Meine Einsätze
+      description: |
+        Für die Techniker-App: geplante Einsätze, in deren Besetzung der angemeldete Benutzer ist und
+        die in den Zeitraum fallen oder hineinreichen, nach Beginn sortiert. Abgesagte Einsätze und
+        Einsätze stornierter Aufträge fehlen. Je Einsatz kommt, was vor Ort gebraucht wird, ohne Kunden-,
+        Preis- und Rechnungsdaten und ohne interne Notizen. Höchstens 15 Tage auf einmal.
+      x-roles:
+        - technician
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Beginn des Zeitraums (einschließlich).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Ende des Zeitraums (ausschließlich).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Die eigenen Einsätze nach Beginn sortiert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyVisitList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /visits/{visitId}:
     put:
       tags:
@@ -6392,6 +6433,117 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Visit'
+    MyVisitList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyVisit'
+    MyVisit:
+      type: object
+      description: Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird.
+      additionalProperties: false
+      required:
+        - id
+        - plannedStart
+        - plannedEnd
+        - durationMinutes
+        - crew
+        - leadTechnician
+        - job
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Einsatzes.
+        plannedStart:
+          type: string
+          format: date-time
+          description: Geplanter Beginn (UTC).
+        plannedEnd:
+          type: string
+          format: date-time
+          description: Geplantes Ende (UTC).
+        durationMinutes:
+          type: integer
+          description: Dauer in Minuten.
+        crew:
+          type: array
+          description: Besetzung, der Einsatzleiter zuerst.
+          items:
+            $ref: '#/components/schemas/TechnicianRef'
+        leadTechnician:
+          $ref: '#/components/schemas/TechnicianRef'
+        notes:
+          type: string
+          description: Hinweis für die Techniker.
+        version:
+          type: integer
+          minimum: 1
+          description: Steigt mit jeder Änderung des Einsatzes.
+        job:
+          $ref: '#/components/schemas/MyVisitJob'
+    MyVisitJob:
+      type: object
+      description: Auftrag zum Einsatz, ohne Kunden-, Preis- und Rechnungsdaten.
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - status
+        - problemArea
+        - description
+        - urgency
+        - property
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Auftrags.
+        number:
+          type: string
+          description: Auftragsnummer, z. B. `A-2026-0001`.
+        status:
+          $ref: '#/components/schemas/JobStatus'
+        problemArea:
+          $ref: '#/components/schemas/ProblemArea'
+        description:
+          type: string
+          description: Beschreibung des Problems.
+        urgency:
+          $ref: '#/components/schemas/Urgency'
+        property:
+          $ref: '#/components/schemas/SiteProperty'
+        unit:
+          $ref: '#/components/schemas/UnitRef'
+        siteContact:
+          $ref: '#/components/schemas/SiteContact'
+    SiteProperty:
+      type: object
+      description: Objekt eines Einsatzes mit Zugangshinweisen.
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+        - address
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung des Objekts.
+        displayName:
+          type: string
+          description: Bezeichnung, sonst die Adresse.
+        address:
+          $ref: '#/components/schemas/Address'
+        accessNotes:
+          type: string
+          description: Zugangshinweise, z. B. wo der Schlüssel liegt.
     Problem:
       type: object
       description: Fehlerbeschreibung nach RFC 9457.
