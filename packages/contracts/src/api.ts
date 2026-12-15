@@ -855,6 +855,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Status melden
+         * @description Für die Techniker-App: Ein Techniker der Besetzung meldet „unterwegs“, „vor Ort“ oder
+         *     „abgeschlossen“ mit dem Zeitpunkt am Gerät. Es geht nur vorwärts, Schritte dürfen fehlen;
+         *     dieselbe Meldung noch einmal ändert nichts und gibt 200, damit die App Meldungen nach einem
+         *     Funkloch gefahrlos nachschicken kann. Der Zeitpunkt darf höchstens 5 Minuten in der Zukunft
+         *     und nicht vor der vorigen Meldung liegen. „Vor Ort“ setzt den Arbeitsbeginn der Abrechnung,
+         *     „abgeschlossen“ das Arbeitsende, sofern sie noch fehlen. Ein geplanter Auftrag geht bei
+         *     „vor Ort“ auf „In Arbeit“ und bei „abgeschlossen“ ohne weiteren offenen Einsatz auf
+         *     „Erledigt“. Abgesagte Einsätze, stornierte Aufträge und Rückschritte ergeben 409.
+         */
+        post: operations["reportVisitProgress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}/billing": {
         parameters: {
             query?: never;
@@ -2237,16 +2264,23 @@ export interface components {
              *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
              *     (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
              *     (Mahnsperre gesetzt, aufgehoben), `insurance_claim_set`, `insurance_claim_removed`
-             *     (Versicherungsfall erfasst oder geändert, entfernt).
+             *     (Versicherungsfall erfasst oder geändert, entfernt), `visit_progress` (Statusmeldung eines
+             *     Technikers).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
             toStatus?: components["schemas"]["JobStatus"];
             /** @description Grund, z. B. beim Stornieren. */
             reason?: string;
+            progressStep?: components["schemas"]["VisitProgressStepName"];
+            /**
+             * Format: date-time
+             * @description Bei `visit_progress` der gemeldete Zeitpunkt am Gerät (UTC).
+             */
+            progressAt?: string;
             /**
              * Format: date-time
              * @description Bei Einsätzen der (neue) Beginn.
@@ -2318,7 +2352,7 @@ export interface components {
             items: components["schemas"]["Team"][];
         };
         /**
-         * @description `planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der App kommen später dazu.
+         * @description `planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der Techniker stehen in `progress`.
          * @enum {string}
          */
         VisitStatus: "planned" | "cancelled";
@@ -3295,6 +3329,7 @@ export interface components {
             cancellationReason?: string;
             /** @description Überschneidungen; leer bei abgesagten Einsätzen. */
             conflicts: components["schemas"]["VisitConflict"][];
+            progress: components["schemas"]["VisitProgress"];
             /** @description Steigt mit jeder Änderung. */
             version: number;
             /**
@@ -3317,6 +3352,41 @@ export interface components {
         };
         VisitList: {
             items: components["schemas"]["Visit"][];
+        };
+        /**
+         * @description `en_route` (unterwegs), `on_site` (vor Ort) oder `completed` (abgeschlossen).
+         * @enum {string}
+         */
+        VisitProgressStepName: "en_route" | "on_site" | "completed";
+        /**
+         * @description Letzter gemeldeter Schritt: `not_started` (noch nichts gemeldet), `en_route` (unterwegs),
+         *     `on_site` (vor Ort) oder `completed` (abgeschlossen).
+         * @enum {string}
+         */
+        VisitProgressState: "not_started" | "en_route" | "on_site" | "completed";
+        /** @description Eine Statusmeldung. */
+        VisitProgressStep: {
+            /**
+             * Format: date-time
+             * @description Zeitpunkt am Gerät des Technikers (UTC).
+             */
+            at: string;
+            reportedBy: components["schemas"]["TechnicianRef"];
+        };
+        /** @description Statusmeldungen der Techniker zu einem Einsatz; ein fehlender Schritt wurde nicht gemeldet. */
+        VisitProgress: {
+            state: components["schemas"]["VisitProgressState"];
+            enRoute?: components["schemas"]["VisitProgressStep"];
+            onSite?: components["schemas"]["VisitProgressStep"];
+            completed?: components["schemas"]["VisitProgressStep"];
+        };
+        VisitProgressInput: {
+            step: components["schemas"]["VisitProgressStepName"];
+            /**
+             * Format: date-time
+             * @description Zeitpunkt am Gerät; nach einem Funkloch der ursprüngliche Zeitpunkt.
+             */
+            at: string;
         };
         MyVisitList: {
             items: components["schemas"]["MyVisit"][];
@@ -3345,6 +3415,7 @@ export interface components {
             leadTechnician: components["schemas"]["TechnicianRef"];
             /** @description Hinweis für die Techniker. */
             notes?: string;
+            progress: components["schemas"]["VisitProgress"];
             /** @description Steigt mit jeder Änderung des Einsatzes. */
             version: number;
             job: components["schemas"]["MyVisitJob"];
@@ -4994,6 +5065,38 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    reportVisitProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitProgressInput"];
+            };
+        };
+        responses: {
+            /** @description Meldung angenommen; der Einsatz aus Sicht des Technikers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyVisit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getVisitBilling: {

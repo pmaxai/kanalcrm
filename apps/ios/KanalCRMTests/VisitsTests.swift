@@ -39,6 +39,7 @@ private enum VisitFixtures {
             ],
             "leadTechnician": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
             "version": 1,
+            "progress": ["state": "not_started"],
             "job": jobFields,
         ]
         fields.merge(extra) { _, new in new }

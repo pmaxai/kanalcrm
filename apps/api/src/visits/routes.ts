@@ -13,6 +13,7 @@ import { queueVisitMails } from '../mail/visit-mail.js';
 import { differences, present } from '../records.js';
 import { loadTechnicians, notTechnicians, technicianRef } from '../technicians.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
+import { loadProgress } from './progress-state.js';
 
 type Visit = components['schemas']['Visit'];
 type VisitList = components['schemas']['VisitList'];
@@ -139,6 +140,10 @@ async function loadVisits(
     .orderBy('c.is_lead_technician', 'desc')
     .orderBy(sql`coalesce(u.name, u.username)`)
     .execute();
+  const progress = await loadProgress(
+    db,
+    visits.map((visit) => visit.id),
+  );
 
   return Promise.all(
     visits.map(async (visit) => {
@@ -164,6 +169,7 @@ async function loadVisits(
                 crewIds: own.map((member) => member.id),
               })
             : [],
+        progress: progress.get(visit.id) ?? { state: 'not_started' },
         version: visit.version,
         createdAt: visit.created_at.toISOString(),
         updatedAt: visit.updated_at.toISOString(),
@@ -239,6 +245,7 @@ async function syncJobStatus(trx: Transaction<Database>, jobId: string, actor: s
 function auditView(visit: Visit) {
   const {
     conflicts: _conflicts,
+    progress: _progress,
     plannedEnd: _end,
     version: _version,
     createdAt: _created,

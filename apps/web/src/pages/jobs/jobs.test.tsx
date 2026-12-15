@@ -71,6 +71,14 @@ const history = {
       toStatus: 'cancelled',
       reason: 'Doppelt',
     },
+    {
+      occurredAt: '2026-12-14T07:06:00Z',
+      actor: 'Anna Technikerin',
+      action: 'visit_progress',
+      visitStart: '2026-12-14T07:00:00Z',
+      progressStep: 'on_site',
+      progressAt: '2026-12-14T07:05:00Z',
+    },
   ],
 };
 
@@ -146,6 +154,7 @@ describe('Aufträge', () => {
     expect(screen.getByText('B-77')).toBeTruthy();
     expect(await screen.findByText('geändert: Dringlichkeit, Notizen')).toBeTruthy();
     expect(screen.getByText('Status Offen → Storniert (Grund: Doppelt)')).toBeTruthy();
+    expect(screen.getByText(/Einsatz am .*14\.12\.2026.*: vor Ort um 08:05/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Einplanen' })).toBeNull();
   });
 

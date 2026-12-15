@@ -49,6 +49,7 @@ const visit: Visit = {
   crew: [anna],
   leadTechnician: anna,
   conflicts: [],
+  progress: { state: 'not_started' },
   version: 4,
   createdAt: '2026-12-13T08:00:00Z',
   updatedAt: '2026-12-13T08:00:00Z',

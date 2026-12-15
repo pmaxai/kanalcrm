@@ -11,7 +11,7 @@ import {
 } from '../../api/queries';
 import type { FieldErrors } from '../../components/fields';
 import { Billing } from './Billing';
-import type { Visit, VisitInput } from '../../visits';
+import { progressText, type Visit, type VisitInput } from '../../visits';
 import {
   QUARTER_TIMES,
   formatDuration,
@@ -274,7 +274,7 @@ function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; can
         <strong>{formatVisitRange(visit.plannedStart, visit.plannedEnd)}</strong> ·{' '}
         {visit.leadTechnician.displayName} (Einsatzleiter)
         {others.length > 0 && `, ${others.map((member) => member.displayName).join(', ')}`} ·{' '}
-        {planned ? 'Geplant' : 'Abgesagt'}
+        {planned ? (progressText(visit.progress) ?? 'Geplant') : 'Abgesagt'}
       </p>
       {visit.notes && <p className="hint">Hinweis: {visit.notes}</p>}
       {!planned && visit.cancellationReason && (

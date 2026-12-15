@@ -23,6 +23,7 @@ import { sendProblem } from './problem.js';
 import { registerPropertyRoutes } from './properties/routes.js';
 import { registerTeamRoutes } from './teams/routes.js';
 import { registerMyVisitRoutes } from './visits/mine.js';
+import { registerVisitProgressRoutes } from './visits/progress.js';
 import { registerVisitRoutes } from './visits/routes.js';
 import { hasAnyRole, normalizeRoles, type Access, type Role } from './roles.js';
 import { registerMeRoutes } from './routes/me.js';
@@ -169,6 +170,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   const mail = deps.mail ?? { sender: undefined };
   registerVisitRoutes(app, { db: deps.db, clock, mail });
   registerMyVisitRoutes(app, { db: deps.db });
+  registerVisitProgressRoutes(app, { db: deps.db, clock });
   registerBillingRoutes(app, { db: deps.db });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });

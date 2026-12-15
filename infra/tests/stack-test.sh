@@ -186,6 +186,10 @@ expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
   "$base/api/my-visits?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z")" "403" \
   "Ohne Rolle Techniker keine eigenen Einsätze"
+expect_eq "$(status_of -X POST -H "Authorization: Bearer $user_token" -H 'Content-Type: application/json' \
+  -d '{"step":"en_route","at":"2026-12-14T07:00:00Z"}' \
+  "$base/api/visits/00000000-0000-4000-8000-000000000000/progress")" "403" \
+  "Ohne Rolle Techniker keine Statusmeldung"
 expect_eq "$(status_of -H "Authorization: Bearer $user_token" \
   "$base/api/visits/00000000-0000-4000-8000-000000000000/billing")" "403" \
   "Ohne passende Rolle keine Abrechnung"

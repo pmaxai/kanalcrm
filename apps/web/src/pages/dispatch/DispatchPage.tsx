@@ -33,7 +33,7 @@ import {
   viennaToIso,
   viennaToday,
 } from '../../viennaTime';
-import type { TechnicianRef, VisitInput } from '../../visits';
+import { progressText, type TechnicianRef, type VisitInput } from '../../visits';
 
 type Entry = components['schemas']['ScheduleEntry'];
 type JobSummary = components['schemas']['JobSummary'];
@@ -171,6 +171,9 @@ function VisitCard({
         <p>
           {PROBLEM_LABELS[job.problemArea]} · {place(job)}
         </p>
+      )}
+      {visit.progress.state !== 'not_started' && (
+        <p className="plan-progress">{progressText(visit.progress)}</p>
       )}
       {conflict && <p className="plan-conflict">Überschneidung</p>}
       {canMove && (

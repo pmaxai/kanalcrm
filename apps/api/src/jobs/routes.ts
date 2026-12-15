@@ -666,6 +666,15 @@ export function registerJobRoutes(
             invoiceNumber: changes.invoiceNumber as string | undefined,
           });
         }
+        if (row.action === 'visit.progress_reported') {
+          return {
+            ...base,
+            action: 'visit_progress' as const,
+            visitStart: changes.plannedStart as string,
+            progressStep: changes.step as JobHistoryEntry['progressStep'],
+            progressAt: changes.at as string,
+          };
+        }
         if (row.action === 'visit.billing_recorded') {
           return {
             ...base,

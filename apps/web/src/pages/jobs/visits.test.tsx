@@ -6,7 +6,7 @@ import type { Role } from '../../roles';
 import { fakeApi, me, renderApp } from '../../test/app';
 import { json } from '../../test/fetch';
 import { formatDuration, formatVisitRange, isoToVienna, viennaToIso } from '../../viennaTime';
-import type { Visit } from '../../visits';
+import { progressText, type Visit } from '../../visits';
 
 /** Invented data only. */
 const anna = { id: '9c3a0000-0000-4000-8000-0000000000a1', displayName: 'Anna Technikerin' };
@@ -59,6 +59,7 @@ const visit: Visit = {
       plannedEnd: '2026-12-14T08:00:00Z',
     },
   ],
+  progress: { state: 'not_started' },
   version: 1,
   createdAt: '2026-12-13T08:00:00Z',
   updatedAt: '2026-12-13T08:00:00Z',
@@ -128,6 +129,43 @@ describe('Einsätze auf der Auftragskarte', () => {
     expect(warning.textContent).toContain('von 08:30 bis 09:00');
     expect(screen.queryByRole('button', { name: 'Einsatz planen' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Absagen' })).toBeNull();
+  });
+
+  it('zeigt die letzte Statusmeldung der Techniker', async () => {
+    api(['accounting'], {
+      [`GET /jobs/${job.id}/visits`]: () =>
+        json({
+          items: [
+            {
+              ...visit,
+              progress: {
+                state: 'on_site',
+                enRoute: { at: '2026-12-14T06:40:00Z', reportedBy: anna },
+                onSite: { at: '2026-12-14T07:05:00Z', reportedBy: anna },
+              },
+            },
+          ],
+        }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    expect(await screen.findByText(/Vor Ort seit 08:05 \(Anna Technikerin\)/)).toBeTruthy();
+    expect(screen.queryByText(/· Geplant/)).toBeNull();
+  });
+
+  it('nennt Unterwegs und Abgeschlossen in Wiener Zeit', () => {
+    expect(
+      progressText({
+        state: 'en_route',
+        enRoute: { at: '2026-07-01T05:50:00Z', reportedBy: anna },
+      }),
+    ).toBe('Unterwegs seit 07:50 (Anna Technikerin)');
+    expect(
+      progressText({
+        state: 'completed',
+        completed: { at: '2026-12-14T08:10:00Z', reportedBy: ben },
+      }),
+    ).toBe('Abgeschlossen um 09:10 (Ben Techniker)');
+    expect(progressText({ state: 'not_started' })).toBeUndefined();
   });
 
   it('plant einen Einsatz mit Team als Vorlage in Wiener Zeit', async () => {
