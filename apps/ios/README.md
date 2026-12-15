@@ -13,16 +13,16 @@ Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker
 
 ## Aufbau
 
-| Pfad                                        | Inhalt                                                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt                                              |
-| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Lock`, `Account`, `Visits`), Bilder, Datenschutz-Manifest |
-| `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                                                                     |
-| `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                                                                    |
-| `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Verweis auf den Vertrag und Liste der Operationen, für die Code entsteht                                             |
-| `Package.resolved`                          | Festgehaltene Versionen der Swift-Pakete                                                                             |
-| `scripts/xcode.sh`                          | Projekt erzeugen, bauen, testen, signieren und hochladen                                                             |
-| `scripts/install-xcodegen.sh`               | XcodeGen in fester Version installieren                                                                              |
+| Pfad                                        | Inhalt                                                                                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt                                                      |
+| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Lock`, `Account`, `Visits`), Bilder, Datenschutz-Manifest         |
+| `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                                                                             |
+| `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                                                                            |
+| `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Vertrag für die App (erzeugt, ohne `additionalProperties: false`, ADR 0018) und Liste der Operationen, für die Code entsteht |
+| `Package.resolved`                          | Festgehaltene Versionen der Swift-Pakete                                                                                     |
+| `scripts/xcode.sh`                          | Projekt erzeugen, bauen, testen, signieren und hochladen                                                                     |
+| `scripts/install-xcodegen.sh`               | XcodeGen in fester Version installieren                                                                                      |
 
 ## Auf einem Mac arbeiten
 
