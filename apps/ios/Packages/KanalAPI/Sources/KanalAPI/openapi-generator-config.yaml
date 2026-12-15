@@ -11,3 +11,4 @@ filter:
     - getHealth
     - getMe
     - listMyVisits
+    - reportVisitProgress

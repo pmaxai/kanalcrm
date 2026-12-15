@@ -59,14 +59,33 @@ final class VisitsModel {
     private(set) var isLoading = false
     /// Warum der letzte Abruf nicht geklappt hat.
     private(set) var problem: String?
+    /// Statusmeldungen, die noch zum CRM müssen, und abgelehnte.
+    private(set) var outbox: Outbox
 
     private let cache: any VisitCache
+    private let outboxStore: any OutboxStore
     private let now: () -> Date
+    @ObservationIgnored private var isSending = false
 
-    init(cache: any VisitCache, now: @escaping () -> Date = { Date() }) {
+    init(
+        cache: any VisitCache,
+        outbox: any OutboxStore,
+        now: @escaping () -> Date = { Date() }
+    ) {
         self.cache = cache
+        self.outboxStore = outbox
         self.now = now
         snapshot = cache.load()
+        self.outbox = outbox.load()
+    }
+
+    static func live() -> VisitsModel {
+        VisitsModel(cache: FileVisitCache.live, outbox: FileOutboxStore.live)
+    }
+
+    /// Der Einsatz mit dem letzten Stand aus dem CRM.
+    func visit(withId id: String) -> Visit? {
+        snapshot?.visits.first { $0.id == id }
     }
 
     /// Beginn von heute bis Beginn des Tages nach dem letzten angezeigten, in `Europe/Vienna`.
@@ -85,8 +104,10 @@ final class VisitsModel {
     }
 
     /// Lädt neu. Was der Server nicht mehr liefert, verschwindet; ohne Netz bleibt der letzte Stand.
+    /// Wartende Statusmeldungen gehen vorher hinaus.
     func refresh(using client: Client?) async {
         guard let client, !isLoading else { return }
+        await sendPending(using: client)
         isLoading = true
         defer { isLoading = false }
         let range = Self.range(around: now())
@@ -115,6 +136,125 @@ final class VisitsModel {
             if (cause as? AuthError) == .sessionExpired { return }
             problem = "Keine Verbindung zum CRM. Angezeigt wird der letzte Stand."
         }
+    }
+
+    // MARK: Statusmeldungen
+
+    /// Letzte Meldung: laut CRM oder noch wartend, mit Zeitpunkt.
+    func latestProgress(of visit: Visit) -> (step: ProgressStep, at: Date, sending: Bool)? {
+        let waiting = outbox.pending.filter { $0.visitId == visit.id }.max { $0.step < $1.step }
+        if let waiting, visit.progress.map({ waiting.step > $0 }) ?? true {
+            return (waiting.step, waiting.at, true)
+        }
+        guard let step = visit.progress, let at = visit.time(of: step) else { return nil }
+        return (step, at, false)
+    }
+
+    /// Welche Meldungen als Nächstes gehen: vor dem ersten Schritt auch gleich „vor Ort“.
+    func nextSteps(for visit: Visit) -> [ProgressStep] {
+        guard let latest = latestProgress(of: visit)?.step else { return [.enRoute, .onSite] }
+        return Array(ProgressStep.allCases.filter { $0 > latest }.prefix(1))
+    }
+
+    /// „Vor Ort seit 08:05“, mit „wird gesendet“, solange die Meldung wartet.
+    func statusText(for visit: Visit) -> String? {
+        guard let latest = latestProgress(of: visit) else { return nil }
+        let time = Vienna.time(latest.at)
+        let text =
+            switch latest.step {
+            case .enRoute: "Unterwegs seit \(time)"
+            case .onSite: "Vor Ort seit \(time)"
+            case .completed: "Abgeschlossen um \(time)"
+            }
+        return latest.sending ? "\(text) · wird gesendet" : text
+    }
+
+    /// Warum das CRM die letzte Meldung zu diesem Einsatz abgelehnt hat.
+    func rejection(for visit: Visit) -> Rejection? {
+        outbox.rejected.last { $0.visitId == visit.id }
+    }
+
+    func dismissRejection(for visit: Visit) {
+        outbox.rejected.removeAll { $0.visitId == visit.id }
+        saveOutbox()
+    }
+
+    /// Merkt sich die Meldung mit der Uhrzeit am iPhone und schickt sie, sobald es geht.
+    func report(_ step: ProgressStep, for visit: Visit, using client: Client?) async {
+        guard nextSteps(for: visit).contains(step) else { return }
+        outbox.rejected.removeAll { $0.visitId == visit.id }
+        outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, step: step, at: now()))
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Schickt wartende Meldungen der Reihe nach. Ohne Netz bleiben sie liegen; abgelehnte
+    /// wandern zu den Ablehnungen, damit der Techniker sie sieht.
+    func sendPending(using client: Client?) async {
+        guard let client, !isSending else { return }
+        isSending = true
+        defer { isSending = false }
+        while let next = outbox.pending.first {
+            switch await deliver(next, using: client) {
+            case .delivered(let updated):
+                if let updated { replace(updated) }
+                outbox.pending.removeFirst()
+            case .rejected(let message):
+                outbox.pending.removeFirst()
+                outbox.rejected.append(Rejection(visitId: next.visitId, step: next.step, message: message))
+            case .later:
+                return
+            }
+            saveOutbox()
+        }
+    }
+
+    private enum Delivery {
+        case delivered(Visit?)
+        case rejected(String)
+        case later
+    }
+
+    private func deliver(_ report: PendingReport, using client: Client) async -> Delivery {
+        guard let step = Components.Schemas.VisitProgressStepName(rawValue: report.step.rawValue) else {
+            return .rejected("Diese Meldung kennt das CRM nicht.")
+        }
+        do {
+            let response = try await client.reportVisitProgress(
+                path: .init(visitId: report.visitId),
+                body: .json(.init(step: step, at: report.at))
+            )
+            switch response {
+            case .ok(let ok):
+                return .delivered((try? ok.body.json).map { Visit($0) })
+            case .badRequest:
+                return .rejected("Das CRM nimmt den Zeitpunkt nicht an. Stimmt die Uhrzeit am iPhone?")
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
+            case .conflict:
+                return .rejected(
+                    "Das CRM nimmt die Meldung nicht an: Der Einsatz ist abgesagt, der Auftrag storniert oder der Einsatz schon weiter.")
+            case .unauthorized, .undocumented:
+                return .later
+            }
+        } catch {
+            return .later
+        }
+    }
+
+    private func replace(_ visit: Visit) {
+        guard var current = snapshot, let index = current.visits.firstIndex(where: { $0.id == visit.id }) else {
+            return
+        }
+        current.visits[index] = visit
+        snapshot = current
+        try? cache.save(current)
+    }
+
+    private func saveOutbox() {
+        try? outboxStore.save(outbox)
     }
 
     /// Heute immer, danach nur Tage mit Einsätzen. Ein Einsatz über Mitternacht zählt zu heute.

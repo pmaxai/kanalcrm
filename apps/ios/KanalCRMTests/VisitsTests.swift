@@ -95,12 +95,14 @@ private func date(_ text: String) -> Date {
 struct VisitsModelTests {
     let server = FakeServer()
     let cache: FileVisitCache
+    let outbox: FileOutboxStore
     /// Dienstag, 15.12.2026, 10:00 in Wien.
     let now = date("2026-12-15T09:00:00Z")
 
     init() {
-        cache = FileVisitCache(
-            url: FileManager.default.temporaryDirectory.appending(path: "VisitsModelTests-\(UUID().uuidString)/visits.json"))
+        let directory = FileManager.default.temporaryDirectory.appending(path: "VisitsModelTests-\(UUID().uuidString)")
+        cache = FileVisitCache(url: directory.appending(path: "visits.json"))
+        outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
     }
 
     private var client: Client {
@@ -108,7 +110,7 @@ struct VisitsModelTests {
     }
 
     private func model() -> VisitsModel {
-        VisitsModel(cache: cache, now: { [now] in now })
+        VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
     }
 
     @Test func asksForTodayAndTheNextSevenDaysInVienna() async throws {
@@ -227,6 +229,166 @@ struct VisitsModelTests {
     @Test func todayShowsEvenWithoutVisits() {
         let visits = model()
         #expect(visits.days == [VisitDay(date: date("2026-12-14T23:00:00Z"), visits: [])])
+    }
+}
+
+/// Statusmeldungen aus der App: Ausgang, Nachsenden, Ablehnung, Anzeige.
+@MainActor
+struct ProgressReportTests {
+    let server = FakeServer()
+    let cache: FileVisitCache
+    let outbox: FileOutboxStore
+    /// Dienstag, 15.12.2026, 10:00 in Wien.
+    let now = date("2026-12-15T09:00:00Z")
+    static let visitId = "00000000-0000-4000-8000-000000000001"
+    static let path = "/api/visits/\(visitId)/progress"
+
+    init() {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ProgressReportTests-\(UUID().uuidString)")
+        cache = FileVisitCache(url: directory.appending(path: "visits.json"))
+        outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
+    }
+
+    private var client: Client {
+        Client(apiURL: Fixtures.address.apiURL, transport: server)
+    }
+
+    private func model() -> VisitsModel {
+        VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
+    }
+
+    /// Der Einsatz, wie das CRM ihn nach Meldungen liefert.
+    private static func reported(_ state: String, steps: [String: String]) -> [String: Any] {
+        var progress: [String: Any] = ["state": state]
+        for (key, at) in steps {
+            progress[key] = [
+                "at": at, "reportedBy": ["id": "00000000-0000-4000-8000-0000000000c2", "displayName": "Erika Muster"],
+            ]
+        }
+        return VisitFixtures.visit(
+            id: visitId, start: "2026-12-15T12:00:00.000Z", end: "2026-12-15T13:30:00.000Z",
+            extra: ["progress": progress])
+    }
+
+    /// Antwort des CRM auf eine Meldung: der Einsatz mit dem neuen Fortschritt.
+    private static func answer(_ state: String, steps: [String: String]) -> String {
+        let data = try! JSONSerialization.data(withJSONObject: reported(state, steps: steps))
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Felder einer JSON-Anfrage als Text.
+    private static func fields(of request: FakeServer.Request) -> [String: String] {
+        let object = try? JSONSerialization.jsonObject(with: Data(request.body.utf8))
+        return object as? [String: String] ?? [:]
+    }
+
+    /// Ein geladener Einsatz ohne Meldung.
+    private func loaded() async throws -> (VisitsModel, Visit) {
+        server.on("GET", "/api/my-visits") { _ in (200, VisitFixtures.list([VisitFixtures.today])) }
+        let visits = model()
+        await visits.refresh(using: client)
+        return (visits, try #require(visits.visit(withId: Self.visitId)))
+    }
+
+    @Test func sendsTheStepWithThePhoneTime() async throws {
+        let (visits, visit) = try await loaded()
+        let answer = Self.answer("en_route", steps: ["enRoute": "2026-12-15T09:00:00.000Z"])
+        server.on("POST", Self.path) { _ in (200, answer) }
+
+        await visits.report(.enRoute, for: visit, using: client)
+
+        let sent = try #require(server.requests("POST", Self.path).first)
+        let body = Self.fields(of: sent)
+        #expect(body["step"] == "en_route")
+        #expect(date(body["at"] ?? "") == now)
+        #expect(visits.outbox.pending.isEmpty)
+        let updated = try #require(visits.visit(withId: Self.visitId))
+        #expect(updated.progress == .enRoute)
+        #expect(visits.statusText(for: updated) == "Unterwegs seit 10:00")
+        #expect(cache.load()?.visits.first?.progress == .enRoute)
+    }
+
+    @Test func withoutNetworkReportsWaitAndGoOutInOrder() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+
+        await visits.report(.enRoute, for: visit, using: client)
+        #expect(visits.nextSteps(for: visit) == [.onSite])
+        await visits.report(.onSite, for: visit, using: client)
+        #expect(visits.outbox.pending.map(\.step) == [.enRoute, .onSite])
+        #expect(visits.statusText(for: visit) == "Vor Ort seit 10:00 · wird gesendet")
+        #expect(visits.nextSteps(for: visit) == [.completed])
+
+        // Die App wird neu geöffnet: Die Meldungen liegen noch im Ausgang.
+        let reopened = model()
+        #expect(reopened.outbox.pending.map(\.step) == [.enRoute, .onSite])
+
+        server.recover()
+        let steps = ["enRoute": "2026-12-15T09:00:00.000Z", "onSite": "2026-12-15T09:00:00.000Z"]
+        let onSite = Self.answer("on_site", steps: steps)
+        let list = VisitFixtures.list([Self.reported("on_site", steps: steps)])
+        server.on("POST", Self.path) { _ in (200, onSite) }
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        await reopened.refresh(using: client)
+
+        // Die gescheiterten Versuche ohne Netz zählen nicht; danach gehen beide der Reihe nach hinaus.
+        let delivered = server.requests("POST", Self.path).suffix(2).map { Self.fields(of: $0)["step"] }
+        #expect(delivered == ["en_route", "on_site"])
+        #expect(reopened.outbox.pending.isEmpty)
+        #expect(outbox.load().pending.isEmpty)
+        let current = try #require(reopened.visit(withId: Self.visitId))
+        #expect(reopened.statusText(for: current) == "Vor Ort seit 10:00")
+        // Die Meldungen gingen vor dem Neuladen hinaus.
+        let methods = server.requests.map(\.method)
+        let lastPost = try #require(methods.lastIndex(of: "POST"))
+        let lastGet = try #require(methods.lastIndex(of: "GET"))
+        #expect(lastPost < lastGet)
+    }
+
+    @Test func rejectedReportIsShownInsteadOfDropped() async throws {
+        let (visits, visit) = try await loaded()
+        server.on("POST", Self.path) { _ in
+            (409, #"{"type":"about:blank","title":"Einsatz abgesagt","status":409,"detail":"Der Einsatz ist abgesagt."}"#)
+        }
+
+        await visits.report(.enRoute, for: visit, using: client)
+
+        #expect(visits.outbox.pending.isEmpty)
+        let rejection = try #require(visits.rejection(for: visit))
+        #expect(rejection.step == .enRoute)
+        #expect(rejection.message.contains("abgesagt"))
+        #expect(visits.statusText(for: visit) == nil)
+        #expect(outbox.load().rejected.count == 1)
+
+        visits.dismissRejection(for: visit)
+        #expect(visits.rejection(for: visit) == nil)
+    }
+
+    @Test func serverErrorKeepsTheReportForLater() async throws {
+        let (visits, visit) = try await loaded()
+        server.on("POST", Self.path) { _ in (503, #"{"type":"about:blank","title":"Störung","status":503}"#) }
+        await visits.report(.onSite, for: visit, using: client)
+        #expect(visits.outbox.pending.map(\.step) == [.onSite])
+        #expect(visits.rejection(for: visit) == nil)
+    }
+
+    @Test func offersOnlyTheNextSensibleStep() async throws {
+        let (visits, visit) = try await loaded()
+        #expect(visits.nextSteps(for: visit) == [.enRoute, .onSite])
+        var onSite = visit
+        onSite.progress = .onSite
+        onSite.onSiteAt = date("2026-12-15T08:30:00Z")
+        #expect(visits.nextSteps(for: onSite) == [.completed])
+        #expect(visits.statusText(for: onSite) == "Vor Ort seit 09:30")
+        var done = onSite
+        done.progress = .completed
+        done.completedAt = date("2026-12-15T09:45:00Z")
+        #expect(visits.nextSteps(for: done).isEmpty)
+        #expect(visits.statusText(for: done) == "Abgeschlossen um 10:45")
+
+        // Ein Schritt, der schon weiter ist als die Meldung, wird nicht noch einmal geschickt.
+        await visits.report(.enRoute, for: onSite, using: client)
+        #expect(server.requests("POST", Self.path).isEmpty)
     }
 }
 
