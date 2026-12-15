@@ -37,8 +37,8 @@ import {
 import { formatCustomerRef } from '../../properties';
 import { hasRole, type Role } from '../../roles';
 import { useDebounced } from '../../useDebounced';
-import { VISIT_FIELD_LABELS } from '../../visits';
-import { formatVisitStart } from '../../viennaTime';
+import { PROGRESS_LABELS, VISIT_FIELD_LABELS } from '../../visits';
+import { formatVisitStart, isoToVienna } from '../../viennaTime';
 import { JobForm, emptyJob, fromJob } from './JobForm';
 import { JobInvoices } from '../invoices/InvoicePages';
 import { InsuranceClaimSection } from './InsuranceClaim';
@@ -290,6 +290,10 @@ function historyText(entry: JobHistoryEntry): string {
   if (entry.action === 'visit_changed') {
     const fields = (entry.fields ?? []).map((field) => VISIT_FIELD_LABELS[field] ?? field);
     return `Einsatz geändert (${fields.join(', ')}), jetzt ${visitTime(entry)}`;
+  }
+  if (entry.action === 'visit_progress' && entry.progressStep) {
+    const at = entry.progressAt ? ` um ${isoToVienna(entry.progressAt).time}` : '';
+    return `Einsatz am ${visitTime(entry)}: ${PROGRESS_LABELS[entry.progressStep]}${at}`;
   }
   if (entry.action === 'invoice_held') return `Rechnung in den Prüfkorb (${entry.reason ?? ''})`;
   if (entry.action === 'invoice_discarded') return 'Rechnungsentwurf verworfen';

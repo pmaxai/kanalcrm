@@ -1760,6 +1760,48 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /visits/{visitId}/progress:
+    post:
+      tags:
+        - visits
+      operationId: reportVisitProgress
+      summary: Status melden
+      description: |
+        Für die Techniker-App: Ein Techniker der Besetzung meldet „unterwegs“, „vor Ort“ oder
+        „abgeschlossen“ mit dem Zeitpunkt am Gerät. Es geht nur vorwärts, Schritte dürfen fehlen;
+        dieselbe Meldung noch einmal ändert nichts und gibt 200, damit die App Meldungen nach einem
+        Funkloch gefahrlos nachschicken kann. Der Zeitpunkt darf höchstens 5 Minuten in der Zukunft
+        und nicht vor der vorigen Meldung liegen. „Vor Ort“ setzt den Arbeitsbeginn der Abrechnung,
+        „abgeschlossen“ das Arbeitsende, sofern sie noch fehlen. Ein geplanter Auftrag geht bei
+        „vor Ort“ auf „In Arbeit“ und bei „abgeschlossen“ ohne weiteren offenen Einsatz auf
+        „Erledigt“. Abgesagte Einsätze, stornierte Aufträge und Rückschritte ergeben 409.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitProgressInput'
+      responses:
+        '200':
+          description: Meldung angenommen; der Einsatz aus Sicht des Technikers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyVisit'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /visits/{visitId}/billing:
     get:
       tags:
@@ -4362,7 +4404,8 @@ components:
             `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
             (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
             (Mahnsperre gesetzt, aufgehoben), `insurance_claim_set`, `insurance_claim_removed`
-            (Versicherungsfall erfasst oder geändert, entfernt).
+            (Versicherungsfall erfasst oder geändert, entfernt), `visit_progress` (Statusmeldung eines
+            Technikers).
           enum:
             - created
             - updated
@@ -4383,6 +4426,7 @@ components:
             - dunning_hold_lifted
             - insurance_claim_set
             - insurance_claim_removed
+            - visit_progress
         fields:
           type: array
           description: Bei `updated` die geänderten Felder, z. B. `urgency`.
@@ -4395,6 +4439,12 @@ components:
         reason:
           type: string
           description: Grund, z. B. beim Stornieren.
+        progressStep:
+          $ref: '#/components/schemas/VisitProgressStepName'
+        progressAt:
+          type: string
+          format: date-time
+          description: Bei `visit_progress` der gemeldete Zeitpunkt am Gerät (UTC).
         visitStart:
           type: string
           format: date-time
@@ -4529,7 +4579,7 @@ components:
             $ref: '#/components/schemas/Team'
     VisitStatus:
       type: string
-      description: '`planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der App kommen später dazu.'
+      description: '`planned` (geplant) oder `cancelled` (abgesagt). Statusmeldungen der Techniker stehen in `progress`.'
       enum:
         - planned
         - cancelled
@@ -6347,6 +6397,7 @@ components:
         - crew
         - leadTechnician
         - conflicts
+        - progress
         - version
         - createdAt
         - updatedAt
@@ -6390,6 +6441,8 @@ components:
           description: Überschneidungen; leer bei abgesagten Einsätzen.
           items:
             $ref: '#/components/schemas/VisitConflict'
+        progress:
+          $ref: '#/components/schemas/VisitProgress'
         version:
           type: integer
           minimum: 1
@@ -6433,6 +6486,65 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Visit'
+    VisitProgressStepName:
+      type: string
+      description: '`en_route` (unterwegs), `on_site` (vor Ort) oder `completed` (abgeschlossen).'
+      enum:
+        - en_route
+        - on_site
+        - completed
+    VisitProgressState:
+      type: string
+      description: |
+        Letzter gemeldeter Schritt: `not_started` (noch nichts gemeldet), `en_route` (unterwegs),
+        `on_site` (vor Ort) oder `completed` (abgeschlossen).
+      enum:
+        - not_started
+        - en_route
+        - on_site
+        - completed
+    VisitProgressStep:
+      type: object
+      description: Eine Statusmeldung.
+      additionalProperties: false
+      required:
+        - at
+        - reportedBy
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: Zeitpunkt am Gerät des Technikers (UTC).
+        reportedBy:
+          $ref: '#/components/schemas/TechnicianRef'
+    VisitProgress:
+      type: object
+      description: Statusmeldungen der Techniker zu einem Einsatz; ein fehlender Schritt wurde nicht gemeldet.
+      additionalProperties: false
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/VisitProgressState'
+        enRoute:
+          $ref: '#/components/schemas/VisitProgressStep'
+        onSite:
+          $ref: '#/components/schemas/VisitProgressStep'
+        completed:
+          $ref: '#/components/schemas/VisitProgressStep'
+    VisitProgressInput:
+      type: object
+      additionalProperties: false
+      required:
+        - step
+        - at
+      properties:
+        step:
+          $ref: '#/components/schemas/VisitProgressStepName'
+        at:
+          type: string
+          format: date-time
+          description: Zeitpunkt am Gerät; nach einem Funkloch der ursprüngliche Zeitpunkt.
     MyVisitList:
       type: object
       additionalProperties: false
@@ -6455,6 +6567,7 @@ components:
         - crew
         - leadTechnician
         - job
+        - progress
         - version
       properties:
         id:
@@ -6482,6 +6595,8 @@ components:
         notes:
           type: string
           description: Hinweis für die Techniker.
+        progress:
+          $ref: '#/components/schemas/VisitProgress'
         version:
           type: integer
           minimum: 1

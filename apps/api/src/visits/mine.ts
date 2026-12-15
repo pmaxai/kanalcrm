@@ -7,6 +7,7 @@ import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { parseOrReject } from '../validation.js';
+import { loadProgress } from './progress-state.js';
 import { scheduleQuery } from './routes.js';
 
 type MyVisit = components['schemas']['MyVisit'];
@@ -21,9 +22,9 @@ const MINUTE = 60_000;
 export async function loadMyVisits(
   db: Kysely<Database>,
   userId: string,
-  range: { from: Date; to: Date },
+  filter: { range: { from: Date; to: Date } } | { visitId: string },
 ): Promise<MyVisit[]> {
-  const rows = await db
+  let select = db
     .selectFrom('visit as v')
     .innerJoin('visit_crew as mine', (join) =>
       join.onRef('mine.visit_id', '=', 'v.id').on('mine.user_id', '=', userId),
@@ -58,13 +59,21 @@ export async function loadMyVisits(
       'u.label as unit_label',
     ])
     .where('v.status', '=', 'planned')
-    .where('j.status', '<>', 'cancelled')
-    .where('v.planned_start', '<', range.to)
-    .where(sql<Date>`v.planned_start + v.duration_minutes * interval '1 minute'`, '>', range.from)
-    .orderBy('v.planned_start')
-    .orderBy('v.created_at')
-    .execute();
+    .where('j.status', '<>', 'cancelled');
+  if ('visitId' in filter) {
+    select = select.where('v.id', '=', filter.visitId);
+  } else {
+    const { from, to } = filter.range;
+    select = select
+      .where('v.planned_start', '<', to)
+      .where(sql<Date>`v.planned_start + v.duration_minutes * interval '1 minute'`, '>', from);
+  }
+  const rows = await select.orderBy('v.planned_start').orderBy('v.created_at').execute();
   if (rows.length === 0) return [];
+  const progress = await loadProgress(
+    db,
+    rows.map((row) => row.id),
+  );
 
   const crew = await db
     .selectFrom('visit_crew as c')
@@ -92,6 +101,7 @@ export async function loadMyVisits(
       crew: own.map(technicianRef),
       leadTechnician: lead ? technicianRef(lead) : undefined,
       notes: row.notes,
+      progress: progress.get(row.id) ?? { state: 'not_started' },
       version: row.version,
       job: present({
         id: row.job_id,
@@ -140,7 +150,7 @@ export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<D
       if (!query) return reply;
       const user = request.currentUser;
       if (!user) return sendProblem(reply, 403, 'Keine Berechtigung');
-      return { items: await loadMyVisits(db, user.id, query) };
+      return { items: await loadMyVisits(db, user.id, { range: query }) };
     },
   );
 }

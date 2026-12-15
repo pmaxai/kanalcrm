@@ -24,6 +24,7 @@ import * as m0021 from './migrations/0021_accounting_export.js';
 import * as m0022 from './migrations/0022_external_revenue.js';
 import * as m0023 from './migrations/0023_collective_invoice.js';
 import * as m0024 from './migrations/0024_insurance.js';
+import * as m0025 from './migrations/0025_visit_progress.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -54,6 +55,7 @@ const migrations: Record<string, Migration> = {
   '0022_external_revenue': m0022,
   '0023_collective_invoice': m0023,
   '0024_insurance': m0024,
+  '0025_visit_progress': m0025,
 };
 
 const provider: MigrationProvider = {

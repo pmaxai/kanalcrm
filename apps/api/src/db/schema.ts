@@ -525,6 +525,15 @@ export interface VisitCustomItemTable {
   unit_price_cents: number;
 }
 
+/** Status report of a technician: one row per step, with the time on the device. */
+export interface VisitProgressTable {
+  visit_id: string;
+  step: 'en_route' | 'on_site' | 'completed';
+  occurred_at: Date;
+  reported_by: string;
+  received_at: ColumnType<Date, Date | undefined, never>;
+}
+
 /** Crew of a visit; exactly one member is the lead technician. */
 export interface VisitCrewTable {
   visit_id: string;
@@ -545,6 +554,7 @@ export interface Database {
   price_list: PriceListTable;
   price_list_period: PriceListPeriodTable;
   visit_custom_item: VisitCustomItemTable;
+  visit_progress: VisitProgressTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
   invoice: InvoiceTable;

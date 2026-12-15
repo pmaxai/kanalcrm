@@ -59,6 +59,7 @@ const entry: Entry = {
         plannedEnd: '2026-12-14T08:00:00Z',
       },
     ],
+    progress: { state: 'not_started' },
     version: 3,
     createdAt: '2026-12-13T08:00:00Z',
     updatedAt: '2026-12-13T08:00:00Z',
@@ -137,6 +138,7 @@ describe('Disposition', () => {
       name: 'Einsatz A-2026-0007, 08:00–09:30, Ben Techniker',
     });
     expect(within(bens).queryByText('Überschneidung')).toBeNull();
+    expect(within(bens).queryByText(/Vor Ort seit/)).toBeNull();
     expect(within(bens).getByText(/Einsatzleiter/)).toBeTruthy();
 
     const list = screen.getByRole('list', { name: 'Ohne Einsatz' });
@@ -148,6 +150,31 @@ describe('Disposition', () => {
     const jobs = new URL(requests().find((r) => r.url.includes('/jobs'))?.url ?? '');
     expect(jobs.searchParams.getAll('status')).toEqual(['open', 'scheduled']);
     expect(jobs.searchParams.get('unplanned')).toBe('true');
+  });
+
+  it('zeigt auf der Karte, wo die Techniker stehen', async () => {
+    api(['dispatcher'], {
+      'GET /visits': () =>
+        json({
+          items: [
+            {
+              ...entry,
+              visit: {
+                ...entry.visit,
+                progress: {
+                  state: 'on_site',
+                  onSite: { at: '2026-12-14T07:05:00Z', reportedBy: ben },
+                },
+              },
+            },
+          ],
+        }),
+    });
+    renderApp('/disposition?datum=2026-12-14');
+    const card = await screen.findByRole('article', {
+      name: 'Einsatz A-2026-0007, 08:00–09:30, Ben Techniker',
+    });
+    expect(within(card).getByText('Vor Ort seit 08:05 (Ben Techniker)')).toBeTruthy();
   });
 
   it('verschiebt einen Einsatz per Ziehen auf anderen Techniker und andere Zeit', async () => {
