@@ -29,7 +29,7 @@ struct VisitsView: View {
                         }
                         ForEach(day.visits) { visit in
                             NavigationLink(value: visit) {
-                                VisitRow(visit: visit)
+                                VisitRow(visit: visit, status: model.statusText(for: visit))
                             }
                         }
                     }
@@ -37,7 +37,7 @@ struct VisitsView: View {
             }
             .navigationTitle("Einsätze")
             .navigationDestination(for: Visit.self) { visit in
-                VisitDetailView(visit: visit)
+                VisitDetailView(visit: visit, model: model)
             }
             .overlay {
                 if model.snapshot == nil, model.isLoading {
@@ -59,9 +59,10 @@ struct VisitsView: View {
     }
 }
 
-/// Eine Zeile: Zeit, Dringlichkeit, Ort und Auftrag.
+/// Eine Zeile: Zeit, Dringlichkeit, Ort, Auftrag und Status.
 struct VisitRow: View {
     let visit: Visit
+    var status: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -83,6 +84,11 @@ struct VisitRow: View {
             Text("\(visit.jobNumber) · \(visit.problemAreaLabel)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if let status {
+                Text(status)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
         }
         .accessibilityElement(children: .combine)
     }

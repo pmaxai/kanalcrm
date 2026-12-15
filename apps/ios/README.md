@@ -2,7 +2,7 @@
 
 Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker durch den Einsatz, auch ohne Netz, und wird über das MDM (Mosyle) verteilt, nicht über den öffentlichen App Store. Aufbau und Signatur: [ADR 0016](../../docs/adr/0016-techniker-app-projekt-und-signatur.md).
 
-**Stand:** Verbindungsprüfung, Anmeldung mit dem Firmenkonto und Face ID, eigene Einsätze auch ohne Netz. Es folgen Status und Abrechnung, dann Fotos, Bericht, Unterschrift und Schadensbericht ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
+**Stand:** Verbindungsprüfung, Anmeldung mit dem Firmenkonto und Face ID, eigene Einsätze auch ohne Netz, Statusmeldungen. Es folgen Status und Abrechnung, dann Fotos, Bericht, Unterschrift und Schadensbericht ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
 
 **Grundregeln:**
 
@@ -60,6 +60,10 @@ Die App meldet sich als Client `crm-app` am Login-Dienst an, im Anmeldefenster d
 ## Einsätze
 
 Der Reiter „Einsätze“ zeigt heute und die nächsten 7 Tage aus `GET /api/my-visits`, Zeiten in Wiener Zeit. Die App lädt beim Öffnen, beim Zurückkehren in die App und beim Herunterziehen. Den letzten Abruf legt sie mit vollständigem Dateischutz unter Application Support ab (`Visits/VisitsModel.swift`); ohne Netz zeigt sie ihn mit „Stand: …“. Beim Abmelden wird er gelöscht. Im Einsatz öffnet die Adresse Apple Karten mit der Route, die Telefonnummer des Ansprechpartners ruft an.
+
+## Statusmeldungen
+
+Im Einsatz meldet der Techniker „Unterwegs“ (öffnet zusätzlich die Route), „Vor Ort“ und „Abschließen“ (mit Rückfrage); angeboten wird nur der nächste sinnvolle Schritt. Jede Meldung kommt mit der Uhrzeit am iPhone in einen Ausgang (`Visits/ProgressOutbox.swift`, vollständiger Dateischutz) und geht von dort der Reihe nach an `POST /api/visits/{visitId}/progress`, sofort oder nach einem Funkloch beim nächsten Laden. Bis dahin steht „wird gesendet“ dabei. Lehnt das CRM eine Meldung ab, zeigt die App den Grund beim Einsatz. Vor Ort läuft die Zeit sichtbar mit. Beim Abmelden warnt die App, wenn noch Meldungen im Ausgang liegen.
 
 ## Verbindung zum CRM
 

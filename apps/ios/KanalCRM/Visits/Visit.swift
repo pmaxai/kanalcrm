@@ -40,6 +40,47 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var accessNotes: String?
     var unit: String?
     var siteContact: Contact?
+    /// Letzte Statusmeldung laut CRM; ohne Meldung `nil`.
+    var progress: ProgressStep?
+    var enRouteAt: Date?
+    var onSiteAt: Date?
+    var completedAt: Date?
+}
+
+/// Schritte der Statusmeldung, nur vorwärts.
+enum ProgressStep: String, Codable, Comparable, CaseIterable, Identifiable, Sendable {
+    case enRoute = "en_route"
+    case onSite = "on_site"
+    case completed
+
+    var id: String {
+        rawValue
+    }
+
+    private var order: Int {
+        Self.allCases.firstIndex(of: self) ?? 0
+    }
+
+    static func < (lhs: ProgressStep, rhs: ProgressStep) -> Bool {
+        lhs.order < rhs.order
+    }
+
+    /// Beschriftung des Knopfs.
+    var action: String {
+        switch self {
+        case .enRoute: "Unterwegs"
+        case .onSite: "Vor Ort"
+        case .completed: "Abschließen"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .enRoute: "car.fill"
+        case .onSite: "mappin.and.ellipse"
+        case .completed: "checkmark.circle.fill"
+        }
+    }
 }
 
 extension Visit {
@@ -66,8 +107,21 @@ extension Visit {
             ),
             accessNotes: job.property.accessNotes,
             unit: job.unit?.displayName,
-            siteContact: job.siteContact.map { Contact(name: $0.name, phone: $0.phone) }
+            siteContact: job.siteContact.map { Contact(name: $0.name, phone: $0.phone) },
+            progress: ProgressStep(rawValue: visit.progress.state.rawValue),
+            enRouteAt: visit.progress.enRoute?.at,
+            onSiteAt: visit.progress.onSite?.at,
+            completedAt: visit.progress.completed?.at
         )
+    }
+
+    /// Zeitpunkt einer Meldung laut CRM.
+    func time(of step: ProgressStep) -> Date? {
+        switch step {
+        case .enRoute: enRouteAt
+        case .onSite: onSiteAt
+        case .completed: completedAt
+        }
     }
 
     var isEmergency: Bool {

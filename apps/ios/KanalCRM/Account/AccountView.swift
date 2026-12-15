@@ -2,6 +2,9 @@ import SwiftUI
 
 /// Angemeldeter Benutzer mit Rollen, Verbindung und Abmelden.
 struct AccountView: View {
+    /// Statusmeldungen, die noch nicht beim CRM sind; beim Abmelden gingen sie verloren.
+    var pendingReports = 0
+
     @Environment(Session.self) private var session
     @State private var confirmsSignOut = false
 
@@ -67,9 +70,19 @@ struct AccountView: View {
                     Task { await session.signOut() }
                 }
             } message: {
-                Text("Die Anmeldung endet, und alle Daten der App werden von diesem iPhone gelöscht.")
+                Text(signOutWarning)
             }
         }
+    }
+
+    private var signOutWarning: String {
+        let base = "Die Anmeldung endet, und alle Daten der App werden von diesem iPhone gelöscht."
+        guard pendingReports > 0 else { return base }
+        let lost =
+            pendingReports == 1
+            ? "Eine Statusmeldung ist noch nicht beim CRM und geht verloren."
+            : "\(pendingReports) Statusmeldungen sind noch nicht beim CRM und gehen verloren."
+        return "\(lost) \(base)"
     }
 
     private func rolesText(_ account: Account) -> String {

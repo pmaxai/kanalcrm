@@ -11,6 +11,8 @@ final class FakeServer: HTTPSending, ClientTransport, @unchecked Sendable {
         let query: [String: String]
         let form: [String: String]
         let authorization: String?
+        /// Inhalt der Anfrage an die API, z. B. JSON.
+        var body: String = ""
     }
 
     typealias Reply = (status: Int, body: String)
@@ -27,6 +29,11 @@ final class FakeServer: HTTPSending, ClientTransport, @unchecked Sendable {
     /// Ab jetzt scheitert jede Anfrage mit diesem Netzwerkfehler, z. B. ohne VPN.
     func failAll(with code: URLError.Code) {
         lock.withLock { failure = code }
+    }
+
+    /// Das Netz ist wieder da.
+    func recover() {
+        lock.withLock { failure = nil }
     }
 
     var requests: [Request] {
@@ -77,13 +84,18 @@ final class FakeServer: HTTPSending, ClientTransport, @unchecked Sendable {
         let parts = (request.path ?? "").split(separator: "?", maxSplits: 1).map(String.init)
         let path = parts.first ?? ""
         let query = parts.count > 1 ? URLComponents(string: "?" + parts[1])?.queryItems : nil
+        var content = ""
+        if let body {
+            content = try await String(collecting: body, upTo: 1_000_000)
+        }
         let reply = try respond(
             to: Request(
                 method: request.method.rawValue,
                 path: baseURL.path + path,
                 query: Self.fields(query),
                 form: [:],
-                authorization: request.headerFields[.authorization]
+                authorization: request.headerFields[.authorization],
+                body: content
             ))
         let contentType = reply.status >= 400 ? "application/problem+json" : "application/json"
         return (
