@@ -2,7 +2,7 @@
 
 Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker durch den Einsatz, auch ohne Netz, und wird über das MDM (Mosyle) verteilt, nicht über den öffentlichen App Store. Aufbau und Signatur: [ADR 0016](../../docs/adr/0016-techniker-app-projekt-und-signatur.md).
 
-**Stand:** Verbindungsprüfung und Anmeldung mit dem Firmenkonto und Face ID. Es folgen eigene Einsätze, Status und Abrechnung, dann Fotos, Bericht, Unterschrift und Schadensbericht ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
+**Stand:** Verbindungsprüfung, Anmeldung mit dem Firmenkonto und Face ID, eigene Einsätze auch ohne Netz. Es folgen Status und Abrechnung, dann Fotos, Bericht, Unterschrift und Schadensbericht ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
 
 **Grundregeln:**
 
@@ -13,16 +13,16 @@ Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker
 
 ## Aufbau
 
-| Pfad                                        | Inhalt                                                                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt                                    |
-| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Lock`, `Account`), Bilder, Datenschutz-Manifest |
-| `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                                                           |
-| `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                                                          |
-| `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Verweis auf den Vertrag und Liste der Operationen, für die Code entsteht                                   |
-| `Package.resolved`                          | Festgehaltene Versionen der Swift-Pakete                                                                   |
-| `scripts/xcode.sh`                          | Projekt erzeugen, bauen, testen, signieren und hochladen                                                   |
-| `scripts/install-xcodegen.sh`               | XcodeGen in fester Version installieren                                                                    |
+| Pfad                                        | Inhalt                                                                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt                                              |
+| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Lock`, `Account`, `Visits`), Bilder, Datenschutz-Manifest |
+| `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                                                                     |
+| `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                                                                    |
+| `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Verweis auf den Vertrag und Liste der Operationen, für die Code entsteht                                             |
+| `Package.resolved`                          | Festgehaltene Versionen der Swift-Pakete                                                                             |
+| `scripts/xcode.sh`                          | Projekt erzeugen, bauen, testen, signieren und hochladen                                                             |
+| `scripts/install-xcodegen.sh`               | XcodeGen in fester Version installieren                                                                              |
 
 ## Auf einem Mac arbeiten
 
@@ -56,6 +56,10 @@ Die App meldet sich als Client `crm-app` am Login-Dienst an, im Anmeldefenster d
 - `SignIn/TokenProvider.swift` erneuert das Zugriffstoken, `SignIn/AuthenticationMiddleware.swift` hängt es an jede Anfrage an die API.
 - Ohne die Rolle Techniker sagt die App, dass das Konto nicht freigeschaltet ist. Die Rolle vergibt der Admin im Admin-Portal.
 - „Abmelden“ beendet die Anmeldung im Login-Dienst und löscht alle Daten der App auf dem iPhone, die Adresse des CRM bleibt.
+
+## Einsätze
+
+Der Reiter „Einsätze“ zeigt heute und die nächsten 7 Tage aus `GET /api/my-visits`, Zeiten in Wiener Zeit. Die App lädt beim Öffnen, beim Zurückkehren in die App und beim Herunterziehen. Den letzten Abruf legt sie mit vollständigem Dateischutz unter Application Support ab (`Visits/VisitsModel.swift`); ohne Netz zeigt sie ihn mit „Stand: …“. Beim Abmelden wird er gelöscht. Im Einsatz öffnet die Adresse Apple Karten mit der Route, die Telefonnummer des Ansprechpartners ruft an.
 
 ## Verbindung zum CRM
 

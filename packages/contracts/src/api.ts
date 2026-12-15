@@ -788,6 +788,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/my-visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meine Einsätze
+         * @description Für die Techniker-App: geplante Einsätze, in deren Besetzung der angemeldete Benutzer ist und
+         *     die in den Zeitraum fallen oder hineinreichen, nach Beginn sortiert. Abgesagte Einsätze und
+         *     Einsätze stornierter Aufträge fehlen. Je Einsatz kommt, was vor Ort gebraucht wird, ohne Kunden-,
+         *     Preis- und Rechnungsdaten und ohne interne Notizen. Höchstens 15 Tage auf einmal.
+         */
+        get: operations["listMyVisits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}": {
         parameters: {
             query?: never;
@@ -3295,6 +3318,68 @@ export interface components {
         VisitList: {
             items: components["schemas"]["Visit"][];
         };
+        MyVisitList: {
+            items: components["schemas"]["MyVisit"][];
+        };
+        /** @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird. */
+        MyVisit: {
+            /**
+             * Format: uuid
+             * @description Kennung des Einsatzes.
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Geplanter Beginn (UTC).
+             */
+            plannedStart: string;
+            /**
+             * Format: date-time
+             * @description Geplantes Ende (UTC).
+             */
+            plannedEnd: string;
+            /** @description Dauer in Minuten. */
+            durationMinutes: number;
+            /** @description Besetzung, der Einsatzleiter zuerst. */
+            crew: components["schemas"]["TechnicianRef"][];
+            leadTechnician: components["schemas"]["TechnicianRef"];
+            /** @description Hinweis für die Techniker. */
+            notes?: string;
+            /** @description Steigt mit jeder Änderung des Einsatzes. */
+            version: number;
+            job: components["schemas"]["MyVisitJob"];
+        };
+        /** @description Auftrag zum Einsatz, ohne Kunden-, Preis- und Rechnungsdaten. */
+        MyVisitJob: {
+            /**
+             * Format: uuid
+             * @description Kennung des Auftrags.
+             */
+            id: string;
+            /** @description Auftragsnummer, z. B. `A-2026-0001`. */
+            number: string;
+            status: components["schemas"]["JobStatus"];
+            problemArea: components["schemas"]["ProblemArea"];
+            /** @description Beschreibung des Problems. */
+            description: string;
+            urgency: components["schemas"]["Urgency"];
+            property: components["schemas"]["SiteProperty"];
+            unit?: components["schemas"]["UnitRef"];
+            siteContact?: components["schemas"]["SiteContact"];
+        };
+        /** @description Objekt eines Einsatzes mit Zugangshinweisen. */
+        SiteProperty: {
+            /**
+             * Format: uuid
+             * @description Kennung des Objekts.
+             */
+            id: string;
+            /** @description Bezeichnung, sonst die Adresse. */
+            displayName: string;
+            address: components["schemas"]["Address"];
+            /** @description Zugangshinweise, z. B. wo der Schlüssel liegt. */
+            accessNotes?: string;
+        };
         /** @description Fehlerbeschreibung nach RFC 9457. */
         Problem: {
             /** @description Kennung der Fehlerart. */
@@ -4813,6 +4898,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMyVisits: {
+        parameters: {
+            query: {
+                /** @description Beginn des Zeitraums (einschließlich). */
+                from: string;
+                /** @description Ende des Zeitraums (ausschließlich). */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die eigenen Einsätze nach Beginn sortiert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyVisitList"];
                 };
             };
             400: components["responses"]["BadRequest"];

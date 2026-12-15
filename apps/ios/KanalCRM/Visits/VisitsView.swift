@@ -1,0 +1,89 @@
+import SwiftUI
+
+/// „Heute“ und die nächsten 7 Tage. Lädt beim Öffnen, beim Zurückkehren in die App und beim Herunterziehen.
+struct VisitsView: View {
+    let model: VisitsModel
+
+    @Environment(Session.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let problem = model.problem {
+                    Section {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        if let fetched = model.fetchedText {
+                            Text(fetched)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ForEach(model.days) { day in
+                    Section(Vienna.dayTitle(day.date, today: model.today)) {
+                        if day.visits.isEmpty {
+                            Text(model.snapshot == nil ? "Noch nicht geladen." : "Keine Einsätze.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(day.visits) { visit in
+                            NavigationLink(value: visit) {
+                                VisitRow(visit: visit)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Einsätze")
+            .navigationDestination(for: Visit.self) { visit in
+                VisitDetailView(visit: visit)
+            }
+            .overlay {
+                if model.snapshot == nil, model.isLoading {
+                    ProgressView()
+                }
+            }
+            .refreshable { await reload() }
+            .task { await reload() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await reload() }
+                }
+            }
+        }
+    }
+
+    private func reload() async {
+        await model.refresh(using: session.apiClient())
+    }
+}
+
+/// Eine Zeile: Zeit, Dringlichkeit, Ort und Auftrag.
+struct VisitRow: View {
+    let visit: Visit
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(Vienna.timeRange(from: visit.plannedStart, to: visit.plannedEnd))
+                    .font(.headline)
+                    .monospacedDigit()
+                Spacer()
+                if visit.urgency != "normal" {
+                    Text(visit.urgencyLabel)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(visit.isEmergency ? Color.red : Color.orange, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+            }
+            Text(visit.place)
+            Text("\(visit.jobNumber) · \(visit.problemAreaLabel)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

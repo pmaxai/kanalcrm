@@ -13,7 +13,7 @@ struct RootView: View {
             } else if lock.isLocked {
                 LockView()
             } else {
-                AccountView()
+                MainView()
             }
         }
         .overlay {
