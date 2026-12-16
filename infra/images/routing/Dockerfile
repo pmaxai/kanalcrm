@@ -44,6 +44,7 @@ RUN osrm-extract -p /opt/car.lua /map/austria.osm.pbf \
  && osrm-partition /map/austria.osrm \
  && osrm-customize /map/austria.osrm \
  && rm /map/austria.osm.pbf \
+ && chmod -R a+rX /map \
  && ls -l /map
 
 FROM ${OSRM_IMAGE}
