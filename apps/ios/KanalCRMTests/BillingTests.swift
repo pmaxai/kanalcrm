@@ -236,6 +236,21 @@ struct BillingFormTests {
         #expect(form.validated().facts == facts)
     }
 
+    @Test func completingEndsTheWorkNow() {
+        let recorded = BillingFacts(
+            workStartedAt: instant("2026-12-15T09:00:00Z"), workEndedAt: instant("2026-12-15T09:20:00Z"),
+            outcome: .success, distanceKm: 12, customItems: [])
+        let now = instant("2026-12-15T09:50:00Z")
+        let form = BillingForm(
+            facts: recorded, visit: visit(), onSite: nil, completed: nil, now: now, endsNow: true)
+        #expect(form.start == recorded.workStartedAt)
+        #expect(form.end == now)
+        let fresh = BillingForm(
+            facts: nil, visit: visit(), onSite: instant("2026-12-15T09:05:00Z"),
+            completed: instant("2026-12-15T09:30:00Z"), now: now, endsNow: true)
+        #expect(fresh.end == now)
+    }
+
     @Test func checksLikeTheCRM() {
         var form = BillingForm(
             facts: nil, visit: visit(), onSite: instant("2026-12-15T09:00:00Z"),

@@ -2,25 +2,30 @@ import SwiftUI
 
 /// Abrechnung im Einsatz: Ergebnis, Arbeitszeit, Kilometer und freie Positionen, dazu Positionen und
 /// Summe, auch ohne Netz. Gespeichert wird in den Ausgang; von dort geht die Abrechnung zum CRM.
+/// Beim Abschließen (`completing`) endet die Arbeitszeit jetzt, und hinter der Abrechnung geht der
+/// Abschluss hinaus; dabei stellt das CRM die Rechnung aus.
 struct BillingView: View {
     let visit: Visit
     let model: VisitsModel
+    let completing: Bool
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var form: BillingForm
     @State private var problems: [BillingForm.Field: String] = [:]
 
-    init(visit: Visit, model: VisitsModel, now: Date = Date()) {
+    init(visit: Visit, model: VisitsModel, completing: Bool = false, now: Date = Date()) {
         self.visit = visit
         self.model = model
+        self.completing = completing
         _form = State(
             initialValue: BillingForm(
                 facts: model.billingFacts(for: visit),
                 visit: visit,
                 onSite: model.progressTime(.onSite, of: visit),
                 completed: model.progressTime(.completed, of: visit),
-                now: now
+                now: now,
+                endsNow: completing
             ))
     }
 
@@ -42,7 +47,13 @@ struct BillingView: View {
                 } header: {
                     Text("Arbeitszeit")
                 } footer: {
-                    Text("Aus „Vor Ort“ und „Abschließen“. Der Beginn entscheidet über den Zuschlag.")
+                    if completing {
+                        Text(
+                            "Mit „Abschließen“ endet die Arbeitszeit jetzt, und das CRM verrechnet den Einsatz. Der Beginn entscheidet über den Zuschlag."
+                        )
+                    } else {
+                        Text("Aus „Vor Ort“ und „Abschließen“. Der Beginn entscheidet über den Zuschlag.")
+                    }
                 }
 
                 Section {
@@ -58,14 +69,14 @@ struct BillingView: View {
                 itemsSection
                 totalSection
             }
-            .navigationTitle("Abrechnung")
+            .navigationTitle(completing ? "Abschließen" : "Abrechnung")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Speichern") { save() }
+                    Button(completing ? "Abschließen" : "Speichern") { save() }
                 }
             }
         }
@@ -165,8 +176,13 @@ struct BillingView: View {
         problems = result.problems
         guard let facts = result.facts else { return }
         let current = visit
+        let completes = completing
         Task {
-            await model.recordBilling(facts, for: current, using: session.apiClient())
+            if completes {
+                await model.complete(facts, for: current, using: session.apiClient())
+            } else {
+                await model.recordBilling(facts, for: current, using: session.apiClient())
+            }
         }
         dismiss()
     }

@@ -215,7 +215,7 @@ export async function issueInvoiceForVisit(
   actor: string,
   now: Date,
   mail: MailSettings,
-  options: { single?: boolean } = {},
+  options: { single?: boolean; automatic?: boolean } = {},
 ): Promise<IssueResult> {
   const found = await billingForInvoice(trx, visitId);
   if (!found) return 'not-found';
@@ -392,12 +392,14 @@ export async function issueInvoiceForVisit(
         visitId: visit.id,
         reasons: reasons.map((reason) => reason.text),
         singleInsteadOfCollective: exception || undefined,
+        automatic: options.automatic || undefined,
       }),
     });
     return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
   }
   return issueDraft(trx, draft.id, actor, now, mail, {
     singleInsteadOfCollective: exception || undefined,
+    automatic: options.automatic || undefined,
   });
 }
 

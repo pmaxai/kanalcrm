@@ -113,6 +113,18 @@ describe('Statusmeldungen der Techniker', () => {
       .select(['work_started_at', 'work_ended_at'])
       .where('id', '=', visitId)
       .executeTakeFirstOrThrow();
+  /** Billing as the app records it before completing (directly in the database: no price list here). */
+  const recordBilling = (visitId: string, start: string, end: string) =>
+    database.db
+      .updateTable('visit')
+      .set({
+        work_started_at: new Date(start),
+        work_ended_at: new Date(end),
+        outcome: 'success',
+        distance_km: 12,
+      })
+      .where('id', '=', visitId)
+      .execute();
   const pointers = (response: { json: () => unknown }) =>
     (response.json() as { errors: { pointer: string }[] }).errors.map((error) => error.pointer);
 
@@ -140,6 +152,8 @@ describe('Statusmeldungen der Techniker', () => {
       '2026-12-14T07:05:00.000Z',
     );
 
+    // Abschließen geht nur mit Abrechnung; deren Arbeitsende gilt.
+    await recordBilling(visitId, '2026-12-14T07:05:00Z', '2026-12-14T08:10:00Z');
     expect((await report(visitId, 'completed', '2026-12-14T08:10:00Z')).statusCode).toBe(200);
     expect(await jobStatus(jobId)).toBe('done');
     expect((await workTimes(visitId)).work_ended_at?.toISOString()).toBe(
@@ -210,6 +224,7 @@ describe('Statusmeldungen der Techniker', () => {
     const future = await report(visitId, 'completed', '2026-12-14T18:06:00Z');
     expect(future.statusCode).toBe(400);
     expect(pointers(future)).toEqual(['/at']);
+    await recordBilling(visitId, '2026-12-14T07:05:00Z', '2026-12-14T18:00:00Z');
     expect((await report(visitId, 'completed', '2026-12-14T18:04:00Z')).statusCode).toBe(200);
 
     const invalid = await as('technician', 'POST', `/visits/${visitId}/progress`, {
@@ -222,16 +237,9 @@ describe('Statusmeldungen der Techniker', () => {
 
   it('behält eine schon erfasste Arbeitszeit', async () => {
     const visitId = await plan(await newJob());
-    await database.db
-      .updateTable('visit')
-      .set({
-        work_started_at: new Date('2026-12-14T07:15:00Z'),
-        work_ended_at: new Date('2026-12-14T08:00:00Z'),
-      })
-      .where('id', '=', visitId)
-      .execute();
+    await recordBilling(visitId, '2026-12-14T07:15:00Z', '2026-12-14T08:00:00Z');
     await report(visitId, 'on_site', '2026-12-14T07:05:00Z');
-    await report(visitId, 'completed', '2026-12-14T08:30:00Z');
+    expect((await report(visitId, 'completed', '2026-12-14T08:30:00Z')).statusCode).toBe(200);
     const times = await workTimes(visitId);
     expect(times.work_started_at?.toISOString()).toBe('2026-12-14T07:15:00.000Z');
     expect(times.work_ended_at?.toISOString()).toBe('2026-12-14T08:00:00.000Z');
@@ -242,9 +250,11 @@ describe('Statusmeldungen der Techniker', () => {
     const first = await plan(jobId);
     const second = await plan(jobId, { plannedStart: '2026-12-15T07:00:00Z' });
 
-    await report(first, 'completed', '2026-12-14T08:30:00Z');
+    await recordBilling(first, '2026-12-14T07:05:00Z', '2026-12-14T08:30:00Z');
+    await recordBilling(second, '2026-12-14T16:00:00Z', '2026-12-14T17:00:00Z');
+    expect((await report(first, 'completed', '2026-12-14T08:30:00Z')).statusCode).toBe(200);
     expect(await jobStatus(jobId)).toBe('in_progress');
-    await report(second, 'completed', '2026-12-14T17:00:00Z');
+    expect((await report(second, 'completed', '2026-12-14T17:00:00Z')).statusCode).toBe(200);
     expect(await jobStatus(jobId)).toBe('done');
   });
 

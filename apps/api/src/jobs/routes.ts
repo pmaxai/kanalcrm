@@ -597,10 +597,18 @@ export function registerJobRoutes(
           });
         }
         if (row.action === 'invoice.held') {
-          return {
+          return present({
             ...base,
             action: 'invoice_held' as const,
             reason: ((changes.reasons as string[] | undefined) ?? []).join('; '),
+            automatic: changes.automatic === true || undefined,
+          });
+        }
+        if (row.action === 'invoice.not_issued') {
+          return {
+            ...base,
+            action: 'invoice_not_issued' as const,
+            reason: changes.reason as string,
           };
         }
         if (row.action === 'invoice.discarded') {
@@ -616,11 +624,12 @@ export function registerJobRoutes(
           };
         }
         if (row.action === 'invoice.issued') {
-          return {
+          return present({
             ...base,
             action: 'invoice_issued' as const,
             invoiceNumber: changes.number as string,
-          };
+            automatic: changes.automatic === true || undefined,
+          });
         }
         if (row.action === 'invoice.payment_recorded' || row.action === 'invoice.payment_removed') {
           return {

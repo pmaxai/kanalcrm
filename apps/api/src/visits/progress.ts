@@ -3,7 +3,9 @@ import type { Kysely, Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
+import type { MailSettings } from '../config.js';
 import type { Database } from '../db/schema.js';
+import { issueInvoiceForVisit } from '../invoices/issue.js';
 import { settleJob } from '../invoices/settle.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { parseOrReject, sendInvalid } from '../validation.js';
@@ -43,9 +45,9 @@ const LABELS: Record<Step, string> = {
 
 export function registerVisitProgressRoutes(
   app: FastifyInstance,
-  deps: { db: Kysely<Database>; clock: () => Date },
+  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings },
 ): void {
-  const { db, clock } = deps;
+  const { db, clock, mail } = deps;
 
   app.post<{ Params: { visitId: string }; Reply: MyVisit | Problem }>(
     '/visits/:visitId/progress',
@@ -73,6 +75,8 @@ export function registerVisitProgressRoutes(
             'planned_start',
             'work_started_at',
             'work_ended_at',
+            'outcome',
+            'distance_km',
             'version',
           ])
           .where('id', '=', params.visitId)
@@ -128,6 +132,15 @@ export function registerVisitProgressRoutes(
         if (latest && input.at < latest.occurred_at) {
           return { kind: 'invalid', detail: 'Der Zeitpunkt liegt vor der vorigen Meldung.' };
         }
+        // The invoice comes with the completion, so the billing has to be there first.
+        if (input.step === 'completed' && !billingRecorded(visit)) {
+          return {
+            kind: 'conflict',
+            title: 'Abrechnung fehlt',
+            detail:
+              'Vor dem Abschluss bitte die Abrechnung erfassen: Ergebnis, Arbeitszeit und Kilometer.',
+          };
+        }
 
         await trx
           .insertInto('visit_progress')
@@ -151,26 +164,20 @@ export function registerVisitProgressRoutes(
           },
         });
 
-        // The time on site runs from "on site" to "completed", unless already recorded.
-        const times: { work_started_at?: Date; work_ended_at?: Date } = {};
-        if (input.step === 'on_site' && visit.work_started_at === null)
-          times.work_started_at = input.at;
-        if (
-          input.step === 'completed' &&
-          visit.work_ended_at === null &&
-          (visit.work_started_at === null || visit.work_started_at < input.at)
-        ) {
-          times.work_ended_at = input.at;
-        }
-        if (Object.keys(times).length > 0) {
+        // The time on site starts with "on site", unless already recorded. Its end is part of the
+        // billing, which the app records with the completion (completing ends the time on site).
+        if (input.step === 'on_site' && visit.work_started_at === null) {
           await trx
             .updateTable('visit')
-            .set({ ...times, version: visit.version + 1, updated_at: new Date() })
+            .set({ work_started_at: input.at, version: visit.version + 1, updated_at: new Date() })
             .where('id', '=', visit.id)
             .execute();
         }
 
         await advanceJob(trx, { jobId: job.id, visitId: visit.id, step: input.step }, user.subject);
+        if (input.step === 'completed') {
+          await invoiceOnCompletion(trx, visit, user.subject, clock(), mail);
+        }
         return { kind: 'ok' };
       });
 
@@ -196,6 +203,48 @@ export function registerVisitProgressRoutes(
       }
     },
   );
+}
+
+/** All four facts of the billing are there (as `PUT /visits/{visitId}/billing` requires them). */
+function billingRecorded(visit: {
+  work_started_at: Date | null;
+  work_ended_at: Date | null;
+  outcome: string | null;
+  distance_km: number | null;
+}): boolean {
+  return (
+    visit.work_started_at !== null &&
+    visit.work_ended_at !== null &&
+    visit.outcome !== null &&
+    visit.distance_km !== null
+  );
+}
+
+/** No single invoice now, and rightly so: it waits for the collective invoice or exists already. */
+const EXPECTED_WITHOUT_INVOICE = new Set(['Sammelrechnung', 'Rechnung vorhanden']);
+
+/**
+ * Invoices a completed visit in the same transaction (PO decision, 15.12.2026): the review rules
+ * decide whether it is issued and mailed or held for review; the server gives the number. If
+ * something for the invoice is missing, the completion still counts and the job history says why.
+ */
+async function invoiceOnCompletion(
+  trx: Transaction<Database>,
+  visit: { id: string; job_id: string },
+  actor: string,
+  now: Date,
+  mail: MailSettings,
+): Promise<void> {
+  const result = await issueInvoiceForVisit(trx, visit.id, actor, now, mail, { automatic: true });
+  if (typeof result !== 'object' || !('conflict' in result)) return;
+  if (EXPECTED_WITHOUT_INVOICE.has(result.conflict)) return;
+  await writeAudit(trx, {
+    actorSubject: actor,
+    action: 'invoice.not_issued',
+    entityType: 'visit',
+    entityId: visit.id,
+    changes: { jobId: visit.job_id, reason: `${result.conflict}: ${result.detail}` },
+  });
 }
 
 /**

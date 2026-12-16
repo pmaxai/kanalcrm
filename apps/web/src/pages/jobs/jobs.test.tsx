@@ -79,6 +79,19 @@ const history = {
       progressStep: 'on_site',
       progressAt: '2026-12-14T07:05:00Z',
     },
+    {
+      occurredAt: '2026-12-14T08:11:00Z',
+      actor: 'Anna Technikerin',
+      action: 'invoice_issued',
+      invoiceNumber: '2026-0042',
+      automatic: true,
+    },
+    {
+      occurredAt: '2026-12-14T08:12:00Z',
+      actor: 'Anna Technikerin',
+      action: 'invoice_not_issued',
+      reason: 'Bankkonto fehlt: Am Rechtsträger ist für heute kein Bankkonto hinterlegt.',
+    },
   ],
 };
 
@@ -155,6 +168,14 @@ describe('Aufträge', () => {
     expect(await screen.findByText('geändert: Dringlichkeit, Notizen')).toBeTruthy();
     expect(screen.getByText('Status Offen → Storniert (Grund: Doppelt)')).toBeTruthy();
     expect(screen.getByText(/Einsatz am .*14\.12\.2026.*: vor Ort um 08:05/)).toBeTruthy();
+    expect(
+      screen.getByText('Rechnung 2026-0042 ausgestellt – automatisch beim Abschluss des Einsatzes'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Beim Abschluss keine Rechnung entstanden (Bankkonto fehlt: Am Rechtsträger ist für heute kein Bankkonto hinterlegt.)',
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Einplanen' })).toBeNull();
   });
 

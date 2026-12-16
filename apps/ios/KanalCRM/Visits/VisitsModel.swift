@@ -182,9 +182,10 @@ final class VisitsModel {
         saveOutbox()
     }
 
-    /// Merkt sich die Meldung mit der Uhrzeit am iPhone und schickt sie, sobald es geht.
+    /// Merkt sich die Meldung mit der Uhrzeit am iPhone und schickt sie, sobald es geht. Abschließen
+    /// geht nur mit Abrechnung, denn beim Abschluss stellt das CRM die Rechnung aus.
     func report(_ step: ProgressStep, for visit: Visit, using client: Client?) async {
-        guard nextSteps(for: visit).contains(step) else { return }
+        guard nextSteps(for: visit).contains(step), step != .completed || canComplete(visit) else { return }
         outbox.rejected.removeAll { $0.visitId == visit.id && $0.step != nil }
         outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, step: step, at: now()))
         saveOutbox()
@@ -236,11 +237,35 @@ final class VisitsModel {
         return billing.locked ? "\(total) · verrechnet" : total
     }
 
-    /// Speichert die Abrechnung und schickt sie, sobald es geht. Eine noch wartende Abrechnung des
-    /// Einsatzes wird ersetzt und behält ihren Platz und den Stand des CRM, auf dem sie beruht.
+    /// Ob der Einsatz abgeschlossen werden kann: Es gibt eine Abrechnung und keinen offenen Widerspruch.
+    func canComplete(_ visit: Visit) -> Bool {
+        billingFacts(for: visit) != nil && billingConflict(for: visit) == nil
+    }
+
+    /// Speichert die Abrechnung und schickt sie, sobald es geht.
     func recordBilling(_ facts: BillingFacts, for visit: Visit, using client: Client?) async {
+        guard enqueueBilling(facts, for: visit) else { return }
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Abschließen: Die Abrechnung mit dem Arbeitsende kommt in den Ausgang, dahinter der Abschluss.
+    /// So kommt beim CRM zuerst die Abrechnung an, und beim Abschluss entsteht die Rechnung.
+    func complete(_ facts: BillingFacts, for visit: Visit, using client: Client?) async {
+        guard nextSteps(for: visit).contains(.completed), billingConflict(for: visit) == nil,
+            enqueueBilling(facts, for: visit)
+        else { return }
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.step != nil }
+        outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, step: .completed, at: now()))
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Eine noch wartende Abrechnung des Einsatzes wird ersetzt und behält ihren Platz und den Stand
+    /// des CRM, auf dem sie beruht. Eine verrechnete Abrechnung ändert nur noch das Büro.
+    private func enqueueBilling(_ facts: BillingFacts, for visit: Visit) -> Bool {
         let current = self.visit(withId: visit.id) ?? visit
-        guard current.billing?.locked != true else { return }
+        guard current.billing?.locked != true else { return false }
         outbox.rejected.removeAll { $0.visitId == visit.id && $0.step == nil }
         outbox.conflicts.removeAll { $0.visitId == visit.id }
         if let index = outbox.pending.lastIndex(where: { $0.visitId == visit.id && $0.billing != nil }) {
@@ -252,8 +277,18 @@ final class VisitsModel {
                     id: UUID(), visitId: visit.id,
                     billing: PendingBilling(facts: facts, base: current.billing?.facts), at: now()))
         }
-        saveOutbox()
-        await sendPending(using: client)
+        return true
+    }
+
+    /// Kommt die Abrechnung nicht an, wartet auch der Abschluss dahinter: Ohne die Abrechnung aus der
+    /// App würde das CRM mit einer anderen verrechnen. Der Techniker klärt und schließt dann neu ab.
+    private func holdBackCompletion(of visitId: String) {
+        guard outbox.pending.contains(where: { $0.visitId == visitId && $0.step == .completed }) else { return }
+        outbox.pending.removeAll { $0.visitId == visitId && $0.step == .completed }
+        outbox.rejected.append(
+            Rejection(
+                visitId: visitId, step: .completed,
+                message: "Der Abschluss wartet: Erst die Abrechnung klären, dann noch einmal abschließen."))
     }
 
     /// Widerspruch: Die Abrechnung aus der App gilt trotzdem und ersetzt die des Büros.
@@ -304,9 +339,13 @@ final class VisitsModel {
                     outbox.conflicts.append(BillingConflict(visitId: next.visitId, mine: mine, office: office))
                 }
                 updateVisit(next.visitId) { $0.billing = office }
+                holdBackCompletion(of: next.visitId)
             case .rejected(let message):
                 outbox.pending.removeFirst()
                 outbox.rejected.append(Rejection(visitId: next.visitId, step: next.step, message: message))
+                if next.billing != nil {
+                    holdBackCompletion(of: next.visitId)
+                }
             case .later:
                 return
             }
@@ -342,6 +381,10 @@ final class VisitsModel {
             case .notFound:
                 return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
             case .conflict:
+                if report.step == .completed {
+                    return .rejected(
+                        "Das CRM nimmt den Abschluss nicht an: Die Abrechnung fehlt, der Einsatz ist abgesagt oder der Auftrag storniert.")
+                }
                 return .rejected(
                     "Das CRM nimmt die Meldung nicht an: Der Einsatz ist abgesagt, der Auftrag storniert oder der Einsatz schon weiter.")
             case .unauthorized, .undocumented:

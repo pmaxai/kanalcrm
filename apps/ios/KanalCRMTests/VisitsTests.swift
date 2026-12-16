@@ -655,6 +655,71 @@ struct BillingOutboxTests {
         #expect(visits.billingRejection(for: visit) == nil)
     }
 
+    /// Antwort auf „abgeschlossen“: der Einsatz mit verrechneter Abrechnung.
+    private static func completedVisit() -> String {
+        let anna: [String: Any] = ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"]
+        let billing: [String: Any] = officeFacts.merging([
+            "lineItems": [flatRate], "netTotalCents": 18500, "locked": true,
+        ]) { _, new in new }
+        return json(
+            VisitFixtures.visit(
+                id: visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z",
+                extra: [
+                    "progress": [
+                        "state": "completed",
+                        "onSite": ["at": "2026-12-15T09:00:00.000Z", "reportedBy": anna],
+                        "completed": ["at": "2026-12-15T09:00:00.000Z", "reportedBy": anna],
+                    ],
+                    "billing": billing,
+                ]))
+    }
+
+    @Test func completingSendsTheBillingAndThenTheCompletion() async throws {
+        let (visits, visit) = try await loaded()
+        // Ohne Abrechnung lässt sich nicht abschließen.
+        #expect(!visits.canComplete(visit))
+        await visits.report(.completed, for: visit, using: client)
+        #expect(visits.outbox.pending.isEmpty)
+
+        let notYet = Self.visitBilling(nil, version: 3)
+        let answer = Self.visitBilling(Self.officeFacts, version: 4)
+        let completed = Self.completedVisit()
+        server.on("GET", Self.billingPath) { _ in (200, notYet) }
+        server.on("PUT", Self.billingPath) { _ in (200, answer) }
+        server.on("POST", Self.progressPath) { _ in (200, completed) }
+        let before = server.requests.count
+
+        await visits.complete(mine, for: visit, using: client)
+
+        let calls = server.requests.dropFirst(before).map { "\($0.method) \($0.path)" }
+        #expect(calls == ["GET \(Self.billingPath)", "PUT \(Self.billingPath)", "POST \(Self.progressPath)"])
+        let post = try #require(server.requests("POST", Self.progressPath).first)
+        #expect(body(post)["step"] as? String == "completed")
+        #expect(date(body(post)["at"] as? String ?? "") == now)
+        #expect(visits.outbox.pending.isEmpty)
+        let updated = try #require(visits.visit(withId: Self.visitId))
+        #expect(updated.progress == .completed)
+        #expect(visits.billingText(for: updated) == "Gesamt 185,00 € · verrechnet")
+    }
+
+    @Test func theCompletionWaitsWhileTheBillingIsDisputed() async throws {
+        let (visits, visit) = try await loaded()
+        let office = Self.visitBilling(Self.officeFacts, version: 5)
+        server.on("GET", Self.billingPath) { _ in (200, office) }
+
+        await visits.complete(mine, for: visit, using: client)
+
+        #expect(server.requests("PUT", Self.billingPath).isEmpty)
+        #expect(server.requests("POST", Self.progressPath).isEmpty)
+        #expect(visits.outbox.pending.isEmpty)
+        #expect(visits.billingConflict(for: visit) != nil)
+        let held = try #require(visits.rejection(for: visit))
+        #expect(held.step == .completed)
+        #expect(held.message.hasPrefix("Der Abschluss wartet"))
+        #expect(!visits.canComplete(visit))
+        #expect(visits.nextSteps(for: visit) == [.completed])
+    }
+
     @Test func readsTheOutboxOfAnOlderVersion() throws {
         let old = #"{"pending":[{"id":"6F1C7C8E-2B7B-4E57-9D3A-2D1B3F0C9A11","visitId":"v1","step":"en_route","at":787000000}],"rejected":[]}"#
         let decoded = try JSONDecoder().decode(Outbox.self, from: Data(old.utf8))

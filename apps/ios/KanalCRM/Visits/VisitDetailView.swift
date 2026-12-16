@@ -9,8 +9,15 @@ struct VisitDetailView: View {
 
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
-    @State private var confirmsCompletion = false
-    @State private var editsBilling = false
+    @State private var billingSheet: BillingSheet?
+
+    /// Die Abrechnung öffnet sich zum Erfassen oder zum Abschließen.
+    private enum BillingSheet: String, Identifiable {
+        case edit
+        case complete
+
+        var id: String { rawValue }
+    }
 
     init(visit: Visit, model: VisitsModel) {
         initial = visit
@@ -86,15 +93,8 @@ struct VisitDetailView: View {
         }
         .navigationTitle(visit.jobNumber)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Einsatz abschließen?", isPresented: $confirmsCompletion, titleVisibility: .visible) {
-            Button("Abschließen") {
-                report(.completed)
-            }
-        } message: {
-            Text("Die Arbeitszeit endet jetzt. Danach lässt sich der Status nicht mehr zurücknehmen.")
-        }
-        .sheet(isPresented: $editsBilling) {
-            BillingView(visit: visit, model: model)
+        .sheet(item: $billingSheet) { sheet in
+            BillingView(visit: visit, model: model, completing: sheet == .complete)
                 .environment(session)
         }
     }
@@ -134,7 +134,7 @@ struct VisitDetailView: View {
                     model.billingFacts(for: visit) == nil ? "Abrechnung erfassen" : "Abrechnung ändern",
                     systemImage: "eurosign.circle"
                 ) {
-                    editsBilling = true
+                    billingSheet = .edit
                 }
             }
         }
@@ -164,12 +164,18 @@ struct VisitDetailView: View {
             ForEach(model.nextSteps(for: visit)) { step in
                 Button {
                     if step == .completed {
-                        confirmsCompletion = true
+                        billingSheet = .complete
                     } else {
                         report(step)
                     }
                 } label: {
                     Label(step.action, systemImage: step.symbol)
+                }
+                .disabled(step == .completed && model.billingConflict(for: visit) != nil)
+                if step == .completed, model.billingConflict(for: visit) != nil {
+                    Text("Erst den Widerspruch bei der Abrechnung klären.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
