@@ -7,11 +7,13 @@ FROM alpine:3.22 AS download
 ARG RELEASE=20261001
 RUN apk add --no-cache curl unzip
 WORKDIR /tmp/bev
-# Der aktuelle Stichtag liegt im Hauptverzeichnis, ältere im Archiv.
-RUN file="Adresse_Relationale_Tabellen_Stichtagsdaten_${RELEASE}.zip" \
- && base="https://data.bev.gv.at/download/Adressregister" \
- && { curl -fsSL --retry 3 -o bev.zip "$base/$file" \
-      || curl -fsSL --retry 3 -o bev.zip "$base/Archiv_Adressregister/$file"; } \
+# Der aktuelle Stichtag liegt ohne Datum im Namen im Hauptverzeichnis; sobald ein neuer erscheint,
+# wandert er mit Datum ins Archiv. Deshalb zuerst das Archiv, sonst die aktuelle Datei.
+RUN base="https://data.bev.gv.at/download/Adressregister" \
+ && { curl -fsSL --retry 3 -o bev.zip \
+        "$base/Archiv_Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten_${RELEASE}.zip" \
+      || curl -fsSL --retry 3 -o bev.zip "$base/Adresse_Relationale_Tabellen_Stichtagsdaten.zip"; } \
+ && unzip -l bev.zip \
  && unzip -j -o bev.zip '*ADRESSE.csv' '*STRASSE.csv' \
  && mkdir -p "/release/$RELEASE" \
  && gzip -9 -n -c ADRESSE.csv > "/release/$RELEASE/ADRESSE.csv.gz" \
