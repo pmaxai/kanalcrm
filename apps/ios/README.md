@@ -63,7 +63,7 @@ Der Reiter „Einsätze“ zeigt heute und die nächsten 7 Tage aus `GET /api/my
 
 ## Statusmeldungen
 
-Im Einsatz meldet der Techniker „Unterwegs“ (öffnet zusätzlich die Route), „Vor Ort“ und „Abschließen“ (mit Rückfrage); angeboten wird nur der nächste sinnvolle Schritt. Jede Meldung kommt mit der Uhrzeit am iPhone in einen Ausgang (`Visits/ProgressOutbox.swift`, vollständiger Dateischutz) und geht von dort der Reihe nach an `POST /api/visits/{visitId}/progress`, sofort oder nach einem Funkloch beim nächsten Laden. Bis dahin steht „wird gesendet“ dabei. Lehnt das CRM eine Meldung ab, zeigt die App den Grund beim Einsatz. Vor Ort läuft die Zeit sichtbar mit. Beim Abmelden warnt die App, wenn noch Meldungen im Ausgang liegen.
+Im Einsatz meldet der Techniker „Unterwegs“ (öffnet zusätzlich die Route), „Vor Ort“ und „Abschließen“; angeboten wird nur der nächste sinnvolle Schritt. „Abschließen“ öffnet die Abrechnung mit dem Arbeitsende jetzt; gespeichert kommen erst die Abrechnung und dahinter der Abschluss in den Ausgang, denn beim Abschluss stellt das CRM die Rechnung aus. Ohne Abrechnung oder bei einem offenen Widerspruch lässt sich nicht abschließen; kommt die Abrechnung nicht an, wartet auch der Abschluss. Jede Meldung kommt mit der Uhrzeit am iPhone in einen Ausgang (`Visits/ProgressOutbox.swift`, vollständiger Dateischutz) und geht von dort der Reihe nach an `POST /api/visits/{visitId}/progress`, sofort oder nach einem Funkloch beim nächsten Laden. Bis dahin steht „wird gesendet“ dabei. Lehnt das CRM eine Meldung ab, zeigt die App den Grund beim Einsatz. Vor Ort läuft die Zeit sichtbar mit. Beim Abmelden warnt die App, wenn noch Meldungen im Ausgang liegen.
 
 ## Preise
 

@@ -284,6 +284,9 @@ function visitTime(entry: JobHistoryEntry): string {
   return entry.visitStart ? formatVisitStart(entry.visitStart) : '';
 }
 
+/** Rechnung, die beim Abschluss eines Einsatzes von selbst entstanden ist. */
+const AUTOMATIC = ' – automatisch beim Abschluss des Einsatzes';
+
 function historyText(entry: JobHistoryEntry): string {
   if (entry.action === 'created') return 'angelegt';
   if (entry.action === 'visit_planned') return `Einsatz geplant für ${visitTime(entry)}`;
@@ -295,12 +298,19 @@ function historyText(entry: JobHistoryEntry): string {
     const at = entry.progressAt ? ` um ${isoToVienna(entry.progressAt).time}` : '';
     return `Einsatz am ${visitTime(entry)}: ${PROGRESS_LABELS[entry.progressStep]}${at}`;
   }
-  if (entry.action === 'invoice_held') return `Rechnung in den Prüfkorb (${entry.reason ?? ''})`;
+  if (entry.action === 'invoice_held') {
+    return `Rechnung in den Prüfkorb (${entry.reason ?? ''})${entry.automatic ? AUTOMATIC : ''}`;
+  }
+  if (entry.action === 'invoice_not_issued') {
+    return `Beim Abschluss keine Rechnung entstanden (${entry.reason ?? ''})`;
+  }
   if (entry.action === 'invoice_discarded') return 'Rechnungsentwurf verworfen';
   if (entry.action === 'invoice_cancelled') {
     return `Rechnung ${entry.invoiceNumber ?? ''} storniert mit Stornorechnung ${entry.cancellationNumber ?? ''}${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }
-  if (entry.action === 'invoice_issued') return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt`;
+  if (entry.action === 'invoice_issued') {
+    return `Rechnung ${entry.invoiceNumber ?? ''} ausgestellt${entry.automatic ? AUTOMATIC : ''}`;
+  }
   if (entry.action === 'payment_recorded' || entry.action === 'payment_removed') {
     const amount = entry.amountCents !== undefined ? formatEuro(entry.amountCents) : '';
     return `Zahlung ${amount} zu Rechnung ${entry.invoiceNumber ?? ''} ${entry.action === 'payment_recorded' ? 'erfasst' : 'entfernt'}`;

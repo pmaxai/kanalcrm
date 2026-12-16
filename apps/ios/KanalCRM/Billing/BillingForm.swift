@@ -31,12 +31,13 @@ struct BillingForm: Equatable {
     var distanceHint: String?
 
     /// Ausgangspunkt: das zuletzt Erfasste; sonst die Zeiten aus „vor Ort“ und „abgeschlossen“ und die
-    /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt.
-    init(facts: BillingFacts?, visit: Visit, onSite: Date?, completed: Date?, now: Date) {
+    /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt. Beim Abschließen (`endsNow`)
+    /// endet die Arbeitszeit jetzt, aber nie vor ihrem Beginn.
+    init(facts: BillingFacts?, visit: Visit, onSite: Date?, completed: Date?, now: Date, endsNow: Bool = false) {
         if let facts {
             outcome = facts.outcome
             start = facts.workStartedAt
-            end = facts.workEndedAt
+            end = endsNow ? max(now, facts.workStartedAt) : facts.workEndedAt
             distance = String(facts.distanceKm)
             items = facts.customItems.map {
                 Item(description: $0.description, quantity: String($0.quantity), price: Money.input($0.unitPriceCents))
@@ -46,7 +47,7 @@ struct BillingForm: Equatable {
         }
         outcome = .success
         start = onSite ?? visit.plannedStart
-        end = max(completed ?? now, start)
+        end = max(endsNow ? now : completed ?? now, start)
         items = []
         if let suggested = visit.suggestedDistanceKm {
             distance = String(suggested)

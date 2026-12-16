@@ -170,7 +170,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   const mail = deps.mail ?? { sender: undefined };
   registerVisitRoutes(app, { db: deps.db, clock, mail });
   registerMyVisitRoutes(app, { db: deps.db });
-  registerVisitProgressRoutes(app, { db: deps.db, clock });
+  registerVisitProgressRoutes(app, { db: deps.db, clock, mail });
   registerBillingRoutes(app, { db: deps.db });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });

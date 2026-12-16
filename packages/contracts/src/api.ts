@@ -871,9 +871,15 @@ export interface paths {
          *     dieselbe Meldung noch einmal ändert nichts und gibt 200, damit die App Meldungen nach einem
          *     Funkloch gefahrlos nachschicken kann. Der Zeitpunkt darf höchstens 5 Minuten in der Zukunft
          *     und nicht vor der vorigen Meldung liegen. „Vor Ort“ setzt den Arbeitsbeginn der Abrechnung,
-         *     „abgeschlossen“ das Arbeitsende, sofern sie noch fehlen. Ein geplanter Auftrag geht bei
-         *     „vor Ort“ auf „In Arbeit“ und bei „abgeschlossen“ ohne weiteren offenen Einsatz auf
-         *     „Erledigt“. Abgesagte Einsätze, stornierte Aufträge und Rückschritte ergeben 409.
+         *     sofern er noch fehlt. „Abgeschlossen“ verlangt eine erfasste Abrechnung (sonst 409
+         *     „Abrechnung fehlt“) und verrechnet den Einsatz in derselben Transaktion: Die Prüfregeln
+         *     entscheiden, ob die Rechnung gleich mit Nummer ausgestellt und verschickt wird oder als
+         *     Entwurf in den Prüfkorb geht. Bekommt der Rechnungsempfänger Sammelrechnungen, wartet der
+         *     Einsatz auf die Sammelrechnung seines Monats. Fehlt dem CRM etwas für die Rechnung
+         *     (Bankkonto, Umsatzsteuer-Status, Preisliste), gilt der Abschluss trotzdem; der Verlauf des
+         *     Auftrags sagt, warum keine Rechnung entstanden ist. Ein geplanter Auftrag geht bei „vor Ort“
+         *     auf „In Arbeit“ und bei „abgeschlossen“ ohne weiteren offenen Einsatz auf „Erledigt“.
+         *     Abgesagte Einsätze, stornierte Aufträge und Rückschritte ergeben 409.
          */
         post: operations["reportVisitProgress"];
         delete?: never;
@@ -2265,10 +2271,11 @@ export interface components {
              *     (Erinnerung oder Mahnung erstellt), `dunning_hold_set`, `dunning_hold_lifted`
              *     (Mahnsperre gesetzt, aufgehoben), `insurance_claim_set`, `insurance_claim_removed`
              *     (Versicherungsfall erfasst oder geändert, entfernt), `visit_progress` (Statusmeldung eines
-             *     Technikers).
+             *     Technikers), `invoice_not_issued` (beim Abschluss keine Rechnung entstanden, Grund in
+             *     `reason`).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -2288,6 +2295,11 @@ export interface components {
             visitStart?: string;
             /** @description Bei Rechnungen die Rechnungsnummer. */
             invoiceNumber?: string;
+            /**
+             * @description Bei `invoice_issued` und `invoice_held`: Die Rechnung ist beim Abschluss des Einsatzes von
+             *     selbst entstanden; `actor` ist der Techniker, der abgeschlossen hat.
+             */
+            automatic?: boolean;
             /** @description Beim Versicherungsfall der Versicherer. */
             insurerName?: string;
             /** @description Bei Stornos die Nummer der Stornorechnung. */
