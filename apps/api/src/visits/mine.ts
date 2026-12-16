@@ -1,3 +1,4 @@
+import { loadMedia } from '../media/routes.js';
 import { loadCatalog, loadReports } from '../reports/routes.js';
 import { loadRoutes } from '../distances/visits.js';
 import type { FastifyInstance } from 'fastify';
@@ -179,6 +180,10 @@ export async function loadMyVisits(
     db,
     rows.map((row) => row.id),
   );
+  const media = await loadMedia(
+    db,
+    rows.map((row) => row.id),
+  );
   const customItemsReviewed = (await loadRules(db)).some(
     (rule) => rule.key === 'custom_items' && rule.enabled,
   );
@@ -215,6 +220,7 @@ export async function loadMyVisits(
       suggestedDistanceKm: distances.get(row.id),
       route: routes.get(row.id),
       report: reports.get(row.id),
+      media: media.get(row.id),
       customItemsReviewed,
       version: row.version,
       job: present({

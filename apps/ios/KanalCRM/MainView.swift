@@ -11,7 +11,7 @@ struct MainView: View {
                 VisitsView(model: visits)
             }
             Tab("Konto", systemImage: "person.crop.circle") {
-                AccountView(pendingReports: visits.outbox.pending.count)
+                AccountView(pendingReports: visits.outbox.pending.count + visits.pendingPhotoCount)
             }
         }
     }

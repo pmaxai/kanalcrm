@@ -941,6 +941,178 @@ struct ReportOutboxTests {
     }
 }
 
+@MainActor
+struct PhotoTests {
+    let server = FakeServer()
+    let cache: FileVisitCache
+    let outbox: FileOutboxStore
+    let store: FilePhotoStore
+    /// Dienstag, 15.12.2026, 10:00 in Wien.
+    let now = date("2026-12-15T09:00:00Z")
+    static let visitId = "00000000-0000-4000-8000-000000000001"
+    /// Steht für ein JPEG; die Prüfsumme von „abc“ ist bekannt.
+    let original = Data("abc".utf8)
+    static let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+    init() {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "PhotoTests-\(UUID().uuidString)")
+        cache = FileVisitCache(url: directory.appending(path: "visits.json"))
+        outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
+        store = FilePhotoStore(directory: directory.appending(path: "Photos"))
+    }
+
+    private var client: Client {
+        Client(apiURL: Fixtures.address.apiURL, transport: server)
+    }
+
+    private func model() -> VisitsModel {
+        VisitsModel(cache: cache, outbox: outbox, photos: store, now: { [now] in now })
+    }
+
+    /// Antwort des CRM auf Anmelden und Hochladen: das Foto.
+    private static func asset(_ id: UUID, phase: String = "before", uploaded: Bool) -> String {
+        var media = media(phase)
+        media["id"] = id.uuidString.lowercased()
+        media["uploaded"] = uploaded
+        return String(decoding: try! JSONSerialization.data(withJSONObject: media), as: UTF8.self)
+    }
+
+    private static func media(_ phase: String) -> [String: Any] {
+        [
+            "id": "00000000-0000-4000-8000-0000000000f1", "visitId": visitId, "kind": "photo", "phase": phase,
+            "sha256": abc, "contentType": "image/jpeg", "sizeBytes": 3, "capturedAt": "2026-12-15T08:30:00.000Z",
+            "capturedBy": ["id": "00000000-0000-4000-8000-0000000000c2", "displayName": "Erika Muster"],
+            "device": "iPhone17,1 · iOS 26.2", "uploaded": true,
+        ]
+    }
+
+    private func loaded(media: [[String: Any]] = []) async throws -> (VisitsModel, Visit) {
+        let list = VisitFixtures.list([
+            VisitFixtures.visit(
+                id: Self.visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z",
+                extra: ["media": media])
+        ])
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = model()
+        await visits.refresh(using: client)
+        return (visits, try #require(visits.visit(withId: Self.visitId)))
+    }
+
+    private func body(_ request: FakeServer.Request) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(request.body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    @Test func checksumIsSHA256OfTheOriginal() {
+        #expect(LocalPhoto.checksum(of: original) == Self.abc)
+    }
+
+    @Test func registersThenUploadsTheUnchangedOriginal() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .before, for: visit, using: client)
+        let photo = try #require(visits.photos(for: visit).first)
+        #expect(photo.sha256 == Self.abc)
+        #expect(photo.sizeBytes == 3)
+        #expect(photo.capturedAt == now)
+        #expect(photo.state == .waiting)
+        #expect(visits.pendingPhotoCount == 1)
+        #expect(visits.photoText(for: visit) == "1 vorher · 1 wird hochgeladen")
+        #expect(store.original(id: photo.id) == original)
+
+        // Nach dem Funkloch, auch nach einem Neustart der App.
+        server.recover()
+        let path = "/api/media/\(photo.id.uuidString.lowercased())/content"
+        let registered = Self.asset(photo.id, uploaded: false)
+        let stored = Self.asset(photo.id, uploaded: true)
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in (201, registered) }
+        server.on("PUT", path) { _ in (200, stored) }
+        let reopened = model()
+        await reopened.uploadPhotos(using: client)
+
+        let post = try #require(server.requests("POST", "/api/visits/\(Self.visitId)/media").first)
+        let sent = body(post)
+        #expect(sent["id"] as? String == photo.id.uuidString.lowercased())
+        #expect(sent["sha256"] as? String == Self.abc)
+        #expect(sent["phase"] as? String == "before")
+        #expect(sent["contentType"] as? String == "image/jpeg")
+        #expect(sent["sizeBytes"] as? Int == 3)
+        let put = try #require(server.requests("PUT", path).first)
+        #expect(put.body == "abc")
+        #expect(reopened.photos.first?.state == .uploaded)
+        #expect(reopened.pendingPhotoCount == 0)
+        #expect(store.load().first?.state == .uploaded)
+    }
+
+    @Test func aRejectedPhotoSaysWhy() async throws {
+        let (visits, visit) = try await loaded()
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in
+            (409, #"{"type":"about:blank","title":"Einsatz abgesagt","status":409}"#)
+        }
+        await visits.addPhoto(original, phase: .after, for: visit, using: client)
+        let photo = try #require(visits.photos(for: visit).first)
+        #expect(photo.state == .rejected)
+        #expect(photo.message?.contains("abgesagt") == true)
+        #expect(visits.pendingPhotoCount == 0)
+
+        visits.dismissPhotoRejection(photo)
+        #expect(visits.photos(for: visit).isEmpty)
+        #expect(store.original(id: photo.id) == nil)
+    }
+
+    @Test func aWrongChecksumIsRejected() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .after, for: visit, using: client)
+        server.recover()
+        let photo = try #require(visits.photos(for: visit).first)
+        let registered = Self.asset(photo.id, phase: "after", uploaded: false)
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in (201, registered) }
+        server.on("PUT", "/api/media/\(photo.id.uuidString.lowercased())/content") { _ in
+            (422, #"{"type":"about:blank","title":"Prüfsumme stimmt nicht","status":422}"#)
+        }
+        await visits.uploadPhotos(using: client)
+        #expect(visits.photos(for: visit).first?.state == .rejected)
+        #expect(visits.photos(for: visit).first?.message?.contains("Prüfsumme") == true)
+    }
+
+    @Test func missingPhasesCountPhotosOfColleaguesInTheCRM() async throws {
+        let (visits, visit) = try await loaded(media: [Self.media("before")])
+        #expect(visits.missingPhotoPhases(for: visit) == [.after])
+        #expect(visits.photoText(for: visit) == "1 vorher")
+
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .after, for: visit, using: client)
+        #expect(visits.missingPhotoPhases(for: visit).isEmpty)
+    }
+
+    @Test func keepsOriginalsOnlyWhileTheVisitIsListedOrNotYetSent() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .before, for: visit, using: client)
+        await visits.addPhoto(Data("def".utf8), phase: .after, for: visit, using: client)
+        server.recover()
+        let uploaded = try #require(visits.photos(for: visit).first)
+        let waiting = try #require(visits.photos(for: visit).last)
+        let registered = Self.asset(uploaded.id, uploaded: false)
+        let stored = Self.asset(uploaded.id, uploaded: true)
+        let uploadedId = uploaded.id.uuidString.lowercased()
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { request in
+            request.body.contains(uploadedId) ? (201, registered) : (500, "{}")
+        }
+        server.on("PUT", "/api/media/\(uploadedId)/content") { _ in (200, stored) }
+        await visits.uploadPhotos(using: client)
+        #expect(visits.photos(for: visit).map(\.state) == [.uploaded, .waiting])
+
+        // Der Einsatz ist nicht mehr in der Liste: Das Hochgeladene geht, das Wartende bleibt.
+        server.on("GET", "/api/my-visits") { _ in (200, VisitFixtures.list([])) }
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in (500, "{}") }
+        await visits.refresh(using: client)
+        #expect(visits.photos.map(\.id) == [waiting.id])
+        #expect(store.original(id: uploaded.id) == nil)
+        #expect(store.original(id: waiting.id) != nil)
+    }
+}
+
 struct ReportFormTests {
     @Test func asksForWhatTheCRMNeeds() {
         var form = ReportForm(facts: nil)

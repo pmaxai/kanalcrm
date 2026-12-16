@@ -46,6 +46,11 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `GET /visits/{visitId}/report`                                               | Dispatcher, Buchhaltung, Geschäftsführung, Techniker der Besetzung | Bericht des Einsatzes; `recorded: false`, solange keiner erfasst ist                                                        |
 | `PUT /visits/{visitId}/report`                                               | Dispatcher, Techniker der Besetzung                                | Bericht erfassen, mit `version` des Berichts (409); Pflicht vor dem Abschluss                                               |
 | `GET /report-catalog`, `PUT`                                                 | alle Rollen lesen, Admin ändert                                    | Berichtsvorlagen: Ursachen, Verfahren, Textbausteine                                                                        |
+| `GET /visits/{visitId}/media`                                                | Dispatcher, Buchhaltung, Geschäftsführung, Techniker der Besetzung | Fotos des Einsatzes ohne entfernte                                                                                          |
+| `POST /visits/{visitId}/media`                                               | Techniker der Besetzung                                            | Foto mit Prüfsumme anmelden; Kennung von der App, Wiederholung ergibt 200                                                   |
+| `PUT /media/{mediaId}/content`                                               | Techniker der Besetzung                                            | Original hochladen (bis 30 MB); falsche Größe oder Prüfsumme 422                                                            |
+| `GET /media/{mediaId}/content`                                               | wie Fotos des Einsatzes                                            | Original unverändert                                                                                                        |
+| `POST /media/{mediaId}/remove`                                               | Dispatcher, Techniker der Besetzung                                | Foto mit Grund entfernen; Original bleibt                                                                                   |
 | `POST /visits/{visitId}/invoice`                                             | Dispatcher, Buchhaltung                                            | Rechnung aus der Abrechnung ausstellen: Nummer, Kopie aller Angaben, Umsatzsteuer nach Rechtsträger                         |
 | `GET /invoices`, `GET /invoices/{invoiceId}`                                 | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnungen, neueste zuerst, optional `jobId`; mit bezahltem und offenem Betrag; `open=true` nur offene Posten               |
 | `GET /invoices/{invoiceId}/pdf`                                              | Dispatcher, Buchhaltung, Geschäftsführung                          | Rechnung als PDF mit Bezahl-QR-Code, nur aus den festgeschriebenen Angaben                                                  |
@@ -180,6 +185,7 @@ pnpm --filter @kanalcrm/api build      # Build nach dist/
 | `PORT`, `HOST`, `LOG_LEVEL`                    | nein    | Standard 3000, 0.0.0.0, info                                       |
 | `MAIL_SENDER`                                  | nein    | Büro-Postfach für den Mailversand; leer = keine E-Mails            |
 | `ROUTING_URL`                                  | nein    | Routendienst, z. B. `http://routing:5000`; leer = keine Kilometer  |
+| `MEDIA_DIR`                                    | nein    | Originale der Fotos; Standard `/data/media`                        |
 
 Der Worker braucht die Datenbank wie die API, dazu:
 

@@ -1,4 +1,5 @@
 import { DEFAULT_REGISTER_DIR } from './addresses/register.js';
+import { DEFAULT_MEDIA_DIR } from './media/store.js';
 import { z } from 'zod';
 
 /** Empty values in .env count as not set. */
@@ -39,6 +40,8 @@ const envSchema = z.object({
   CRM_INITIAL_ADMINS: z.string().default(''),
   MAIL_SENDER: mailSender,
   ROUTING_URL: routingUrl,
+  /** Originals of photos, a volume of their own */
+  MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
 });
 
 const workerEnvSchema = z
@@ -99,6 +102,8 @@ export interface Config {
   mail: MailSettings;
   /** Undefined when no routing service is set up */
   routingUrl: string | undefined;
+  /** Where the originals of photos lie */
+  mediaDir: string;
 }
 
 export interface GraphConfig {
@@ -168,6 +173,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ),
     mail: { sender: e.MAIL_SENDER },
     routingUrl: e.ROUTING_URL,
+    mediaDir: e.MEDIA_DIR,
   };
 }
 

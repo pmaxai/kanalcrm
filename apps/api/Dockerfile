@@ -20,6 +20,8 @@ LABEL org.opencontainers.image.source="https://github.com/pmaxai/kanalcrm" \
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
+# Originale der Fotos; ein Volume übernimmt beim ersten Start Eigentümer und Rechte von hier.
+RUN mkdir -p /data/media && chown node:node /data/media && chmod 700 /data/media
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

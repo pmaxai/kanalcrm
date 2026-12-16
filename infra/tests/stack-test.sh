@@ -315,6 +315,12 @@ ok "Zugangsdaten für Microsoft 365 hat nur der Worker"
 expect_eq "$(docker compose exec -T worker printenv MAIL_SENDER)" "$MAIL_SENDER" \
   "Worker sendet aus dem Postfach laut .env"
 
+# --- Dateispeicher für Fotos -------------------------------------------------------
+if ! docker compose exec -T api sh -c 'probe=/data/media/.probe && touch "$probe" && rm "$probe"'; then
+  fail "API kann im Volume media keine Fotos ablegen"
+fi
+ok "API legt Fotos im eigenen Volume media ab"
+
 # --- Routendienst (ADR 0021) ---------------------------------------------------
 expect_eq "$(docker compose ps --format '{{.Health}}' routing)" "healthy" "Routendienst läuft und meldet sich gesund"
 # Stephansplatz bis Moosbrunn, Koordinaten wie aus dem Adressregister; im Test nur ein Kartenausschnitt.

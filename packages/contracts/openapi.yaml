@@ -47,6 +47,8 @@ tags:
     description: Export an den Steuerberater
   - name: visits
     description: Einsätze mit Termin und Besetzung
+  - name: media
+    description: Fotos der Einsätze mit Prüfsumme des Originals
   - name: teams
     description: Techniker und Teams als Vorlage für die Besetzung
 paths:
@@ -2002,6 +2004,183 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+  /visits/{visitId}/media:
+    get:
+      tags:
+        - media
+      operationId: listVisitMedia
+      summary: Fotos eines Einsatzes
+      description: |
+        Angemeldete und hochgeladene Fotos, ohne entfernte, in der Reihenfolge der Aufnahme.
+        Techniker nur für Einsätze, zu deren Besetzung sie gehören.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '200':
+          description: Die Fotos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - media
+      operationId: registerMedia
+      summary: Foto anmelden
+      description: |
+        Meldet ein Foto mit der Prüfsumme an, die beim Aufnehmen am iPhone entstanden ist; die Datei
+        folgt mit `PUT /media/{mediaId}/content`. Die Kennung vergibt die App, damit sie nach einem
+        Funkloch gefahrlos noch einmal anmelden kann: dieselben Angaben ergeben 200, andere 409. 409
+        auch bei abgesagtem Einsatz und storniertem Auftrag. Nur Techniker der Besetzung.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaInput'
+      responses:
+        '200':
+          description: Schon mit denselben Angaben angemeldet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '201':
+          description: Angemeldet; die Datei fehlt noch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /media/{mediaId}/content:
+    put:
+      tags:
+        - media
+      operationId: uploadMediaContent
+      summary: Original eines Fotos hochladen
+      description: |
+        Die Datei, so wie sie beim Aufnehmen entstanden ist, höchstens 30 MB. Der Server prüft Größe
+        und Prüfsumme (SHA-256) gegen die Anmeldung, legt das Original unverändert ab und setzt einen
+        eigenen Zeitstempel. Passt etwas nicht, 422 und nichts wird abgelegt. Ein zweites Hochladen
+        derselben Datei ergibt 200 ohne Änderung. Nur Techniker der Besetzung.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/MediaId'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Abgelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    get:
+      tags:
+        - media
+      operationId: getMediaContent
+      summary: Original eines Fotos
+      description: |
+        Die unveränderte Datei. 404, solange sie nicht hochgeladen ist oder wenn das Foto entfernt
+        wurde. Techniker nur für Einsätze ihrer Besetzung.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/MediaId'
+      responses:
+        '200':
+          description: Die Datei.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /media/{mediaId}/remove:
+    post:
+      tags:
+        - media
+      operationId: removeMedia
+      summary: Foto entfernen
+      description: |
+        Entfernt ein Foto mit Grund aus Einsatz und Berichten; Original und Angaben bleiben für den
+        Nachweis erhalten, der Grund steht im Audit-Log. Dispatcher, Techniker der Besetzung.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/MediaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaRemoval'
+      responses:
+        '204':
+          description: Entfernt.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /visits/{visitId}/invoice:
     post:
       tags:
@@ -3030,6 +3209,14 @@ components:
       schema:
         type: string
         format: uuid
+    MediaId:
+      name: mediaId
+      in: path
+      required: true
+      description: Kennung des Fotos, von der App vergeben.
+      schema:
+        type: string
+        format: uuid
     VisitId:
       name: visitId
       in: path
@@ -3128,6 +3315,12 @@ components:
             $ref: '#/components/schemas/Problem'
     Conflict:
       description: Widerspricht dem aktuellen Stand, z. B. einer fachlichen Regel.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: Die Daten passen nicht zur Anmeldung, z. B. eine andere Prüfsumme.
       content:
         application/problem+json:
           schema:
@@ -4168,6 +4361,127 @@ components:
           type: string
           format: date-time
           description: Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+    MediaPhase:
+      type: string
+      enum: [before, after]
+      description: '`before` vor der Arbeit, `after` danach.'
+    MediaKind:
+      type: string
+      enum: [photo]
+      description: Art der Aufnahme; Videos kommen später dazu.
+    MediaContentType:
+      type: string
+      enum: [image/jpeg]
+      description: Dateiformat des Originals.
+    MediaInput:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - phase
+        - sha256
+        - contentType
+        - sizeBytes
+        - capturedAt
+        - device
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Von der App vergeben.
+        kind:
+          $ref: '#/components/schemas/MediaKind'
+        phase:
+          $ref: '#/components/schemas/MediaPhase'
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Prüfsumme des Originals, beim Aufnehmen am iPhone gebildet, kleingeschrieben.
+        contentType:
+          $ref: '#/components/schemas/MediaContentType'
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 31457280
+        capturedAt:
+          type: string
+          format: date-time
+          description: Aufnahmezeitpunkt laut iPhone.
+        device:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Gerät, z. B. „iPhone17,1 · iOS 26.2“.
+    MediaAsset:
+      type: object
+      additionalProperties: false
+      description: Ein Foto eines Einsatzes mit Prüfsumme des Originals.
+      required:
+        - id
+        - visitId
+        - kind
+        - phase
+        - sha256
+        - contentType
+        - sizeBytes
+        - capturedAt
+        - capturedBy
+        - device
+        - uploaded
+      properties:
+        id:
+          type: string
+          format: uuid
+        visitId:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/MediaKind'
+        phase:
+          $ref: '#/components/schemas/MediaPhase'
+        sha256:
+          type: string
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+        capturedAt:
+          type: string
+          format: date-time
+          description: Aufnahmezeitpunkt laut iPhone.
+        capturedBy:
+          $ref: '#/components/schemas/TechnicianRef'
+        device:
+          type: string
+        uploaded:
+          type: boolean
+          description: Ob das Original mit stimmender Prüfsumme abgelegt ist.
+        receivedAt:
+          type: string
+          format: date-time
+          description: Zeitstempel des Servers beim Ablegen (UTC); fehlt, solange die Datei fehlt.
+    MediaList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaAsset'
+    MediaRemoval:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Warum das Foto entfernt wird.
     ReportSide:
       type: string
       enum: [inside, outside, both]
@@ -7095,6 +7409,11 @@ components:
           $ref: '#/components/schemas/MyVisitBilling'
         report:
           $ref: '#/components/schemas/VisitReport'
+        media:
+          type: array
+          description: Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte.
+          items:
+            $ref: '#/components/schemas/MediaAsset'
         suggestedDistanceKm:
           type: integer
           minimum: 0

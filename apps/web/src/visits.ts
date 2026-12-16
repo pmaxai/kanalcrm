@@ -9,6 +9,13 @@ export type TechnicianRef = components['schemas']['TechnicianRef'];
 export type VisitProgress = components['schemas']['VisitProgress'];
 export type VisitProgressStep = components['schemas']['VisitProgressStepName'];
 export type VisitRoute = components['schemas']['VisitRoute'];
+export type MediaAsset = components['schemas']['MediaAsset'];
+export type MediaPhase = components['schemas']['MediaPhase'];
+
+export const MEDIA_PHASE_LABELS: Record<MediaPhase, string> = {
+  before: 'Vorher',
+  after: 'Nachher',
+};
 export type VisitReport = components['schemas']['VisitReport'];
 export type VisitReportInput = components['schemas']['VisitReportInput'];
 export type ReportSide = components['schemas']['ReportSide'];

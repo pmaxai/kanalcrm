@@ -12,6 +12,7 @@ import {
 } from '../../api/queries';
 import type { FieldErrors } from '../../components/fields';
 import { formatAddress } from '../../customers';
+import { Photos } from './Photos';
 import { Report } from './Report';
 import { Billing } from './Billing';
 import { progressText, routeText, type Visit, type VisitInput } from '../../visits';
@@ -383,6 +384,7 @@ function VisitItem({
         </p>
       )}
       {planned && <Report visit={visit} jobId={jobId} canEdit={canEdit} />}
+      {planned && <Photos visit={visit} canRemove={canEdit} />}
       {planned && <Billing visit={visit} jobId={jobId} canEdit={canEdit} />}
     </li>
   );

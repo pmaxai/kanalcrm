@@ -2,7 +2,7 @@
 
 Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker durch den Einsatz, auch ohne Netz, und wird über das MDM (Mosyle) verteilt, nicht über den öffentlichen App Store. Aufbau und Signatur: [ADR 0016](../../docs/adr/0016-techniker-app-projekt-und-signatur.md).
 
-**Stand:** Verbindungsprüfung, Anmeldung mit dem Firmenkonto und Face ID, eigene Einsätze auch ohne Netz, Statusmeldungen, Abrechnung mit Abschluss, Bericht. Es folgen Fotos, Schadensbericht, Markierungen, Unterschriften und Videos ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
+**Stand:** Verbindungsprüfung, Anmeldung mit dem Firmenkonto und Face ID, eigene Einsätze auch ohne Netz, Statusmeldungen, Abrechnung mit Abschluss, Bericht, Fotos vorher und nachher. Es folgen Schadensbericht, Markierungen, Unterschriften und Videos ([Konzept](../../docs/konzept.md#techniker-app-für-iphone-und-ipad)).
 
 **Grundregeln:**
 
@@ -72,6 +72,10 @@ Mit jedem Einsatz kommen die Preise, die für ihn gelten (`prices` in `GET /api/
 ## Bericht
 
 Unter „Bericht“ hält der Techniker fest, ob der Schaden innen oder außen liegt, Symptome, Ursache, Maßnahmen mit den eingesetzten Verfahren und das Ergebnis. Auswahl und Textbausteine kommen als `reportCatalog` mit `GET /api/my-visits` und liegen mit den Einsätzen auf dem Gerät. `Report/ReportForm.swift` prüft und bereinigt wie das CRM. Gespeichert wird in denselben Ausgang wie Statusmeldungen und Abrechnung; beim Senden gleicht die App wie bei der Abrechnung zuerst mit dem Stand im CRM ab (`GET`, dann `PUT /api/visits/{visitId}/report`) und zeigt bei einem Widerspruch beide Fassungen. „Abschließen“ öffnet ohne Bericht zuerst den Bericht und danach die Abrechnung, denn ohne Bericht nimmt das CRM keinen Abschluss an.
+
+## Fotos
+
+Unter „Fotos“ fotografiert der Techniker mit der Kamera vorher und nachher (`Photos/CameraView.swift`). Die App speichert das Bild als JPEG; genau diese Bytes sind das Original, aus ihnen bildet sie die Prüfsumme (SHA-256) und legt sie mit Aufnahmezeit und Gerät unter `Visits/Photos` ab (`Photos/LocalPhoto.swift`, vollständiger Dateischutz, beim Abmelden gelöscht). Hochgeladen wird in zwei Schritten: anmelden mit Prüfsumme (`POST /api/visits/{visitId}/media`), dann das Original (`PUT /api/media/{mediaId}/content`). Die Kennung vergibt die App, so geht nach einem Funkloch nichts doppelt. Was das CRM ablehnt, zeigt die App mit Grund. Originale bleiben als Vorschau, solange der Einsatz in der Liste steht, Wartendes bis es beim CRM ist. Fehlen beim Abschließen Fotos vorher oder nachher, fragt die App nach.
 
 ## Abrechnung
 

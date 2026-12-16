@@ -1,0 +1,119 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { ApiError } from '../../api/errors';
+import { useMediaContent, useRemoveMedia, useVisitMedia } from '../../api/queries';
+import { isoToVienna } from '../../viennaTime';
+import { formatDate } from '../../legalEntities';
+import { MEDIA_PHASE_LABELS, type MediaAsset, type MediaPhase, type Visit } from '../../visits';
+
+const PHASES = Object.keys(MEDIA_PHASE_LABELS) as MediaPhase[];
+
+/** „15.12.2026, 10:05 · Anna Technikerin“ */
+function caption(media: MediaAsset): string {
+  const { date, time } = isoToVienna(media.capturedAt);
+  return `${formatDate(date)}, ${time} · ${media.capturedBy.displayName}`;
+}
+
+/** Das Original, mit Anmeldung geladen und als blob:-Adresse angezeigt. */
+function Original({ media }: { media: MediaAsset }) {
+  const content = useMediaContent(media.id, media.uploaded);
+  const [url, setUrl] = useState<string>();
+
+  useEffect(() => {
+    if (!content.data) return;
+    const created = URL.createObjectURL(content.data);
+    setUrl(created);
+    return () => URL.revokeObjectURL(created);
+  }, [content.data]);
+
+  if (!media.uploaded) return <p className="hint">Wird vom iPhone hochgeladen …</p>;
+  if (content.isError) return <p role="alert">Das Foto konnte nicht geladen werden.</p>;
+  if (!url) return <p role="status">Foto wird geladen …</p>;
+  return (
+    <a href={url} target="_blank" rel="noreferrer">
+      <img
+        src={url}
+        alt={`Foto ${MEDIA_PHASE_LABELS[media.phase].toLowerCase()}, ${caption(media)}`}
+        className="photo"
+      />
+    </a>
+  );
+}
+
+/** Entfernen nur mit Grund; das Original bleibt für den Nachweis erhalten. */
+function Remove({ media, visitId }: { media: MediaAsset; visitId: string }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const remove = useRemoveMedia(visitId);
+  const reasonId = useId();
+
+  if (!open) {
+    return (
+      <button type="button" className="button-link" onClick={() => setOpen(true)}>
+        Foto entfernen
+      </button>
+    );
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (reason.trim()) remove.mutate({ mediaId: media.id, reason: reason.trim() });
+  }
+  const problem =
+    remove.error instanceof ApiError && remove.error.status === 400
+      ? 'Bitte einen Grund angeben.'
+      : remove.error
+        ? 'Entfernen hat nicht geklappt. Bitte erneut versuchen.'
+        : undefined;
+  return (
+    <form className="cancel-form" onSubmit={submit} aria-label="Foto entfernen">
+      <label htmlFor={reasonId}>Grund</label>
+      <input id={reasonId} value={reason} onChange={(event) => setReason(event.target.value)} />
+      <button type="submit" disabled={!reason.trim() || remove.isPending}>
+        Entfernen
+      </button>
+      <button type="button" className="button-link" onClick={() => setOpen(false)}>
+        Abbrechen
+      </button>
+      {problem && (
+        <p className="error-text" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** Fotos eines Einsatzes, vorher und nachher, mit Aufnahmezeit laut iPhone und Prüfsumme. */
+export function Photos({ visit, canRemove }: { visit: Visit; canRemove: boolean }) {
+  const media = useVisitMedia(visit.id);
+  const headingId = useId();
+
+  if (media.isPending) return <p role="status">Fotos werden geladen …</p>;
+  if (media.isError) return <p role="alert">Die Fotos konnten nicht geladen werden.</p>;
+  const items = media.data.items;
+
+  return (
+    <section className="billing" aria-labelledby={headingId}>
+      <h3 id={headingId}>Fotos</h3>
+      {items.length === 0 && <p>Noch keine Fotos.</p>}
+      {PHASES.filter((phase) => items.some((item) => item.phase === phase)).map((phase) => (
+        <section key={phase} aria-label={`Fotos ${MEDIA_PHASE_LABELS[phase].toLowerCase()}`}>
+          <h4>{MEDIA_PHASE_LABELS[phase]}</h4>
+          <ul className="photos">
+            {items
+              .filter((item) => item.phase === phase)
+              .map((item) => (
+                <li key={item.id}>
+                  <Original media={item} />
+                  <p className="hint">
+                    {caption(item)}
+                    {item.uploaded && ' · Prüfsumme geprüft'}
+                  </p>
+                  {canRemove && <Remove media={item} visitId={visit.id} />}
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
+    </section>
+  );
+}
