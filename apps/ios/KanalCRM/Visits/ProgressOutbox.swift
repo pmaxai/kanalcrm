@@ -1,15 +1,17 @@
 import Foundation
 
-/// Etwas, das noch zum CRM muss: eine Statusmeldung oder eine Abrechnung. Der Zeitpunkt ist der am
-/// iPhone, auch wenn es erst nach einem Funkloch ankommt. Alles geht der Reihe nach hinaus, damit
-/// eine Abrechnung vor dem Abschluss ankommt, wenn sie davor erfasst wurde.
+/// Etwas, das noch zum CRM muss: eine Statusmeldung, eine Abrechnung oder ein Bericht. Der Zeitpunkt
+/// ist der am iPhone, auch wenn es erst nach einem Funkloch ankommt. Alles geht der Reihe nach hinaus,
+/// damit Bericht und Abrechnung vor dem Abschluss ankommen, wenn sie davor erfasst wurden.
 struct PendingReport: Codable, Equatable, Identifiable, Sendable {
     var id: UUID
     var visitId: String
     /// Statusmeldung; bei einer Abrechnung `nil`.
     var step: ProgressStep?
-    /// Abrechnung; bei einer Statusmeldung `nil`.
+    /// Abrechnung; sonst `nil`.
     var billing: PendingBilling?
+    /// Bericht; sonst `nil`. Ältere Ausgänge kennen ihn nicht.
+    var visitReport: PendingVisitReport?
     var at: Date
 }
 
@@ -21,12 +23,14 @@ struct PendingBilling: Codable, Equatable, Sendable {
     var base: BillingFacts?
 }
 
-/// Eine Meldung oder Abrechnung, die das CRM abgelehnt hat, mit Grund für den Techniker.
+/// Eine Meldung, Abrechnung oder ein Bericht, den das CRM abgelehnt hat, mit Grund für den Techniker.
 struct Rejection: Codable, Equatable, Sendable {
     var visitId: String
-    /// Abgelehnte Statusmeldung; `nil` bei einer Abrechnung.
+    /// Abgelehnte Statusmeldung; `nil` bei Abrechnung und Bericht.
     var step: ProgressStep?
     var message: String
+    /// Ein abgelehnter Bericht; `nil` bei Statusmeldung und Abrechnung.
+    var isReport: Bool?
 }
 
 /// Das Büro hat die Abrechnung geändert, bevor die aus der App angekommen ist.
@@ -43,15 +47,17 @@ struct Outbox: Codable, Equatable, Sendable {
     var pending: [PendingReport] = []
     var rejected: [Rejection] = []
     var conflicts: [BillingConflict] = []
+    var reportConflicts: [ReportConflict] = []
 
     init() {}
 
-    /// Liest auch Ausgänge älterer App-Versionen, die noch keine Widersprüche kannten.
+    /// Liest auch Ausgänge älterer App-Versionen, die noch keine Widersprüche oder Berichte kannten.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         pending = try container.decodeIfPresent([PendingReport].self, forKey: .pending) ?? []
         rejected = try container.decodeIfPresent([Rejection].self, forKey: .rejected) ?? []
         conflicts = try container.decodeIfPresent([BillingConflict].self, forKey: .conflicts) ?? []
+        reportConflicts = try container.decodeIfPresent([ReportConflict].self, forKey: .reportConflicts) ?? []
     }
 }
 

@@ -46,9 +46,19 @@ private enum VisitFixtures {
         return fields
     }
 
-    static func list(_ visits: [[String: Any]]) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: ["items": visits])
+    static func list(_ visits: [[String: Any]], catalog: [String: Any]? = nil) -> String {
+        var body: [String: Any] = ["items": visits]
+        if let catalog { body["reportCatalog"] = catalog }
+        let data = try! JSONSerialization.data(withJSONObject: body)
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Ein erfasster Bericht, wie das CRM ihn liefert.
+    static func report(version: Int = 2, causes: [String] = ["Fett"], result: String = "resolved") -> [String: Any] {
+        [
+            "visitId": "00000000-0000-4000-8000-000000000001", "recorded": true, "side": "inside",
+            "causes": causes, "methods": ["Spirale"], "result": result, "version": version,
+        ]
     }
 
     static var later: [String: Any] {
@@ -517,8 +527,10 @@ struct BillingOutboxTests {
     }
 
     /// Ein Einsatz mit Preisen, vor Ort seit 10:00; auf Wunsch mit Abrechnung im CRM.
+    /// Mit Bericht im CRM: Abschließen geht nur mit Bericht; hier geht es um die Abrechnung.
     private static func myVisit(billing: [String: Any]? = nil) -> String {
         var extra: [String: Any] = [
+            "report": VisitFixtures.report(),
             "prices": ["priceListName": "Website", "period": period, "vat": ["status": "small_business", "ratePercent": 0]],
             "progress": [
                 "state": "on_site",
@@ -760,7 +772,207 @@ struct BillingOutboxTests {
         let decoded = try JSONDecoder().decode(Outbox.self, from: Data(old.utf8))
         #expect(decoded.pending.first?.step == .enRoute)
         #expect(decoded.pending.first?.billing == nil)
+        #expect(decoded.pending.first?.visitReport == nil)
         #expect(decoded.conflicts.isEmpty)
+        #expect(decoded.reportConflicts.isEmpty)
+    }
+}
+
+@MainActor
+struct ReportOutboxTests {
+    let server = FakeServer()
+    let cache: FileVisitCache
+    let outbox: FileOutboxStore
+    /// Dienstag, 15.12.2026, 10:00 in Wien.
+    let now = date("2026-12-15T09:00:00Z")
+    static let visitId = "00000000-0000-4000-8000-000000000001"
+    static let reportPath = "/api/visits/\(visitId)/report"
+    static let progressPath = "/api/visits/\(visitId)/progress"
+    static var catalog: [String: Any] {
+        [
+            "causes": ["Fett", "Wurzeleinwuchs"], "methods": ["Spirale", "Hochdruckspülung"],
+            "snippets": ["symptoms": ["Wasser staut sich zurück."], "measures": [], "result": []], "version": 4,
+        ]
+    }
+
+    /// Was der Techniker erfasst.
+    let mine = ReportFacts(
+        side: .outside, symptoms: "Wasser staut sich zurück.", causes: ["Wurzeleinwuchs"], causeNote: nil,
+        methods: ["Hochdruckspülung"], measures: nil, result: .recommendation,
+        resultNote: "Kamerainspektion empfohlen.")
+
+    init() {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ReportOutboxTests-\(UUID().uuidString)")
+        cache = FileVisitCache(url: directory.appending(path: "visits.json"))
+        outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
+    }
+
+    private var client: Client {
+        Client(apiURL: Fixtures.address.apiURL, transport: server)
+    }
+
+    private func model() -> VisitsModel {
+        VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
+    }
+
+    private static func json(_ object: Any) -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
+    private static var empty: [String: Any] {
+        ["visitId": visitId, "recorded": false, "causes": [], "methods": [], "version": 1]
+    }
+
+    /// Ein Einsatz, vor Ort seit 10:00; auf Wunsch mit Bericht im CRM.
+    private func loaded(report: [String: Any]? = nil) async throws -> (VisitsModel, Visit) {
+        var extra: [String: Any] = [
+            "progress": [
+                "state": "on_site",
+                "onSite": [
+                    "at": "2026-12-15T09:00:00.000Z",
+                    "reportedBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
+                ],
+            ]
+        ]
+        if let report { extra["report"] = report }
+        let list = VisitFixtures.list(
+            [
+                VisitFixtures.visit(
+                    id: Self.visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z",
+                    extra: extra)
+            ], catalog: Self.catalog)
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = model()
+        await visits.refresh(using: client)
+        return (visits, try #require(visits.visit(withId: Self.visitId)))
+    }
+
+    private func body(_ request: FakeServer.Request) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(request.body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    @Test func keepsTheCatalogForReportsWithoutNetwork() async throws {
+        _ = try await loaded()
+        let offline = model()
+        #expect(offline.reportCatalog.causes == ["Fett", "Wurzeleinwuchs"])
+        #expect(offline.reportCatalog.symptomSnippets == ["Wasser staut sich zurück."])
+        #expect(cache.load()?.reportCatalog?.methods == ["Spirale", "Hochdruckspülung"])
+    }
+
+    @Test func sendsTheReportWithTheVersionFromTheCRM() async throws {
+        let (visits, visit) = try await loaded()
+        let notYet = Self.json(Self.empty)
+        var saved = VisitFixtures.report(causes: ["Wurzeleinwuchs"], result: "recommendation")
+        saved["side"] = "outside"
+        saved["methods"] = ["Hochdruckspülung"]
+        saved["symptoms"] = "Wasser staut sich zurück."
+        saved["resultNote"] = "Kamerainspektion empfohlen."
+        let answer = Self.json(saved)
+        server.on("GET", Self.reportPath) { _ in (200, notYet) }
+        server.on("PUT", Self.reportPath) { _ in (200, answer) }
+
+        await visits.recordReport(mine, for: visit, using: client)
+
+        let put = try #require(server.requests("PUT", Self.reportPath).first)
+        let sent = body(put)
+        #expect(sent["version"] as? Int == 1)
+        #expect(sent["side"] as? String == "outside")
+        #expect(sent["causes"] as? [String] == ["Wurzeleinwuchs"])
+        #expect(sent["result"] as? String == "recommendation")
+        #expect(sent["resultNote"] as? String == "Kamerainspektion empfohlen.")
+        #expect(sent["causeNote"] == nil)
+        #expect(visits.outbox.pending.isEmpty)
+        let updated = try #require(visits.visit(withId: Self.visitId))
+        #expect(updated.report == mine)
+        #expect(visits.reportText(for: updated) == "Wurzeleinwuchs · Empfehlung")
+    }
+
+    @Test func withoutNetworkTheReportWaitsAndGoesOutFirst() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+
+        await visits.recordReport(mine, for: visit, using: client)
+
+        #expect(visits.reportText(for: visit) == "Wurzeleinwuchs · Empfehlung · wird gesendet")
+        #expect(visits.reportFacts(for: visit) == mine)
+        let reopened = model()
+        #expect(reopened.pendingVisitReport(for: visit)?.facts == mine)
+        #expect(reopened.pendingVisitReport(for: visit)?.base == nil)
+    }
+
+    @Test func officeChangesAreShownAndTheCompletionWaits() async throws {
+        let (visits, visit) = try await loaded()
+        let office = Self.json(VisitFixtures.report(version: 5))
+        server.on("GET", Self.reportPath) { _ in (200, office) }
+        server.failAll(with: .notConnectedToInternet)
+        await visits.recordReport(mine, for: visit, using: client)
+        server.recover()
+
+        await visits.sendPending(using: client)
+
+        #expect(server.requests("PUT", Self.reportPath).isEmpty)
+        let conflict = try #require(visits.reportConflict(for: visit))
+        #expect(conflict.mine == mine)
+        #expect(conflict.office?.causes == ["Fett"])
+        #expect(!visits.canComplete(visit))
+        #expect(outbox.load().reportConflicts.count == 1)
+
+        visits.takeOfficeReport(for: visit)
+        #expect(visits.reportConflict(for: visit) == nil)
+        #expect(visits.reportFacts(for: visit)?.causes == ["Fett"])
+    }
+
+    @Test func withoutReportThereIsNoCompletion() async throws {
+        let (visits, visit) = try await loaded()
+        #expect(visits.reportFacts(for: visit) == nil)
+        #expect(!visits.canComplete(visit))
+        let billing = BillingFacts(
+            workStartedAt: date("2026-12-15T09:00:00Z"), workEndedAt: date("2026-12-15T09:45:00Z"),
+            outcome: .success, distanceKm: 12, customItems: [])
+        await visits.complete(billing, for: visit, using: client)
+        #expect(visits.outbox.pending.isEmpty)
+        #expect(server.requests("POST", Self.progressPath).isEmpty)
+    }
+
+    @Test func readsTheReportFromTheCRM() async throws {
+        let (visits, visit) = try await loaded(report: VisitFixtures.report())
+        #expect(visit.report?.side == .inside)
+        #expect(visits.reportText(for: visit) == "Fett · Behoben")
+    }
+}
+
+struct ReportFormTests {
+    @Test func asksForWhatTheCRMNeeds() {
+        var form = ReportForm(facts: nil)
+        form.result = .notResolved
+        let problems = form.validated().problems
+        #expect(problems[.side] == "Bitte innen, außen oder beides wählen.")
+        #expect(problems[.causes] == "Bitte eine Ursache wählen oder beschreiben.")
+        #expect(problems[.measures] == "Bitte die Maßnahmen angeben: ein Verfahren wählen oder beschreiben.")
+        #expect(problems[.resultNote] == "Bitte beschreiben, was offen ist oder was empfohlen wird.")
+        #expect(form.validated().facts == nil)
+    }
+
+    @Test func cleansUpLikeTheCRM() throws {
+        var form = ReportForm(facts: nil)
+        form.side = .inside
+        form.symptoms = "  "
+        form.causes = ["Fett", " Fett ", "Ablagerungen"]
+        form.measures = "  Spirale eingesetzt.\n"
+        form.result = .resolved
+        form.resultNote = "bleibt nicht"
+        let facts = try #require(form.validated().facts)
+        #expect(facts.symptoms == nil)
+        #expect(facts.causes == ["Fett", "Ablagerungen"])
+        #expect(facts.methods.isEmpty)
+        #expect(facts.measures == "Spirale eingesetzt.")
+        #expect(facts.resultNote == nil)
+        #expect(ReportForm(facts: facts).validated().facts == facts)
+    }
+
+    @Test func appendsSnippets() {
+        #expect(ReportForm.append("Gluckern.", to: "") == "Gluckern.")
+        #expect(ReportForm.append("Gluckern.", to: "Wasser steht. ") == "Wasser steht. Gluckern.")
     }
 }
 

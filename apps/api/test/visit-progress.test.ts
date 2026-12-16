@@ -113,9 +113,24 @@ describe('Statusmeldungen der Techniker', () => {
       .select(['work_started_at', 'work_ended_at'])
       .where('id', '=', visitId)
       .executeTakeFirstOrThrow();
-  /** Billing as the app records it before completing (directly in the database: no price list here). */
-  const recordBilling = (visitId: string, start: string, end: string) =>
-    database.db
+  /**
+   * Report and billing as the app records them before completing (directly in the database: no
+   * price list here).
+   */
+  const recordBilling = async (visitId: string, start: string, end: string) => {
+    await database.db
+      .insertInto('visit_report')
+      .values({
+        visit_id: visitId,
+        side: 'inside',
+        causes: ['Fett'],
+        methods: ['Spirale'],
+        result: 'resolved',
+        version: 2,
+      })
+      .onConflict((oc) => oc.column('visit_id').doNothing())
+      .execute();
+    await database.db
       .updateTable('visit')
       .set({
         work_started_at: new Date(start),
@@ -125,6 +140,7 @@ describe('Statusmeldungen der Techniker', () => {
       })
       .where('id', '=', visitId)
       .execute();
+  };
   const pointers = (response: { json: () => unknown }) =>
     (response.json() as { errors: { pointer: string }[] }).errors.map((error) => error.pointer);
 

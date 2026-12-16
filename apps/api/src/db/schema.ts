@@ -562,6 +562,36 @@ export interface VisitTable {
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** Report of a visit (Bericht): chosen causes and methods are kept as text. */
+export interface VisitReportTable {
+  visit_id: string;
+  /** 'inside' | 'outside' | 'both' */
+  side: string;
+  symptoms: string | null;
+  causes: string[];
+  cause_note: string | null;
+  methods: string[];
+  measures: string | null;
+  /** 'resolved' | 'not_resolved' | 'recommendation' */
+  result: string;
+  result_note: string | null;
+  version: number;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** Choices and text snippets for reports, maintained by the admin; a single row. */
+export interface ReportCatalogTable {
+  id: ColumnType<boolean, boolean | undefined, never>;
+  causes: string[];
+  methods: string[];
+  symptom_snippets: string[];
+  measure_snippets: string[];
+  result_snippets: string[];
+  version: ColumnType<number, number | undefined, number>;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
 /** Free line item of a visit, e.g. material; amounts in cents. */
 export interface VisitCustomItemTable {
   visit_id: string;
@@ -600,6 +630,8 @@ export interface Database {
   price_list: PriceListTable;
   price_list_period: PriceListPeriodTable;
   visit_custom_item: VisitCustomItemTable;
+  visit_report: VisitReportTable;
+  report_catalog: ReportCatalogTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;
   legal_entity_site: LegalEntitySiteTable;

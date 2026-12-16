@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Ein Einsatz mit allem für vor Ort. Die Adresse öffnet Apple Karten, die Telefonnummer ruft an.
-/// Oben stehen die Statusmeldungen (unterwegs, vor Ort, abschließen) und die Abrechnung.
+/// Oben stehen die Statusmeldungen (unterwegs, vor Ort, abschließen), Bericht und Abrechnung.
 struct VisitDetailView: View {
     /// Der Einsatz, wie er beim Öffnen war; angezeigt wird der aktuelle Stand aus dem Modell.
     let initial: Visit
@@ -9,11 +9,15 @@ struct VisitDetailView: View {
 
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
-    @State private var billingSheet: BillingSheet?
+    @State private var sheet: Sheet?
+    /// Beim Abschließen ohne Bericht: Nach dem Bericht geht es mit der Abrechnung weiter.
+    @State private var billingAfterReport = false
 
-    /// Die Abrechnung öffnet sich zum Erfassen oder zum Abschließen.
-    private enum BillingSheet: String, Identifiable {
-        case edit
+    /// Bericht oder Abrechnung öffnen sich zum Erfassen oder zum Abschließen.
+    private enum Sheet: String, Identifiable {
+        case report
+        case reportBeforeCompleting
+        case billing
         case complete
 
         var id: String { rawValue }
@@ -31,6 +35,7 @@ struct VisitDetailView: View {
     var body: some View {
         Form {
             statusSection
+            reportSection
             billingSection
 
             Section("Termin") {
@@ -93,9 +98,64 @@ struct VisitDetailView: View {
         }
         .navigationTitle(visit.jobNumber)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $billingSheet) { sheet in
-            BillingView(visit: visit, model: model, completing: sheet == .complete)
+        .sheet(
+            item: $sheet,
+            onDismiss: {
+                if billingAfterReport {
+                    billingAfterReport = false
+                    sheet = .complete
+                }
+            }
+        ) { sheet in
+            switch sheet {
+            case .report, .reportBeforeCompleting:
+                ReportView(visit: visit, model: model, completing: sheet == .reportBeforeCompleting) {
+                    if sheet == .reportBeforeCompleting { billingAfterReport = true }
+                }
                 .environment(session)
+            case .billing, .complete:
+                BillingView(visit: visit, model: model, completing: sheet == .complete)
+                    .environment(session)
+            }
+        }
+    }
+
+    private var reportSection: some View {
+        Section("Bericht") {
+            if let conflict = model.reportConflict(for: visit) {
+                Label("Das Büro hat den Bericht inzwischen geändert.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                LongText(title: "Im CRM", text: conflict.office?.summary ?? "Kein Bericht")
+                LongText(title: "Deiner", text: conflict.mine.summary)
+                Button("Meinen Bericht senden") {
+                    let current = visit
+                    Task {
+                        await model.keepMyReport(for: current, using: session.apiClient())
+                    }
+                }
+                Button("Den aus dem CRM übernehmen") {
+                    model.takeOfficeReport(for: visit)
+                }
+            }
+            if let rejection = model.reportRejection(for: visit) {
+                Label(rejection.message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Button("Verstanden") {
+                    model.dismissReportRejection(for: visit)
+                }
+            }
+            if let text = model.reportText(for: visit) {
+                Text(text)
+            } else if model.reportConflict(for: visit) == nil {
+                Text("Noch nicht erfasst.")
+                    .foregroundStyle(.secondary)
+            }
+            Button(
+                model.reportFacts(for: visit) == nil ? "Bericht erfassen" : "Bericht ändern",
+                systemImage: "doc.text"
+            ) {
+                sheet = .report
+            }
         }
     }
 
@@ -134,7 +194,7 @@ struct VisitDetailView: View {
                     model.billingFacts(for: visit) == nil ? "Abrechnung erfassen" : "Abrechnung ändern",
                     systemImage: "eurosign.circle"
                 ) {
-                    billingSheet = .edit
+                    sheet = .billing
                 }
             }
         }
@@ -164,21 +224,27 @@ struct VisitDetailView: View {
             ForEach(model.nextSteps(for: visit)) { step in
                 Button {
                     if step == .completed {
-                        billingSheet = .complete
+                        // Ohne Bericht nimmt das CRM keinen Abschluss an: zuerst der Bericht.
+                        sheet = model.reportFacts(for: visit) == nil ? .reportBeforeCompleting : .complete
                     } else {
                         report(step)
                     }
                 } label: {
                     Label(step.action, systemImage: step.symbol)
                 }
-                .disabled(step == .completed && model.billingConflict(for: visit) != nil)
-                if step == .completed, model.billingConflict(for: visit) != nil {
-                    Text("Erst den Widerspruch bei der Abrechnung klären.")
+                .disabled(step == .completed && disputed)
+                if step == .completed, disputed {
+                    Text("Erst den Widerspruch bei Bericht oder Abrechnung klären.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
         }
+    }
+
+    /// Das Büro hat Bericht oder Abrechnung anders erfasst; erst klären, dann abschließen.
+    private var disputed: Bool {
+        model.billingConflict(for: visit) != nil || model.reportConflict(for: visit) != nil
     }
 
     /// „Vor Ort seit 08:05 · 0:25 h“; die Zeit vor Ort läuft sichtbar mit.

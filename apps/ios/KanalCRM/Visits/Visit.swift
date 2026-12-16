@@ -59,6 +59,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var prices: VisitPrices?
     /// Abrechnung laut CRM; fehlt, solange keine erfasst ist.
     var billing: RecordedBilling?
+    /// Bericht laut CRM; fehlt, solange keiner erfasst ist.
+    var report: ReportFacts?
     /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt.
     var suggestedDistanceKm: Int?
     /// Kilometer laut Routendienst; fehlt bei älteren Servern und in älteren Ablagen.
@@ -134,6 +136,7 @@ extension Visit {
             completedAt: visit.progress.completed?.at,
             prices: visit.prices.map { VisitPrices($0) },
             billing: visit.billing.map { RecordedBilling($0) },
+            report: visit.report.flatMap { ReportFacts($0) },
             suggestedDistanceKm: visit.suggestedDistanceKm,
             route: visit.route.map {
                 Route(

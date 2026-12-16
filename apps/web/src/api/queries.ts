@@ -2,7 +2,13 @@ import type { components } from '@kanalcrm/contracts';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
-import type { TeamInput, VisitBillingInput, VisitInput } from '../visits';
+import type {
+  ReportCatalogInput,
+  TeamInput,
+  VisitBillingInput,
+  VisitInput,
+  VisitReportInput,
+} from '../visits';
 import type { ExportSettings } from '../accountingExport';
 import type { SmallBusinessLimit } from '../smallBusinessLimit';
 import type { InsuranceClaimInput, InsurerInput } from '../insurers';
@@ -45,6 +51,8 @@ export const queryKeys = {
   jobHistory: (id: string) => ['jobs', 'history', id] as const,
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
+  visitReport: (id: string) => ['visits', 'report', id] as const,
+  reportCatalog: ['report-catalog'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (jobId?: string, status?: string, open?: boolean) =>
     ['invoices', 'list', { jobId, status, open }] as const,
@@ -726,6 +734,47 @@ export function useRecordBilling(jobId: string, visitId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
       void queryClient.invalidateQueries({ queryKey: ['visits', 'schedule'] });
     },
+  });
+}
+
+export function useVisitReport(visitId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.visitReport(visitId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/visits/{visitId}/report', { params: { path: { visitId } }, signal })),
+  });
+}
+
+/** Erfassen schreibt in den Verlauf des Auftrags. */
+export function useRecordReport(jobId: string, visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: VisitReportInput) =>
+      unwrap(await api.PUT('/visits/{visitId}/report', { params: { path: { visitId } }, body })),
+    onSuccess: (report) => {
+      queryClient.setQueryData(queryKeys.visitReport(visitId), report);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+    },
+  });
+}
+
+export function useReportCatalog() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.reportCatalog,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/report-catalog', { signal })),
+  });
+}
+
+export function useSaveReportCatalog() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ReportCatalogInput) =>
+      unwrap(await api.PUT('/report-catalog', { body })),
+    onSuccess: (saved) => queryClient.setQueryData(queryKeys.reportCatalog, saved),
   });
 }
 

@@ -1,3 +1,4 @@
+import { reportRecorded } from '../reports/routes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
 import { z } from 'zod';
@@ -131,6 +132,15 @@ export function registerVisitProgressRoutes(
         }
         if (latest && input.at < latest.occurred_at) {
           return { kind: 'invalid', detail: 'Der Zeitpunkt liegt vor der vorigen Meldung.' };
+        }
+        // A completed visit needs its report (PO decision, 16.12.2026).
+        if (input.step === 'completed' && !(await reportRecorded(trx, visit.id))) {
+          return {
+            kind: 'conflict',
+            title: 'Bericht fehlt',
+            detail:
+              'Vor dem Abschluss bitte den Bericht erfassen: Ursache, Maßnahmen und Ergebnis.',
+          };
         }
         // The invoice comes with the completion, so the billing has to be there first.
         if (input.step === 'completed' && !billingRecorded(visit)) {
