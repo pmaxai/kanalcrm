@@ -18,6 +18,11 @@ const entity = {
   bankAccounts: [],
   currentVatStatus: 'small_business',
   nextInvoiceNumber: '2026-0001',
+  location: {
+    status: 'pending',
+    source: '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026',
+  },
+  sites: [],
   version: 1,
   createdAt: '2026-12-13T08:00:00Z',
   updatedAt: '2026-12-13T08:00:00Z',

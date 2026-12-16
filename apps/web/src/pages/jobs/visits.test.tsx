@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../../jobs';
+import type { LegalEntity } from '../../legalEntities';
 import type { Role } from '../../roles';
 import { fakeApi, me, renderApp } from '../../test/app';
 import { json } from '../../test/fetch';
@@ -65,6 +66,25 @@ const visit: Visit = {
   updatedAt: '2026-12-13T08:00:00Z',
 };
 
+const source = '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026';
+const legalEntity: LegalEntity = {
+  id: job.legalEntity.id,
+  name: job.legalEntity.name,
+  legalForm: 'registered_sole_proprietorship',
+  address: { street: 'Testgasse 1', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+  defaultPaymentTermDays: 14,
+  isDefault: true,
+  vatPeriods: [],
+  bankAccounts: [],
+  currentVatStatus: 'none',
+  nextInvoiceNumber: '2026-0001',
+  location: { status: 'pending', source },
+  sites: [],
+  version: 1,
+  createdAt: '2026-12-13T08:00:00Z',
+  updatedAt: '2026-12-13T08:00:00Z',
+};
+
 function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
   return fakeApi({
     'GET /me': () => json(me(roles)),
@@ -82,6 +102,7 @@ function api(roles: Role[], routes: Parameters<typeof fakeApi>[0] = {}) {
         netTotalCents: 0,
         version: 1,
       }),
+    [`GET /legal-entities/${legalEntity.id}`]: () => json(legalEntity),
     'GET /technicians': () => json({ items: [anna, ben] }),
     'GET /teams': () =>
       json({
@@ -187,6 +208,9 @@ describe('Einsätze auf der Auftragskarte', () => {
       true,
     );
     expect(screen.getByRole('combobox', { name: 'Einsatzleiter' })).toHaveProperty('value', ben.id);
+    // Ohne Außenstellen fragt die Oberfläche nicht nach dem Startpunkt.
+    expect(requests().some((r) => r.url.endsWith(`/legal-entities/${legalEntity.id}`))).toBe(true);
+    expect(screen.queryByRole('combobox', { name: 'Startpunkt' })).toBeNull();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Anna Technikerin' }));
     await userEvent.click(
       screen.getAllByRole('button', { name: 'Einsatz planen' }).at(-1) as HTMLElement,
@@ -200,6 +224,72 @@ describe('Einsätze auf der Auftragskarte', () => {
       crewIds: [ben.id],
       leadTechnicianId: ben.id,
     });
+  });
+
+  it('lässt den Disponenten eine aktive Außenstelle als Startpunkt wählen', async () => {
+    const sued = {
+      id: '9c3a0000-0000-4000-8000-0000000005a1',
+      name: 'Stützpunkt Süd',
+      address: { street: 'Südweg 1', postalCode: '2997', city: 'Süddorf', country: 'AT' },
+      location: { status: 'pending' as const, source },
+    };
+    const alt = {
+      ...sued,
+      id: '9c3a0000-0000-4000-8000-0000000005a2',
+      name: 'Altes Lager',
+      archivedAt: '2026-12-01T08:00:00Z',
+    };
+    const entity: LegalEntity = { ...legalEntity, sites: [sued, alt] };
+    const { requests } = api(['dispatcher'], {
+      [`GET /legal-entities/${entity.id}`]: () => json(entity),
+      [`GET /jobs/${job.id}/visits`]: () =>
+        json({ items: [{ ...visit, startSite: { id: alt.id, name: alt.name } }] }),
+      [`POST /jobs/${job.id}/visits`]: () => json({ ...visit, conflicts: [] }, 201),
+    });
+    renderApp(`/auftraege/${job.id}`);
+
+    expect(await screen.findByText('Start ab Altes Lager')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Einsatz planen' }));
+    const start = await screen.findByRole('combobox', { name: 'Startpunkt' });
+    expect(
+      within(start)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Firmensitz (Testgasse 1, 2485 Testdorf)',
+      'Stützpunkt Süd (Südweg 1, 2997 Süddorf)',
+    ]);
+    await userEvent.selectOptions(start, 'Stützpunkt Süd (Südweg 1, 2997 Süddorf)');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Ben Techniker' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Einsatzleiter' }), ben.id);
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Einsatz planen' }).at(-1) as HTMLElement,
+    );
+
+    await waitFor(() => expect(requests().some((r) => r.method === 'POST')).toBe(true));
+    const post = requests().find((request) => request.method === 'POST');
+    expect(await post?.json()).toMatchObject({ startSiteId: sued.id });
+  });
+
+  it('behält beim Ändern eine archivierte Außenstelle, von der der Einsatz schon startet', async () => {
+    const alt = {
+      id: '9c3a0000-0000-4000-8000-0000000005a2',
+      name: 'Altes Lager',
+      address: { street: 'Lagerweg 2', postalCode: '2996', city: 'Lagerdorf', country: 'AT' },
+      location: { status: 'not_found' as const, source },
+      archivedAt: '2026-12-01T08:00:00Z',
+    };
+    api(['dispatcher'], {
+      [`GET /legal-entities/${legalEntity.id}`]: () => json({ ...legalEntity, sites: [alt] }),
+      [`GET /jobs/${job.id}/visits`]: () =>
+        json({ items: [{ ...visit, startSite: { id: alt.id, name: alt.name } }] }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ändern' }));
+    const start = await screen.findByRole('combobox', { name: 'Startpunkt' });
+    expect(start).toHaveProperty('value', alt.id);
+    expect(screen.getByRole('option', { name: /Altes Lager .* – archiviert/ })).toBeTruthy();
   });
 
   it('sagt einen Einsatz mit Grund ab', async () => {

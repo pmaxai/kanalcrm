@@ -3578,7 +3578,7 @@ components:
         address:
           $ref: '#/components/schemas/Address'
         location:
-          $ref: '#/components/schemas/PropertyLocation'
+          $ref: '#/components/schemas/AddressLocation'
         accessNotes:
           type: string
           description: Zugangshinweise.
@@ -3609,13 +3609,13 @@ components:
           type: string
           format: date-time
           description: Zuletzt geändert (UTC).
-    PropertyLocation:
+    AddressLocation:
       type: object
       description: |
-        Lage des Objekts aus dem Adressregister des BEV, gesucht nach Postleitzahl, Straße und
-        Hausnummer, ohne die Adresse an einen fremden Dienst zu schicken (ADR 0020). `pending`:
-        Das Adressregister ist noch nicht geladen. `not_found`: Die Adresse steht so nicht im
-        Adressregister oder liegt nicht in Österreich.
+        Lage einer Adresse (Objekt, Firmensitz, Außenstelle) aus dem Adressregister des BEV,
+        gesucht nach Postleitzahl, Straße und Hausnummer, ohne die Adresse an einen fremden Dienst
+        zu schicken (ADR 0020). `pending`: Das Adressregister ist noch nicht geladen.
+        `not_found`: Die Adresse steht so nicht im Adressregister oder liegt nicht in Österreich.
       required:
         - status
       properties:
@@ -3964,6 +3964,71 @@ components:
             $ref: '#/components/schemas/BankAccount'
         invoiceNumberStart:
           $ref: '#/components/schemas/InvoiceNumberStart'
+        sites:
+          type: array
+          maxItems: 50
+          description: |
+            Außenstellen in der gewünschten Reihenfolge. Ohne `id` neu, mit `id` geändert; fehlende
+            werden entfernt, außer ein Einsatz nutzt sie als Startpunkt (dann archivieren). Fehlt
+            das Feld beim Ändern, bleiben die Außenstellen, wie sie sind.
+          items:
+            $ref: '#/components/schemas/LegalEntitySiteInput'
+    LegalEntitySiteInput:
+      type: object
+      required:
+        - name
+        - address
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung einer bestehenden Außenstelle; fehlt bei neuen.
+        name:
+          type: string
+          maxLength: 100
+          description: Name, z. B. „Außenstelle Baden“.
+        address:
+          $ref: '#/components/schemas/Address'
+        archived:
+          type: boolean
+          description: Archiviert; beim Planen nicht mehr wählbar.
+    LegalEntitySite:
+      type: object
+      required:
+        - id
+        - name
+        - address
+        - location
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Außenstelle.
+        name:
+          type: string
+          description: Name der Außenstelle.
+        address:
+          $ref: '#/components/schemas/Address'
+        location:
+          $ref: '#/components/schemas/AddressLocation'
+        archivedAt:
+          type: string
+          format: date-time
+          description: Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+    StartSiteRef:
+      type: object
+      description: Außenstelle, von der die Techniker zu einem Einsatz losfahren.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kennung der Außenstelle.
+        name:
+          type: string
+          description: Name der Außenstelle.
     LegalEntityUpdate:
       description: Angaben zum Rechtsträger mit der zuletzt gelesenen Version.
       allOf:
@@ -3989,6 +4054,8 @@ components:
         - bankAccounts
         - currentVatStatus
         - nextInvoiceNumber
+        - location
+        - sites
         - version
         - createdAt
         - updatedAt
@@ -4004,6 +4071,13 @@ components:
           $ref: '#/components/schemas/LegalForm'
         address:
           $ref: '#/components/schemas/Address'
+        location:
+          $ref: '#/components/schemas/AddressLocation'
+        sites:
+          type: array
+          description: Außenstellen, von denen Techniker statt vom Firmensitz losfahren können.
+          items:
+            $ref: '#/components/schemas/LegalEntitySite'
         phone:
           $ref: '#/components/schemas/PhoneNumber'
         email:
@@ -4620,6 +4694,12 @@ components:
           type: string
           maxLength: 1000
           description: Hinweis für die Techniker.
+        startSiteId:
+          type: string
+          format: uuid
+          description: |
+            Außenstelle des Rechtsträgers des Auftrags, von der die Techniker losfahren; fehlt für
+            den Firmensitz.
     VisitUpdate:
       description: Einsatz mit der zuletzt gelesenen Version.
       allOf:
@@ -6374,6 +6454,8 @@ components:
         cancellationReason:
           type: string
           description: Grund der Absage.
+        startSite:
+          $ref: '#/components/schemas/StartSiteRef'
         conflicts:
           type: array
           description: Überschneidungen; leer bei abgesagten Einsätzen.

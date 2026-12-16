@@ -48,6 +48,7 @@ const fields = {
     .transform((ids) => [...new Set(ids)]),
   leadTechnicianId: z.uuid('Bitte einen Einsatzleiter wählen.'),
   notes: optionalText(1000),
+  startSiteId: z.uuid('Bitte eine Außenstelle wählen.').optional(),
 };
 const visitInput = z.object(fields).strict();
 const visitUpdate = z.object({ ...fields, version: z.number().int().min(1) }).strict();
@@ -144,6 +145,20 @@ async function loadVisits(
     db,
     visits.map((visit) => visit.id),
   );
+  const siteIds = [
+    ...new Set(visits.map((visit) => visit.start_site_id).filter((id) => id !== null)),
+  ];
+  const sites = new Map(
+    siteIds.length === 0
+      ? []
+      : (
+          await db
+            .selectFrom('legal_entity_site')
+            .select(['id', 'name'])
+            .where('id', 'in', siteIds)
+            .execute()
+        ).map((site) => [site.id, site]),
+  );
 
   return Promise.all(
     visits.map(async (visit) => {
@@ -160,6 +175,7 @@ async function loadVisits(
         leadTechnician: lead ? technicianRef(lead) : undefined,
         notes: visit.notes,
         cancellationReason: visit.cancellation_reason,
+        startSite: visit.start_site_id ? sites.get(visit.start_site_id) : undefined,
         conflicts:
           visit.status === 'planned'
             ? await conflicts(db, {
@@ -188,6 +204,34 @@ async function checkCrew(db: Db, input: VisitInput) {
     });
   }
   return errors;
+}
+
+/**
+ * The branch office a visit starts from must belong to the legal entity of the job and be active;
+ * an archived one may stay where it was chosen before. Without one, the seat counts.
+ */
+async function checkStartSite(
+  db: Db,
+  legalEntityId: string,
+  startSiteId: string | undefined,
+  current: string | null = null,
+) {
+  if (!startSiteId || startSiteId === current) return [];
+  const site = await db
+    .selectFrom('legal_entity_site')
+    .select('id')
+    .where('id', '=', startSiteId)
+    .where('legal_entity_id', '=', legalEntityId)
+    .where('archived_at', 'is', null)
+    .executeTakeFirst();
+  return site
+    ? []
+    : [
+        {
+          pointer: '/startSiteId',
+          detail: 'Bitte eine aktive Außenstelle des Rechtsträgers dieses Auftrags wählen.',
+        },
+      ];
 }
 
 async function saveCrew(trx: Transaction<Database>, visitId: string, input: VisitInput) {
@@ -311,7 +355,7 @@ export function registerVisitRoutes(
       const result = await db.transaction().execute(async (trx) => {
         const job = await trx
           .selectFrom('job')
-          .select(['id', 'status', 'created_by'])
+          .select(['id', 'status', 'created_by', 'legal_entity_id'])
           .where('id', '=', params.jobId)
           .forUpdate()
           .executeTakeFirst();
@@ -330,7 +374,10 @@ export function registerVisitRoutes(
           if (!ownJob || !input.crewIds.includes(user.id)) return 'not-own' as const;
         }
         if (!PLANNABLE.includes(job.status)) return 'not-plannable' as const;
-        const errors = await checkCrew(trx, input);
+        const errors = [
+          ...(await checkCrew(trx, input)),
+          ...(await checkStartSite(trx, job.legal_entity_id, input.startSiteId)),
+        ];
         if (errors.length > 0) return { invalid: errors };
 
         const { id } = await trx
@@ -341,6 +388,7 @@ export function registerVisitRoutes(
             planned_start: input.plannedStart,
             duration_minutes: input.durationMinutes,
             notes: input.notes ?? null,
+            start_site_id: input.startSiteId ?? null,
           })
           .returning('id')
           .executeTakeFirstOrThrow();
@@ -397,15 +445,26 @@ export function registerVisitRoutes(
 
       const result = await db.transaction().execute(async (trx) => {
         const row = await trx
-          .selectFrom('visit')
-          .select(['id', 'job_id', 'status', 'version'])
-          .where('id', '=', params.visitId)
-          .forUpdate()
+          .selectFrom('visit as v')
+          .innerJoin('job as j', 'j.id', 'v.job_id')
+          .select([
+            'v.id',
+            'v.job_id',
+            'v.status',
+            'v.version',
+            'v.start_site_id',
+            'j.legal_entity_id',
+          ])
+          .where('v.id', '=', params.visitId)
+          .forUpdate('v')
           .executeTakeFirst();
         if (!row) return 'not-found' as const;
         if (row.version !== input.version) return 'stale' as const;
         if (row.status !== 'planned') return 'cancelled' as const;
-        const errors = await checkCrew(trx, input);
+        const errors = [
+          ...(await checkCrew(trx, input)),
+          ...(await checkStartSite(trx, row.legal_entity_id, input.startSiteId, row.start_site_id)),
+        ];
         if (errors.length > 0) return { invalid: errors };
 
         const [before] = (await loadVisits(trx, { visitId: row.id })) as [Visit];
@@ -415,6 +474,7 @@ export function registerVisitRoutes(
             planned_start: input.plannedStart,
             duration_minutes: input.durationMinutes,
             notes: input.notes ?? null,
+            start_site_id: input.startSiteId ?? null,
             version: row.version + 1,
             updated_at: new Date(),
           })

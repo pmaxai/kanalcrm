@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { loadRegister, refreshPropertyLocations } from './addresses/register.js';
+import { loadRegister, refreshLocations } from './addresses/register.js';
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
 import { createDatabase } from './db/database.js';
 import { createGraphTransport } from './mail/graph.js';
@@ -8,7 +8,7 @@ import { sendDueMails, type WorkerLog } from './mail/worker.js';
 
 /**
  * Worker: sends the queued mails over Microsoft 365, loads new releases of the BEV address
- * register and looks up the coordinates of properties (ADR 0020). Runs as a container of its own
+ * register and looks up the coordinates of properties, seats and branch offices (ADR 0020). Runs as a container of its own
  * from the API image and only connects outwards (ADR 0015). The healthcheck looks at the
  * heartbeat file, which a timer writes, so a long load of the register keeps it fresh.
  */
@@ -62,8 +62,8 @@ async function maintainAddresses(): Promise<void> {
     registerCheckedAt = Date.now();
     await loadRegister(db, config.addressRegisterDir, log);
   }
-  const looked = await refreshPropertyLocations(db);
-  if (looked > 0) log.info({ properties: looked }, 'property locations looked up');
+  const looked = await refreshLocations(db);
+  if (looked > 0) log.info({ addresses: looked }, 'locations looked up');
 }
 
 while (!stop.signal.aborted) {

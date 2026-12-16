@@ -25,6 +25,23 @@ const einzel: LegalEntity = {
   currentVatStatus: 'small_business',
   currentBankAccount: { validFrom: '2026-01-01', iban: 'AT611904300234573201', bic: 'BKAUATWW' },
   nextInvoiceNumber: '2026-0001',
+  location: {
+    status: 'found',
+    latitude: 48.0167,
+    longitude: 16.4597,
+    source: '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026',
+  },
+  sites: [
+    {
+      id: '3c2d1e0f-0000-4000-8000-0000000000f1',
+      name: 'Außenstelle Probedorf',
+      address: { street: 'Probeweg 3', postalCode: '2998', city: 'Probedorf', country: 'AT' },
+      location: {
+        status: 'not_found',
+        source: '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026',
+      },
+    },
+  ],
   version: 1,
   createdAt: '2026-12-13T08:00:00Z',
   updatedAt: '2026-12-13T08:00:00Z',
@@ -67,6 +84,48 @@ describe('Rechtsträger im Admin-Portal', () => {
     expect(screen.getByText('AT61 1904 3002 3457 3201')).toBeTruthy();
     expect(screen.getByText('Aktuell')).toBeTruthy();
     expect(screen.getByText('+43 664 1234567')).toBeTruthy();
+    expect(screen.getByText(/48,01670° N, 16,45970° O/)).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Außenstelle Probedorf' })).toBeTruthy();
+    expect(screen.getByText('Probeweg 3, 2998 Probedorf')).toBeTruthy();
+    expect(screen.getByText(/Im Adressregister nicht gefunden/)).toBeTruthy();
+  });
+
+  it('archiviert eine Außenstelle und legt eine neue an', async () => {
+    let sent: unknown;
+    api(['admin'], {
+      [`PUT /legal-entities/${einzel.id}`]: async (request) => {
+        sent = await request.json();
+        return json({ ...einzel, version: 2 });
+      },
+    });
+    renderApp(`/admin/rechtstraeger/${einzel.id}/bearbeiten`);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Archiviert' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Außenstelle hinzufügen' }));
+    const name = screen.getAllByRole('textbox', { name: 'Name der Außenstelle' })[1];
+    const street = screen.getAllByRole('textbox', {
+      name: 'Straße und Hausnummer der Außenstelle',
+    })[1];
+    const postalCode = screen.getAllByRole('textbox', { name: 'PLZ der Außenstelle' })[1];
+    const city = screen.getAllByRole('textbox', { name: 'Ort der Außenstelle' })[1];
+    await userEvent.type(name!, 'Stützpunkt Süd');
+    await userEvent.type(street!, 'Südweg 1');
+    await userEvent.type(postalCode!, '2997');
+    await userEvent.type(city!, 'Süddorf');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(sent).toBeTruthy());
+    expect((sent as { sites: unknown[] }).sites).toEqual([
+      {
+        id: '3c2d1e0f-0000-4000-8000-0000000000f1',
+        name: 'Außenstelle Probedorf',
+        address: { street: 'Probeweg 3', postalCode: '2998', city: 'Probedorf', country: 'AT' },
+        archived: true,
+      },
+      {
+        name: 'Stützpunkt Süd',
+        address: { street: 'Südweg 1', postalCode: '2997', city: 'Süddorf', country: 'AT' },
+      },
+    ]);
   });
 
   it('legt einen Rechtsträger an, ohne einen Steuerstatus vorzugeben', async () => {
@@ -111,6 +170,7 @@ describe('Rechtsträger im Admin-Portal', () => {
       isDefault: true,
       vatPeriods: [{ validFrom: '2026-01-01', status: 'small_business' }],
       bankAccounts: [{ validFrom: '2026-01-01', iban: 'AT61 1904 3002 3457 3201' }],
+      sites: [],
     });
   });
 

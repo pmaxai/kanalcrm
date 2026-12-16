@@ -92,6 +92,19 @@ const fields = {
   bankAccounts: z
     .array(z.object({ validFrom: localDate, iban, bic, bankName: optionalText(100) }).strict())
     .max(50),
+  sites: z
+    .array(
+      z
+        .object({
+          id: z.uuid().optional(),
+          name: requiredText(100),
+          address,
+          archived: z.boolean().optional(),
+        })
+        .strict(),
+    )
+    .max(50, 'Höchstens 50 Außenstellen.')
+    .optional(),
   invoiceNumberStart: z
     .object({
       year: z.number().int().min(2020, 'Ab 2020.').max(2100, 'Bis 2100.'),

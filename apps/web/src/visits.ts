@@ -34,6 +34,7 @@ export const VISIT_FIELD_LABELS: Record<string, string> = {
   crew: 'Besetzung',
   leadTechnician: 'Einsatzleiter',
   notes: 'Hinweis',
+  startSite: 'Startpunkt',
 };
 
 export type VisitBilling = components['schemas']['VisitBilling'];

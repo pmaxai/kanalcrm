@@ -4,12 +4,14 @@ import { ApiError } from '../../api/errors';
 import {
   useCancelVisit,
   useJobVisits,
+  useLegalEntity,
   usePlanVisit,
   useTeams,
   useTechnicians,
   useUpdateVisit,
 } from '../../api/queries';
 import type { FieldErrors } from '../../components/fields';
+import { formatAddress } from '../../customers';
 import { Billing } from './Billing';
 import { progressText, type Visit, type VisitInput } from '../../visits';
 import {
@@ -30,6 +32,8 @@ interface VisitValues {
   crewIds: string[];
   leadTechnicianId: string;
   notes: string;
+  /** Außenstelle, von der die Techniker losfahren; leer für den Firmensitz. */
+  startSiteId: string;
 }
 
 function fromVisit(visit: Visit): VisitValues {
@@ -41,6 +45,7 @@ function fromVisit(visit: Visit): VisitValues {
     crewIds: visit.crew.map((member) => member.id),
     leadTechnicianId: visit.leadTechnician.id,
     notes: visit.notes ?? '',
+    startSiteId: visit.startSite?.id ?? '',
   };
 }
 
@@ -52,6 +57,7 @@ function toInput(values: VisitValues): VisitInput {
     leadTechnicianId: values.leadTechnicianId,
   };
   if (values.notes.trim()) input.notes = values.notes.trim();
+  if (values.startSiteId) input.startSiteId = values.startSiteId;
   return input;
 }
 
@@ -72,6 +78,7 @@ function errorMessage(error: unknown): string | undefined {
 
 interface VisitFormProps {
   initial: VisitValues;
+  legalEntityId: string;
   submitLabel: string;
   pending: boolean;
   error: unknown;
@@ -79,10 +86,23 @@ interface VisitFormProps {
   onCancel: () => void;
 }
 
-function VisitForm({ initial, submitLabel, pending, error, onSubmit, onCancel }: VisitFormProps) {
+function VisitForm({
+  initial,
+  legalEntityId,
+  submitLabel,
+  pending,
+  error,
+  onSubmit,
+  onCancel,
+}: VisitFormProps) {
   const [values, setValues] = useState(initial);
   const technicians = useTechnicians();
   const teams = useTeams();
+  const legalEntity = useLegalEntity(legalEntityId);
+  // Archivierte Außenstellen nur, wenn der Einsatz schon von dort startet.
+  const sites = (legalEntity.data?.sites ?? []).filter(
+    (site) => !site.archivedAt || site.id === initial.startSiteId,
+  );
   const errors = fieldErrors(error);
   const message = errorMessage(error);
   const ids = {
@@ -92,6 +112,7 @@ function VisitForm({ initial, submitLabel, pending, error, onSubmit, onCancel }:
     team: useId(),
     leadTechnician: useId(),
     notes: useId(),
+    startSite: useId(),
   };
   const set = <K extends keyof VisitValues>(key: K, value: VisitValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
@@ -227,6 +248,24 @@ function VisitForm({ initial, submitLabel, pending, error, onSubmit, onCancel }:
           />
         </div>
       </div>
+      {legalEntity.data && sites.length > 0 && (
+        <div className="field">
+          <label htmlFor={ids.startSite}>Startpunkt</label>
+          <select
+            id={ids.startSite}
+            value={values.startSiteId}
+            onChange={(e) => set('startSiteId', e.target.value)}
+          >
+            <option value="">Firmensitz ({formatAddress(legalEntity.data.address)})</option>
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.name} ({formatAddress(site.address)}){site.archivedAt ? ' – archiviert' : ''}
+              </option>
+            ))}
+          </select>
+          {errors['/startSiteId'] && <p className="field-error">{errors['/startSiteId']}</p>}
+        </div>
+      )}
       <div className="form-actions">
         <button type="submit" className="button-primary" disabled={pending}>
           {pending ? 'Wird gespeichert …' : submitLabel}
@@ -239,7 +278,17 @@ function VisitForm({ initial, submitLabel, pending, error, onSubmit, onCancel }:
   );
 }
 
-function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; canEdit: boolean }) {
+function VisitItem({
+  visit,
+  jobId,
+  legalEntityId,
+  canEdit,
+}: {
+  visit: Visit;
+  jobId: string;
+  legalEntityId: string;
+  canEdit: boolean;
+}) {
   const [mode, setMode] = useState<'view' | 'edit' | 'cancel'>('view');
   const [reason, setReason] = useState('');
   const update = useUpdateVisit(jobId);
@@ -253,6 +302,7 @@ function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; can
       <li className="visit">
         <VisitForm
           initial={fromVisit(visit)}
+          legalEntityId={legalEntityId}
           submitLabel="Änderung speichern"
           pending={update.isPending}
           error={update.error}
@@ -276,6 +326,7 @@ function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; can
         {others.length > 0 && `, ${others.map((member) => member.displayName).join(', ')}`} ·{' '}
         {planned ? (progressText(visit.progress) ?? 'Geplant') : 'Abgesagt'}
       </p>
+      {visit.startSite && <p className="hint">Start ab {visit.startSite.name}</p>}
       {visit.notes && <p className="hint">Hinweis: {visit.notes}</p>}
       {!planned && visit.cancellationReason && (
         <p className="hint">Grund: {visit.cancellationReason}</p>
@@ -331,10 +382,12 @@ function VisitItem({ visit, jobId, canEdit }: { visit: Visit; jobId: string; can
 /** Einsätze auf der Auftragskarte: Liste, planen, ändern, absagen. */
 export function Visits({
   jobId,
+  legalEntityId,
   canEdit,
   canPlan,
 }: {
   jobId: string;
+  legalEntityId: string;
   canEdit: boolean;
   canPlan: boolean;
 }) {
@@ -352,7 +405,13 @@ export function Visits({
       {visits.data && visits.data.items.length > 0 && (
         <ul className="visits">
           {visits.data.items.map((visit) => (
-            <VisitItem key={visit.id} visit={visit} jobId={jobId} canEdit={canEdit} />
+            <VisitItem
+              key={visit.id}
+              visit={visit}
+              jobId={jobId}
+              legalEntityId={legalEntityId}
+              canEdit={canEdit}
+            />
           ))}
         </ul>
       )}
@@ -370,7 +429,9 @@ export function Visits({
             crewIds: [],
             leadTechnicianId: '',
             notes: '',
+            startSiteId: '',
           }}
+          legalEntityId={legalEntityId}
           submitLabel="Einsatz planen"
           pending={plan.isPending}
           error={plan.error}

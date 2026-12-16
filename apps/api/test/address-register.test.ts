@@ -7,12 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { splitLine } from '../src/addresses/bev.js';
 import { mgiToWgs84 } from '../src/addresses/mgi.js';
 import { streetCandidates, streetKey } from '../src/addresses/normalize.js';
-import {
-  attribution,
-  loadRegister,
-  locate,
-  refreshPropertyLocations,
-} from '../src/addresses/register.js';
+import { attribution, loadRegister, locate, refreshLocations } from '../src/addresses/register.js';
 import { buildApp } from '../src/app.js';
 import { expectMatchesContract } from './helpers/contract.js';
 import { createMigratedDatabase, type TestDatabase } from './helpers/database.js';
@@ -267,8 +262,8 @@ describe('Lage der Objekte', () => {
     expect((before.json() as { location: object }).location).toEqual({ status: 'pending' });
 
     await loadRegister(database.db, directory, quiet);
-    expect(await refreshPropertyLocations(database.db)).toBe(1);
-    expect(await refreshPropertyLocations(database.db)).toBe(0);
+    expect(await refreshLocations(database.db)).toBe(1);
+    expect(await refreshLocations(database.db)).toBe(0);
     const after = (await as('dispatcher', 'GET', `/properties/${id}`)).json() as {
       location: { status: string };
     };
@@ -277,6 +272,6 @@ describe('Lage der Objekte', () => {
     // Ein neuer Stichtag: alle Objekte noch einmal.
     await writeRelease(directory, '20270401');
     await loadRegister(database.db, directory, quiet);
-    expect(await refreshPropertyLocations(database.db)).toBe(1);
+    expect(await refreshLocations(database.db)).toBe(1);
   });
 });

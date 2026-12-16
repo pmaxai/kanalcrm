@@ -18,6 +18,16 @@ interface VatRow {
   status: VatStatus | '';
 }
 
+interface SiteRow {
+  key: string;
+  id?: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  archived: boolean;
+}
+
 interface BankRow {
   key: string;
   validFrom: string;
@@ -43,6 +53,7 @@ export interface LegalEntityFormValues {
   isDefault: boolean;
   vatPeriods: VatRow[];
   bankAccounts: BankRow[];
+  sites: SiteRow[];
   startYear: string;
   startNumber: string;
 }
@@ -68,6 +79,7 @@ export const emptyLegalEntity = (): LegalEntityFormValues => ({
   isDefault: false,
   vatPeriods: [{ key: newKey(), validFrom: '', status: '' }],
   bankAccounts: [],
+  sites: [],
   startYear: '',
   startNumber: '',
 });
@@ -95,6 +107,15 @@ export function fromLegalEntity(entity: LegalEntity): LegalEntityFormValues {
       iban: account.iban,
       bic: account.bic ?? '',
       bankName: account.bankName ?? '',
+    })),
+    sites: entity.sites.map((site) => ({
+      key: newKey(),
+      id: site.id,
+      name: site.name,
+      street: site.address.street,
+      postalCode: site.address.postalCode,
+      city: site.address.city,
+      archived: Boolean(site.archivedAt),
     })),
     startYear: '',
     startNumber: '',
@@ -134,6 +155,17 @@ export function toInput(values: LegalEntityFormValues): LegalEntityInput {
       iban: account.iban.trim(),
       bic: given(account.bic),
       bankName: given(account.bankName),
+    })),
+    sites: values.sites.map((site) => ({
+      id: site.id,
+      name: site.name.trim(),
+      address: {
+        street: site.street.trim(),
+        postalCode: site.postalCode.trim(),
+        city: site.city.trim(),
+        country: 'AT',
+      },
+      archived: site.archived || undefined,
     })),
     invoiceNumberStart:
       startYear !== undefined || startNumber !== undefined
@@ -186,7 +218,7 @@ export function LegalEntityForm({
       setValues((current) => ({ ...current, [key]: value }));
   const addressError = (field: string) => errors[`/address/${field}`];
 
-  function setRow<K extends 'vatPeriods' | 'bankAccounts'>(
+  function setRow<K extends 'vatPeriods' | 'bankAccounts' | 'sites'>(
     list: K,
     index: number,
     patch: Partial<LegalEntityFormValues[K][number]>,
@@ -388,6 +420,78 @@ export function LegalEntityForm({
           }
         >
           Bankverbindung hinzufügen
+        </button>
+      </Fieldset>
+
+      <Fieldset legend="Außenstellen">
+        <p className="hint">
+          Techniker fahren vom Firmensitz los, außer der Disponent wählt beim Einsatz eine
+          Außenstelle. Eine Außenstelle, von der ein Einsatz startet, lässt sich nur archivieren.
+        </p>
+        {errors['/sites'] && (
+          <p className="field-error" role="alert">
+            {errors['/sites']}
+          </p>
+        )}
+        {values.sites.length === 0 && <p className="hint">Keine Außenstellen.</p>}
+        {values.sites.map((site, index) => (
+          <div className="contact-row" key={site.key}>
+            <TextField
+              label="Name der Außenstelle"
+              required
+              value={site.name}
+              onChange={(name) => setRow('sites', index, { name })}
+              error={errors[`/sites/${index}/name`]}
+            />
+            <TextField
+              label="Straße und Hausnummer der Außenstelle"
+              required
+              value={site.street}
+              onChange={(street) => setRow('sites', index, { street })}
+              error={errors[`/sites/${index}/address/street`]}
+            />
+            <TextField
+              label="PLZ der Außenstelle"
+              required
+              value={site.postalCode}
+              onChange={(postalCode) => setRow('sites', index, { postalCode })}
+              error={errors[`/sites/${index}/address/postalCode`]}
+              className="field-narrow"
+            />
+            <TextField
+              label="Ort der Außenstelle"
+              required
+              value={site.city}
+              onChange={(city) => setRow('sites', index, { city })}
+              error={errors[`/sites/${index}/address/city`]}
+            />
+            {site.id ? (
+              <CheckboxField
+                label="Archiviert"
+                checked={site.archived}
+                onChange={(archived) => setRow('sites', index, { archived })}
+              />
+            ) : null}
+            <button
+              type="button"
+              className="button-link"
+              onClick={() => set('sites')(values.sites.filter((_, i) => i !== index))}
+            >
+              Außenstelle entfernen
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="button-link"
+          onClick={() =>
+            set('sites')([
+              ...values.sites,
+              { key: newKey(), name: '', street: '', postalCode: '', city: '', archived: false },
+            ])
+          }
+        >
+          Außenstelle hinzufügen
         </button>
       </Fieldset>
 

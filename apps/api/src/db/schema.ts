@@ -140,6 +140,34 @@ export interface LegalEntityTable {
   archived_at: Date | null;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
+  /** WGS84, from the address register; null if not found or not looked up yet */
+  latitude: ColumnType<number | null, number | null | undefined, number | null>;
+  longitude: ColumnType<number | null, number | null | undefined, number | null>;
+  /** found / not_found; null until the address register is loaded */
+  location_status: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Dataset of the address register the address was looked up in, e.g. "20261001-1" */
+  location_dataset: ColumnType<string | null, string | null | undefined, string | null>;
+}
+
+/** Branch office of a legal entity; technicians may start from it instead of the seat. */
+export interface LegalEntitySiteTable {
+  id: Generated<string>;
+  legal_entity_id: string;
+  position: number;
+  name: string;
+  street: string;
+  postal_code: string;
+  city: string;
+  country: string;
+  /** WGS84, from the address register; null if not found or not looked up yet */
+  latitude: ColumnType<number | null, number | null | undefined, number | null>;
+  longitude: ColumnType<number | null, number | null | undefined, number | null>;
+  /** found / not_found; null until the address register is loaded */
+  location_status: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Dataset of the address register the address was looked up in, e.g. "20261001-1" */
+  location_dataset: ColumnType<string | null, string | null | undefined, string | null>;
+  archived_at: Date | null;
+  created_at: ColumnType<Date, Date | undefined, never>;
 }
 
 /** VAT status from a day on, until the next period of the same legal entity. */
@@ -518,6 +546,8 @@ export interface VisitTable {
   price_list_id: ColumnType<string | null, string | null | undefined, string | null>;
   /** Discount of the bill-to customer, kept from the first recording. */
   discount_percent: ColumnType<number | null, number | null | undefined, number | null>;
+  /** Where the technicians start from: a branch office; null for the seat of the legal entity. */
+  start_site_id: ColumnType<string | null, string | null | undefined, string | null>;
   version: Generated<number>;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
@@ -563,6 +593,7 @@ export interface Database {
   visit_custom_item: VisitCustomItemTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;
+  legal_entity_site: LegalEntitySiteTable;
   address_point: AddressPointTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
