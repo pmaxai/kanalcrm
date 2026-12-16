@@ -1,3 +1,4 @@
+import { LocationText } from '../../components/LocationText';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../api/errors';
@@ -160,6 +161,10 @@ function LegalEntityCard({ entity }: { entity: LegalEntity }) {
         <dl className="details">
           <dt>Anschrift</dt>
           <dd>{formatAddress(entity.address)}</dd>
+          <dt>Lage</dt>
+          <dd>
+            <LocationText location={entity.location} />
+          </dd>
           <dt>Telefon</dt>
           <dd>{entity.phone ? formatPhone(entity.phone) : '–'}</dd>
           <dt>E-Mail</dt>
@@ -224,6 +229,35 @@ function LegalEntityCard({ entity }: { entity: LegalEntity }) {
                 <td>{formatIban(account.iban)}</td>
                 <td>{account.bic ?? '–'}</td>
                 <td>{account.bankName ?? '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h2>Außenstellen</h2>
+      {entity.sites.length === 0 ? (
+        <p>Keine Außenstellen. Techniker fahren vom Firmensitz los.</p>
+      ) : (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Außenstelle</th>
+              <th scope="col">Anschrift</th>
+              <th scope="col">Lage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entity.sites.map((site) => (
+              <tr key={site.id}>
+                <th scope="row">
+                  {site.name}
+                  {site.archivedAt && <span className="badge">Archiviert</span>}
+                </th>
+                <td>{formatAddress(site.address)}</td>
+                <td>
+                  <LocationText location={site.location} />
+                </td>
               </tr>
             ))}
           </tbody>

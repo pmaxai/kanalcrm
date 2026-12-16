@@ -478,6 +478,7 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
       <h2>Einsätze</h2>
       <Visits
         jobId={job.id}
+        legalEntityId={job.legalEntity.id}
         canEdit={canEdit}
         canPlan={['open', 'scheduled', 'in_progress'].includes(job.status)}
       />

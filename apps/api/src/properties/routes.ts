@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely, Selectable, Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
-import { attribution, locate, locationColumns } from '../addresses/register.js';
+import { locate, locationColumns, locationOf } from '../addresses/register.js';
 import { writeAudit } from '../audit.js';
 import type { Database, PropertyTable, UnitTable } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
@@ -11,7 +11,6 @@ import { parseOrReject, sendInvalid } from '../validation.js';
 import { propertyInput, propertyUpdate, type PropertyInput } from './input.js';
 
 type Property = components['schemas']['Property'];
-type PropertyLocation = components['schemas']['PropertyLocation'];
 type PropertyList = components['schemas']['PropertyList'];
 type Unit = components['schemas']['Unit'];
 type CustomerRef = components['schemas']['CustomerRef'];
@@ -105,16 +104,6 @@ async function loadRefs(db: Db, ids: (string | null)[]): Promise<Map<string, Cus
   );
 }
 
-/** Location as stored at the property; `pending` until the address register is loaded. */
-function toLocation(row: PropertyRow): PropertyLocation {
-  if (!row.location_status || !row.location_dataset) return { status: 'pending' };
-  const source = attribution(row.location_dataset);
-  if (row.location_status === 'found' && row.latitude !== null && row.longitude !== null) {
-    return { status: 'found', latitude: row.latitude, longitude: row.longitude, source };
-  }
-  return { status: 'not_found', source };
-}
-
 async function loadProperty(db: Db, row: PropertyRow): Promise<Property> {
   const refs = await loadRefs(db, [row.manager_id, row.owner_id]);
   const units = await db
@@ -134,7 +123,7 @@ async function loadProperty(db: Db, row: PropertyRow): Promise<Property> {
       city: row.city,
       country: row.country,
     },
-    location: toLocation(row),
+    location: locationOf(row),
     accessNotes: row.access_notes,
     notes: row.notes,
     manager: row.manager_id ? refs.get(row.manager_id) : undefined,

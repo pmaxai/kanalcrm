@@ -157,33 +157,61 @@ export function locationColumns(location: Location) {
       };
 }
 
+/** Stored columns of an address with a location: property, seat or branch office. */
+export interface LocatedRow {
+  latitude: number | null;
+  longitude: number | null;
+  location_status: string | null;
+  location_dataset: string | null;
+}
+
+/** Location as the API shows it, with the credit line the BEV asks for. */
+export function locationOf(
+  row: LocatedRow,
+):
+  | { status: 'pending' }
+  | { status: 'not_found'; source: string }
+  | { status: 'found'; latitude: number; longitude: number; source: string } {
+  if (!row.location_status || !row.location_dataset) return { status: 'pending' };
+  const source = attribution(row.location_dataset);
+  if (row.location_status === 'found' && row.latitude !== null && row.longitude !== null) {
+    return { status: 'found', latitude: row.latitude, longitude: row.longitude, source };
+  }
+  return { status: 'not_found', source };
+}
+
+/** Tables whose rows carry an address and its location. */
+const LOCATED_TABLES = ['property', 'legal_entity', 'legal_entity_site'] as const;
+
 /**
- * Looks up properties that were not looked up in the current register yet: new ones while the
- * register was missing, and all of them after a new release. Returns how many it looked at.
+ * Looks up properties, seats and branch offices that were not looked up in the current register
+ * yet: new ones while the register was missing, and all of them after a new release. Returns how
+ * many it looked at.
  */
-export async function refreshPropertyLocations(db: Kysely<Database>, limit = 200): Promise<number> {
+export async function refreshLocations(db: Kysely<Database>, limit = 200): Promise<number> {
   const register = await db.selectFrom('address_register').select('dataset').executeTakeFirst();
   if (!register) return 0;
-  const rows = await db
-    .selectFrom('property')
-    .select(['id', 'street', 'postal_code', 'country'])
-    .where((eb) =>
-      eb.or([eb('location_dataset', 'is', null), eb('location_dataset', '<>', register.dataset)]),
-    )
-    .orderBy('created_at')
-    .limit(limit)
-    .execute();
-  for (const row of rows) {
-    const location = await locate(db, {
-      street: row.street,
-      postalCode: row.postal_code,
-      country: row.country,
-    });
-    await db
-      .updateTable('property')
-      .set(locationColumns(location))
-      .where('id', '=', row.id)
+  let looked = 0;
+  for (const table of LOCATED_TABLES) {
+    if (looked >= limit) break;
+    const rows = await db
+      .selectFrom(table)
+      .select(['id', 'street', 'postal_code', 'country'])
+      .where((eb) =>
+        eb.or([eb('location_dataset', 'is', null), eb('location_dataset', '<>', register.dataset)]),
+      )
+      .orderBy('created_at')
+      .limit(limit - looked)
       .execute();
+    for (const row of rows) {
+      const location = await locate(db, {
+        street: row.street,
+        postalCode: row.postal_code,
+        country: row.country,
+      });
+      await db.updateTable(table).set(locationColumns(location)).where('id', '=', row.id).execute();
+    }
+    looked += rows.length;
   }
-  return rows.length;
+  return looked;
 }

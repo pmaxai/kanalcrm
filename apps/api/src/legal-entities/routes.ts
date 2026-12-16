@@ -2,12 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely, Selectable, Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
+import { locate, locationColumns, locationOf } from '../addresses/register.js';
 import { writeAudit } from '../audit.js';
 import type { Database, LegalEntityTable } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { differences, present, snapshot } from '../records.js';
 import { validOn, viennaDate } from '../time.js';
-import { parseOrReject } from '../validation.js';
+import { parseOrReject, sendInvalid } from '../validation.js';
 import { legalEntityInput, legalEntityUpdate, type LegalEntityInput } from './input.js';
 import { peekInvoiceNumber } from './invoice-numbers.js';
 
@@ -15,6 +16,7 @@ type LegalEntity = components['schemas']['LegalEntity'];
 type LegalEntityList = components['schemas']['LegalEntityList'];
 type VatPeriod = components['schemas']['VatPeriod'];
 type BankAccount = components['schemas']['BankAccount'];
+type LegalEntitySite = components['schemas']['LegalEntitySite'];
 type Row = Selectable<LegalEntityTable>;
 type Db = Kysely<Database> | Transaction<Database>;
 
@@ -76,6 +78,28 @@ async function load(db: Db, row: Row, now: Date): Promise<LegalEntity> {
         bankName: account.bank_name,
       }) as BankAccount,
   );
+  const sites: LegalEntitySite[] = (
+    await db
+      .selectFrom('legal_entity_site')
+      .selectAll()
+      .where('legal_entity_id', '=', row.id)
+      .orderBy('position')
+      .execute()
+  ).map(
+    (site) =>
+      present({
+        id: site.id,
+        name: site.name,
+        address: {
+          street: site.street,
+          postalCode: site.postal_code,
+          city: site.city,
+          country: site.country,
+        },
+        location: locationOf(site),
+        archivedAt: site.archived_at?.toISOString(),
+      }) as LegalEntitySite,
+  );
   const today = viennaDate(now);
 
   return present({
@@ -88,6 +112,8 @@ async function load(db: Db, row: Row, now: Date): Promise<LegalEntity> {
       city: row.city,
       country: row.country,
     },
+    location: locationOf(row),
+    sites,
     phone: row.phone,
     email: row.email,
     website: row.website,
@@ -145,6 +171,81 @@ async function savePeriods(trx: Transaction<Database>, id: string, input: LegalE
         })),
       )
       .execute();
+  }
+}
+
+class InvalidSites extends Error {
+  constructor(readonly errors: { pointer: string; detail: string }[]) {
+    super('invalid branch offices');
+  }
+}
+
+/**
+ * Branch offices in the given order: without id new, with id changed, missing ones removed, each
+ * looked up in the address register. One that a visit starts from cannot go; it can be archived.
+ */
+async function saveSites(
+  trx: Transaction<Database>,
+  legalEntityId: string,
+  sites: NonNullable<LegalEntityInput['sites']>,
+  now: Date,
+): Promise<void> {
+  const existing = await trx
+    .selectFrom('legal_entity_site')
+    .select(['id', 'archived_at'])
+    .where('legal_entity_id', '=', legalEntityId)
+    .execute();
+  const known = new Map(existing.map((site) => [site.id, site]));
+  const errors: { pointer: string; detail: string }[] = [];
+  sites.forEach((site, index) => {
+    if (site.id && !known.has(site.id)) {
+      errors.push({
+        pointer: `/sites/${index}/id`,
+        detail: 'Diese Außenstelle gehört nicht zu diesem Rechtsträger.',
+      });
+    }
+  });
+  const kept = new Set(sites.map((site) => site.id).filter(Boolean));
+  const removed = existing.filter((site) => !kept.has(site.id)).map((site) => site.id);
+  if (removed.length > 0) {
+    const used = await trx
+      .selectFrom('visit')
+      .select('id')
+      .where('start_site_id', 'in', removed)
+      .executeTakeFirst();
+    if (used) {
+      errors.push({
+        pointer: '/sites',
+        detail:
+          'Eine Außenstelle, von der ein Einsatz startet, lässt sich nicht entfernen. Bitte archivieren.',
+      });
+    }
+  }
+  if (errors.length > 0) throw new InvalidSites(errors);
+
+  if (removed.length > 0) {
+    await trx.deleteFrom('legal_entity_site').where('id', 'in', removed).execute();
+  }
+  for (const [position, site] of sites.entries()) {
+    const previous = site.id ? known.get(site.id) : undefined;
+    const values = {
+      position,
+      name: site.name,
+      street: site.address.street,
+      postal_code: site.address.postalCode,
+      city: site.address.city,
+      country: site.address.country,
+      ...locationColumns(await locate(trx, site.address)),
+      archived_at: site.archived ? (previous?.archived_at ?? now) : null,
+    };
+    if (site.id) {
+      await trx.updateTable('legal_entity_site').set(values).where('id', '=', site.id).execute();
+    } else {
+      await trx
+        .insertInto('legal_entity_site')
+        .values({ ...values, legal_entity_id: legalEntityId })
+        .execute();
+    }
   }
 }
 
@@ -220,28 +321,36 @@ export function registerLegalEntityRoutes(
       if (!input) return reply;
       const actor = request.identity?.subject ?? 'unbekannt';
 
-      const created = await db.transaction().execute(async (trx) => {
-        if (input.isDefault) await clearOtherDefaults(trx, undefined);
-        const row = await trx
-          .insertInto('legal_entity')
-          .values(columns(input))
-          .returningAll()
-          .executeTakeFirstOrThrow();
-        await savePeriods(trx, row.id, input);
-        await saveStart(trx, row.id, input.invoiceNumberStart);
-        const entity = await load(trx, row, clock());
-        await writeAudit(trx, {
-          actorSubject: actor,
-          action: 'legal_entity.created',
-          entityType: 'legal_entity',
-          entityId: row.id,
-          changes: {
-            after: snapshot(auditView(entity)),
-            ...(input.invoiceNumberStart ? { invoiceNumberStart: input.invoiceNumberStart } : {}),
-          },
+      let created: LegalEntity;
+      try {
+        created = await db.transaction().execute(async (trx) => {
+          if (input.isDefault) await clearOtherDefaults(trx, undefined);
+          const location = await locate(trx, input.address);
+          const row = await trx
+            .insertInto('legal_entity')
+            .values({ ...columns(input), ...locationColumns(location) })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+          await savePeriods(trx, row.id, input);
+          await saveSites(trx, row.id, input.sites ?? [], clock());
+          await saveStart(trx, row.id, input.invoiceNumberStart);
+          const entity = await load(trx, row, clock());
+          await writeAudit(trx, {
+            actorSubject: actor,
+            action: 'legal_entity.created',
+            entityType: 'legal_entity',
+            entityId: row.id,
+            changes: {
+              after: snapshot(auditView(entity)),
+              ...(input.invoiceNumberStart ? { invoiceNumberStart: input.invoiceNumberStart } : {}),
+            },
+          });
+          return entity;
         });
-        return entity;
-      });
+      } catch (error) {
+        if (error instanceof InvalidSites) return sendInvalid(reply, error.errors);
+        throw error;
+      }
       return reply.code(201).send(created);
     },
   );
@@ -286,13 +395,21 @@ export function registerLegalEntityRoutes(
 
           const before = await load(trx, row, clock());
           if (input.isDefault) await clearOtherDefaults(trx, row.id);
+          const location = await locate(trx, input.address);
           const updated = await trx
             .updateTable('legal_entity')
-            .set({ ...columns(input), version: row.version + 1, updated_at: new Date() })
+            .set({
+              ...columns(input),
+              ...locationColumns(location),
+              version: row.version + 1,
+              updated_at: new Date(),
+            })
             .where('id', '=', row.id)
             .returningAll()
             .executeTakeFirstOrThrow();
           await savePeriods(trx, row.id, input);
+          // Without the field the branch offices stay as they are.
+          if (input.sites) await saveSites(trx, row.id, input.sites, clock());
           // Throwing rolls back everything saved above.
           if ((await saveStart(trx, row.id, input.invoiceNumberStart)) === 'locked') {
             throw new LockedYear(input.invoiceNumberStart?.year ?? 0);
@@ -312,6 +429,7 @@ export function registerLegalEntityRoutes(
           return after;
         });
       } catch (error) {
+        if (error instanceof InvalidSites) return sendInvalid(reply, error.errors);
         if (error instanceof LockedYear) {
           return sendProblem(
             reply,

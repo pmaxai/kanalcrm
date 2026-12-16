@@ -1817,7 +1817,7 @@ export interface components {
             /** @description Objektnummer der Hausverwaltung. */
             managerReference?: string;
             address: components["schemas"]["Address"];
-            location: components["schemas"]["PropertyLocation"];
+            location: components["schemas"]["AddressLocation"];
             /** @description Zugangshinweise. */
             accessNotes?: string;
             /** @description Interne Notizen. */
@@ -1844,12 +1844,12 @@ export interface components {
             updatedAt: string;
         };
         /**
-         * @description Lage des Objekts aus dem Adressregister des BEV, gesucht nach Postleitzahl, Straße und
-         *     Hausnummer, ohne die Adresse an einen fremden Dienst zu schicken (ADR 0020). `pending`:
-         *     Das Adressregister ist noch nicht geladen. `not_found`: Die Adresse steht so nicht im
-         *     Adressregister oder liegt nicht in Österreich.
+         * @description Lage einer Adresse (Objekt, Firmensitz, Außenstelle) aus dem Adressregister des BEV,
+         *     gesucht nach Postleitzahl, Straße und Hausnummer, ohne die Adresse an einen fremden Dienst
+         *     zu schicken (ADR 0020). `pending`: Das Adressregister ist noch nicht geladen.
+         *     `not_found`: Die Adresse steht so nicht im Adressregister oder liegt nicht in Österreich.
          */
-        PropertyLocation: {
+        AddressLocation: {
             /** @enum {string} */
             status: "found" | "not_found" | "pending";
             /** @description Geografische Breite (WGS84), nur bei `found`. */
@@ -2022,6 +2022,50 @@ export interface components {
             /** @description Bankverbindungen als Zeiträume, jedes `validFrom` nur einmal. */
             bankAccounts: components["schemas"]["BankAccount"][];
             invoiceNumberStart?: components["schemas"]["InvoiceNumberStart"];
+            /**
+             * @description Außenstellen in der gewünschten Reihenfolge. Ohne `id` neu, mit `id` geändert; fehlende
+             *     werden entfernt, außer ein Einsatz nutzt sie als Startpunkt (dann archivieren). Fehlt
+             *     das Feld beim Ändern, bleiben die Außenstellen, wie sie sind.
+             */
+            sites?: components["schemas"]["LegalEntitySiteInput"][];
+        };
+        LegalEntitySiteInput: {
+            /**
+             * Format: uuid
+             * @description Kennung einer bestehenden Außenstelle; fehlt bei neuen.
+             */
+            id?: string;
+            /** @description Name, z. B. „Außenstelle Baden“. */
+            name: string;
+            address: components["schemas"]["Address"];
+            /** @description Archiviert; beim Planen nicht mehr wählbar. */
+            archived?: boolean;
+        };
+        LegalEntitySite: {
+            /**
+             * Format: uuid
+             * @description Kennung der Außenstelle.
+             */
+            id: string;
+            /** @description Name der Außenstelle. */
+            name: string;
+            address: components["schemas"]["Address"];
+            location: components["schemas"]["AddressLocation"];
+            /**
+             * Format: date-time
+             * @description Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+             */
+            archivedAt?: string;
+        };
+        /** @description Außenstelle, von der die Techniker zu einem Einsatz losfahren. */
+        StartSiteRef: {
+            /**
+             * Format: uuid
+             * @description Kennung der Außenstelle.
+             */
+            id: string;
+            /** @description Name der Außenstelle. */
+            name: string;
         };
         /** @description Angaben zum Rechtsträger mit der zuletzt gelesenen Version. */
         LegalEntityUpdate: components["schemas"]["LegalEntityInput"] & {
@@ -2038,6 +2082,9 @@ export interface components {
             name: string;
             legalForm: components["schemas"]["LegalForm"];
             address: components["schemas"]["Address"];
+            location: components["schemas"]["AddressLocation"];
+            /** @description Außenstellen, von denen Techniker statt vom Firmensitz losfahren können. */
+            sites: components["schemas"]["LegalEntitySite"][];
             phone?: components["schemas"]["PhoneNumber"];
             /**
              * Format: email
@@ -2405,6 +2452,12 @@ export interface components {
             leadTechnicianId: string;
             /** @description Hinweis für die Techniker. */
             notes?: string;
+            /**
+             * Format: uuid
+             * @description Außenstelle des Rechtsträgers des Auftrags, von der die Techniker losfahren; fehlt für
+             *     den Firmensitz.
+             */
+            startSiteId?: string;
         };
         /** @description Einsatz mit der zuletzt gelesenen Version. */
         VisitUpdate: components["schemas"]["VisitInput"] & {
@@ -3359,6 +3412,7 @@ export interface components {
             notes?: string;
             /** @description Grund der Absage. */
             cancellationReason?: string;
+            startSite?: components["schemas"]["StartSiteRef"];
             /** @description Überschneidungen; leer bei abgesagten Einsätzen. */
             conflicts: components["schemas"]["VisitConflict"][];
             progress: components["schemas"]["VisitProgress"];

@@ -1,3 +1,4 @@
+import { LocationText } from '../../components/LocationText';
 import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../api/errors';
@@ -99,31 +100,6 @@ export function PropertyListPage({ roles }: { roles: readonly Role[] }) {
         </table>
       )}
     </section>
-  );
-}
-
-const degrees = new Intl.NumberFormat('de-AT', {
-  minimumFractionDigits: 5,
-  maximumFractionDigits: 5,
-});
-
-/** Lage aus dem Adressregister des BEV, mit der Quellenangabe, die das BEV verlangt. */
-function LocationText({ location }: { location: Property['location'] }) {
-  if (location.status === 'pending') {
-    return <>Wird gesucht, sobald das Adressregister geladen ist.</>;
-  }
-  const text =
-    location.status === 'found' &&
-    location.latitude !== undefined &&
-    location.longitude !== undefined
-      ? `${degrees.format(location.latitude)}° N, ${degrees.format(location.longitude)}° O`
-      : 'Im Adressregister nicht gefunden. Bitte Straße, Hausnummer und Postleitzahl prüfen.';
-  return (
-    <>
-      {text}
-      <br />
-      <small>{location.source}</small>
-    </>
   );
 }
 
