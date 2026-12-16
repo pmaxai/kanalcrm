@@ -691,6 +691,13 @@ export function registerJobRoutes(
             visitStart: changes.plannedStart as string,
           };
         }
+        if (row.action === 'visit.report_recorded') {
+          return {
+            ...base,
+            action: 'report_recorded' as const,
+            visitStart: changes.plannedStart as string,
+          };
+        }
         if (row.action === 'job.updated') {
           return { ...base, action: 'updated', fields: Object.keys(changes).sort() };
         }

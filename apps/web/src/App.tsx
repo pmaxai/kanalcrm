@@ -13,6 +13,7 @@ import { DunningPage, DunningSettingsPage } from './pages/dunning/DunningPages';
 import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportPages';
 import { CollectiveInvoicePage } from './pages/collective/CollectiveInvoicePage';
 import { EditInsurerPage, InsurerListPage, NewInsurerPage } from './pages/insurers/InsurerPages';
+import { ReportCatalogPage } from './pages/ReportCatalogPage';
 import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
 import {
@@ -81,6 +82,9 @@ export function App() {
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstraeger">Rechtsträger</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/preislisten">Preislisten</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/pruefregeln">Prüfregeln</NavLink>}
+            {hasRole(roles, 'admin') && (
+              <NavLink to="/admin/berichtsvorlagen">Berichtsvorlagen</NavLink>
+            )}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mailvorlagen">E-Mail-Vorlagen</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mahnwesen">Mahnwesen</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/export">Export-Konten</NavLink>}
@@ -129,6 +133,14 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <ReviewRulesPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/berichtsvorlagen"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <ReportCatalogPage />
                 </RequireRole>
               }
             />

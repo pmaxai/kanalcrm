@@ -9,6 +9,24 @@ export type TechnicianRef = components['schemas']['TechnicianRef'];
 export type VisitProgress = components['schemas']['VisitProgress'];
 export type VisitProgressStep = components['schemas']['VisitProgressStepName'];
 export type VisitRoute = components['schemas']['VisitRoute'];
+export type VisitReport = components['schemas']['VisitReport'];
+export type VisitReportInput = components['schemas']['VisitReportInput'];
+export type ReportSide = components['schemas']['ReportSide'];
+export type ReportResult = components['schemas']['ReportResult'];
+export type ReportCatalog = components['schemas']['ReportCatalog'];
+export type ReportCatalogInput = components['schemas']['ReportCatalogInput'];
+
+export const REPORT_SIDE_LABELS: Record<ReportSide, string> = {
+  inside: 'Innen',
+  outside: 'Außen',
+  both: 'Innen und außen',
+};
+
+export const REPORT_RESULT_LABELS: Record<ReportResult, string> = {
+  resolved: 'Behoben',
+  not_resolved: 'Nicht behoben',
+  recommendation: 'Empfehlung für weitere Schritte',
+};
 
 const NOT_POSSIBLE: Record<NonNullable<VisitRoute['reason']>, string> = {
   property_not_located: 'Das Objekt ist nicht im Adressregister.',

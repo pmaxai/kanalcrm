@@ -14,3 +14,5 @@ filter:
     - reportVisitProgress
     - getVisitBilling
     - recordVisitBilling
+    - getVisitReport
+    - recordVisitReport

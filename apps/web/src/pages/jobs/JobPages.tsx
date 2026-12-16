@@ -339,6 +339,8 @@ function historyText(entry: JobHistoryEntry): string {
   }
   if (entry.action === 'billing_recorded')
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
+  if (entry.action === 'report_recorded')
+    return `Bericht für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'visit_cancelled') {
     return `Einsatz am ${visitTime(entry)} abgesagt${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }

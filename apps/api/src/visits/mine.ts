@@ -1,3 +1,4 @@
+import { loadCatalog, loadReports } from '../reports/routes.js';
 import { loadRoutes } from '../distances/visits.js';
 import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely } from 'kysely';
@@ -174,6 +175,10 @@ export async function loadMyVisits(
     db,
     rows.map((row) => row.id),
   );
+  const reports = await loadReports(
+    db,
+    rows.map((row) => row.id),
+  );
   const customItemsReviewed = (await loadRules(db)).some(
     (rule) => rule.key === 'custom_items' && rule.enabled,
   );
@@ -209,6 +214,7 @@ export async function loadMyVisits(
       billing: billing.get(row.id),
       suggestedDistanceKm: distances.get(row.id),
       route: routes.get(row.id),
+      report: reports.get(row.id),
       customItemsReviewed,
       version: row.version,
       job: present({
@@ -258,7 +264,11 @@ export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<D
       if (!query) return reply;
       const user = request.currentUser;
       if (!user) return sendProblem(reply, 403, 'Keine Berechtigung');
-      return { items: await loadMyVisits(db, user.id, { range: query }) };
+      return {
+        items: await loadMyVisits(db, user.id, { range: query }),
+        // The app reports without network too, so it keeps the choices with the visits.
+        reportCatalog: await loadCatalog(db),
+      };
     },
   );
 }

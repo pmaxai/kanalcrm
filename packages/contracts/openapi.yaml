@@ -1772,8 +1772,9 @@ paths:
         dieselbe Meldung noch einmal ändert nichts und gibt 200, damit die App Meldungen nach einem
         Funkloch gefahrlos nachschicken kann. Der Zeitpunkt darf höchstens 5 Minuten in der Zukunft
         und nicht vor der vorigen Meldung liegen. „Vor Ort“ setzt den Arbeitsbeginn der Abrechnung,
-        sofern er noch fehlt. „Abgeschlossen“ verlangt eine erfasste Abrechnung (sonst 409
-        „Abrechnung fehlt“) und verrechnet den Einsatz in derselben Transaktion: Die Prüfregeln
+        sofern er noch fehlt. „Abgeschlossen“ verlangt einen erfassten Bericht (sonst 409 „Bericht
+        fehlt“) und eine erfasste Abrechnung (sonst 409 „Abrechnung fehlt“) und verrechnet den
+        Einsatz in derselben Transaktion: Die Prüfregeln
         entscheiden, ob die Rechnung gleich mit Nummer ausgestellt und verschickt wird oder als
         Entwurf in den Prüfkorb geht. Bekommt der Rechnungsempfänger Sammelrechnungen, wartet der
         Einsatz auf die Sammelrechnung seines Monats. Fehlt dem CRM etwas für die Rechnung
@@ -1875,6 +1876,130 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /visits/{visitId}/report:
+    get:
+      tags:
+        - visits
+      operationId: getVisitReport
+      summary: Bericht eines Einsatzes
+      description: |
+        Innen oder außen, Symptome, Ursache, Maßnahmen und Ergebnis, wie Techniker oder Büro sie
+        erfasst haben. Techniker nur für Einsätze, zu deren Besetzung sie gehören.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '200':
+          description: Der Bericht; `recorded` ist `false`, solange keiner erfasst ist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - visits
+      operationId: recordVisitReport
+      summary: Bericht erfassen
+      description: |
+        Ersetzt den Bericht des Einsatzes. `version` ist die des Berichts (1, solange keiner erfasst
+        ist), sonst 409; 409 auch bei abgesagtem Einsatz und storniertem Auftrag. Die Auswahl muss
+        nicht in den Berichtsvorlagen stehen, weil die App ohne Netz mit einem älteren Stand arbeiten
+        kann. Techniker nur für Einsätze ihrer Besetzung.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitReportInput'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /report-catalog:
+    get:
+      tags:
+        - visits
+      operationId: getReportCatalog
+      summary: Berichtsvorlagen
+      description: Auswahl für Ursachen und Verfahren und Textbausteine für die Freitexte des Berichts.
+      x-roles:
+        - admin
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      responses:
+        '200':
+          description: Die Berichtsvorlagen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCatalog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+        - visits
+      operationId: updateReportCatalog
+      summary: Berichtsvorlagen ändern
+      description: |
+        Ersetzt die Berichtsvorlagen. `version` ist die gelesene, sonst 409. Erfasste Berichte
+        behalten ihren Text, auch wenn ein Eintrag hier wegfällt.
+      x-roles:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCatalogInput'
+      responses:
+        '200':
+          description: Gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCatalog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
   /visits/{visitId}/invoice:
@@ -4043,6 +4168,197 @@ components:
           type: string
           format: date-time
           description: Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+    ReportSide:
+      type: string
+      enum: [inside, outside, both]
+      description: Wo der Schaden liegt; `inside` innen, `outside` außen, `both` innen und außen.
+    ReportResult:
+      type: string
+      enum: [resolved, not_resolved, recommendation]
+      description: |
+        `resolved` behoben, `not_resolved` nicht behoben, `recommendation` Empfehlung für weitere
+        Schritte.
+    VisitReport:
+      type: object
+      additionalProperties: false
+      description: Bericht eines Einsatzes; Grundlage für Arbeits- und Schadensbericht.
+      required:
+        - visitId
+        - recorded
+        - causes
+        - methods
+        - version
+      properties:
+        visitId:
+          type: string
+          format: uuid
+        recorded:
+          type: boolean
+          description: Ob schon ein Bericht erfasst ist.
+        side:
+          $ref: '#/components/schemas/ReportSide'
+        symptoms:
+          type: string
+          description: Symptome, z. B. „Wasser steht in der Dusche“.
+        causes:
+          type: array
+          description: Gewählte Ursachen, als Text festgehalten.
+          items:
+            type: string
+        causeNote:
+          type: string
+          description: Ursache in eigenen Worten.
+        methods:
+          type: array
+          description: Eingesetzte Verfahren, als Text festgehalten.
+          items:
+            type: string
+        measures:
+          type: string
+          description: Maßnahmen in eigenen Worten.
+        result:
+          $ref: '#/components/schemas/ReportResult'
+        resultNote:
+          type: string
+          description: Was offen ist oder empfohlen wird; bei `not_resolved` und `recommendation`.
+        version:
+          type: integer
+          minimum: 1
+          description: Version des Berichts für `PUT`.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Zuletzt geändert (UTC).
+    VisitReportInput:
+      type: object
+      additionalProperties: false
+      required:
+        - side
+        - causes
+        - methods
+        - result
+        - version
+      properties:
+        side:
+          $ref: '#/components/schemas/ReportSide'
+        symptoms:
+          type: string
+          maxLength: 2000
+        causes:
+          type: array
+          maxItems: 20
+          description: Mindestens eine Ursache oder `causeNote`.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        causeNote:
+          type: string
+          maxLength: 2000
+        methods:
+          type: array
+          maxItems: 20
+          description: Mindestens ein Verfahren oder `measures`.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        measures:
+          type: string
+          maxLength: 2000
+        result:
+          $ref: '#/components/schemas/ReportResult'
+        resultNote:
+          type: string
+          maxLength: 2000
+          description: Pflicht bei `not_resolved` und `recommendation`.
+        version:
+          type: integer
+          minimum: 1
+    ReportSnippets:
+      type: object
+      additionalProperties: false
+      description: Textbausteine je Freitext des Berichts.
+      required:
+        - symptoms
+        - measures
+        - result
+      properties:
+        symptoms:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+        measures:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+        result:
+          type: array
+          maxItems: 50
+          description: Für das, was offen ist oder empfohlen wird.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+    ReportCatalog:
+      type: object
+      additionalProperties: false
+      description: Berichtsvorlagen, im Admin-Portal gepflegt.
+      required:
+        - causes
+        - methods
+        - snippets
+        - version
+      properties:
+        causes:
+          type: array
+          description: Auswahl für die Ursache.
+          items:
+            type: string
+        methods:
+          type: array
+          description: Auswahl für die eingesetzten Verfahren.
+          items:
+            type: string
+        snippets:
+          $ref: '#/components/schemas/ReportSnippets'
+        version:
+          type: integer
+          minimum: 1
+    ReportCatalogInput:
+      type: object
+      additionalProperties: false
+      required:
+        - causes
+        - methods
+        - snippets
+        - version
+      properties:
+        causes:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        methods:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        snippets:
+          $ref: '#/components/schemas/ReportSnippets'
+        version:
+          type: integer
+          minimum: 1
     VisitRoute:
       type: object
       additionalProperties: false
@@ -4550,7 +4866,8 @@ components:
           description: |
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-            `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+            `billing_recorded` (Abrechnung eines Einsatzes erfasst), `report_recorded` (Bericht eines
+            Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
             `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
             `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
@@ -4567,6 +4884,7 @@ components:
             - visit_changed
             - visit_cancelled
             - billing_recorded
+            - report_recorded
             - invoice_issued
             - invoice_cancelled
             - invoice_held
@@ -6724,6 +7042,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MyVisit'
+        reportCatalog:
+          $ref: '#/components/schemas/ReportCatalog'
     MyVisit:
       type: object
       description: |
@@ -6773,6 +7093,8 @@ components:
           $ref: '#/components/schemas/VisitPrices'
         billing:
           $ref: '#/components/schemas/MyVisitBilling'
+        report:
+          $ref: '#/components/schemas/VisitReport'
         suggestedDistanceKm:
           type: integer
           minimum: 0

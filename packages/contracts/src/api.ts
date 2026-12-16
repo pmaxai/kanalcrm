@@ -871,8 +871,9 @@ export interface paths {
          *     dieselbe Meldung noch einmal ändert nichts und gibt 200, damit die App Meldungen nach einem
          *     Funkloch gefahrlos nachschicken kann. Der Zeitpunkt darf höchstens 5 Minuten in der Zukunft
          *     und nicht vor der vorigen Meldung liegen. „Vor Ort“ setzt den Arbeitsbeginn der Abrechnung,
-         *     sofern er noch fehlt. „Abgeschlossen“ verlangt eine erfasste Abrechnung (sonst 409
-         *     „Abrechnung fehlt“) und verrechnet den Einsatz in derselben Transaktion: Die Prüfregeln
+         *     sofern er noch fehlt. „Abgeschlossen“ verlangt einen erfassten Bericht (sonst 409 „Bericht
+         *     fehlt“) und eine erfasste Abrechnung (sonst 409 „Abrechnung fehlt“) und verrechnet den
+         *     Einsatz in derselben Transaktion: Die Prüfregeln
          *     entscheiden, ob die Rechnung gleich mit Nummer ausgestellt und verschickt wird oder als
          *     Entwurf in den Prüfkorb geht. Bekommt der Rechnungsempfänger Sammelrechnungen, wartet der
          *     Einsatz auf die Sammelrechnung seines Monats. Fehlt dem CRM etwas für die Rechnung
@@ -909,6 +910,59 @@ export interface paths {
          *     der Auftragsanlage keine Preisliste gilt. Techniker nur für Einsätze ihrer Besetzung.
          */
         put: operations["recordVisitBilling"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/visits/{visitId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bericht eines Einsatzes
+         * @description Innen oder außen, Symptome, Ursache, Maßnahmen und Ergebnis, wie Techniker oder Büro sie
+         *     erfasst haben. Techniker nur für Einsätze, zu deren Besetzung sie gehören.
+         */
+        get: operations["getVisitReport"];
+        /**
+         * Bericht erfassen
+         * @description Ersetzt den Bericht des Einsatzes. `version` ist die des Berichts (1, solange keiner erfasst
+         *     ist), sonst 409; 409 auch bei abgesagtem Einsatz und storniertem Auftrag. Die Auswahl muss
+         *     nicht in den Berichtsvorlagen stehen, weil die App ohne Netz mit einem älteren Stand arbeiten
+         *     kann. Techniker nur für Einsätze ihrer Besetzung.
+         */
+        put: operations["recordVisitReport"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/report-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Berichtsvorlagen
+         * @description Auswahl für Ursachen und Verfahren und Textbausteine für die Freitexte des Berichts.
+         */
+        get: operations["getReportCatalog"];
+        /**
+         * Berichtsvorlagen ändern
+         * @description Ersetzt die Berichtsvorlagen. `version` ist die gelesene, sonst 409. Erfasste Berichte
+         *     behalten ihren Text, auch wenn ein Eintrag hier wegfällt.
+         */
+        put: operations["updateReportCatalog"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2058,6 +2112,81 @@ export interface components {
             archivedAt?: string;
         };
         /**
+         * @description Wo der Schaden liegt; `inside` innen, `outside` außen, `both` innen und außen.
+         * @enum {string}
+         */
+        ReportSide: "inside" | "outside" | "both";
+        /**
+         * @description `resolved` behoben, `not_resolved` nicht behoben, `recommendation` Empfehlung für weitere
+         *     Schritte.
+         * @enum {string}
+         */
+        ReportResult: "resolved" | "not_resolved" | "recommendation";
+        /** @description Bericht eines Einsatzes; Grundlage für Arbeits- und Schadensbericht. */
+        VisitReport: {
+            /** Format: uuid */
+            visitId: string;
+            /** @description Ob schon ein Bericht erfasst ist. */
+            recorded: boolean;
+            side?: components["schemas"]["ReportSide"];
+            /** @description Symptome, z. B. „Wasser steht in der Dusche“. */
+            symptoms?: string;
+            /** @description Gewählte Ursachen, als Text festgehalten. */
+            causes: string[];
+            /** @description Ursache in eigenen Worten. */
+            causeNote?: string;
+            /** @description Eingesetzte Verfahren, als Text festgehalten. */
+            methods: string[];
+            /** @description Maßnahmen in eigenen Worten. */
+            measures?: string;
+            result?: components["schemas"]["ReportResult"];
+            /** @description Was offen ist oder empfohlen wird; bei `not_resolved` und `recommendation`. */
+            resultNote?: string;
+            /** @description Version des Berichts für `PUT`. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert (UTC).
+             */
+            updatedAt?: string;
+        };
+        VisitReportInput: {
+            side: components["schemas"]["ReportSide"];
+            symptoms?: string;
+            /** @description Mindestens eine Ursache oder `causeNote`. */
+            causes: string[];
+            causeNote?: string;
+            /** @description Mindestens ein Verfahren oder `measures`. */
+            methods: string[];
+            measures?: string;
+            result: components["schemas"]["ReportResult"];
+            /** @description Pflicht bei `not_resolved` und `recommendation`. */
+            resultNote?: string;
+            version: number;
+        };
+        /** @description Textbausteine je Freitext des Berichts. */
+        ReportSnippets: {
+            symptoms: string[];
+            measures: string[];
+            /** @description Für das, was offen ist oder empfohlen wird. */
+            result: string[];
+        };
+        /** @description Berichtsvorlagen, im Admin-Portal gepflegt. */
+        ReportCatalog: {
+            /** @description Auswahl für die Ursache. */
+            causes: string[];
+            /** @description Auswahl für die eingesetzten Verfahren. */
+            methods: string[];
+            snippets: components["schemas"]["ReportSnippets"];
+            version: number;
+        };
+        ReportCatalogInput: {
+            causes: string[];
+            methods: string[];
+            snippets: components["schemas"]["ReportSnippets"];
+            version: number;
+        };
+        /**
          * @description Kilometer der einfachen Strecke vom Startpunkt zum Objekt, berechnet vom Routendienst mit
          *     OpenStreetMap-Daten und kaufmännisch auf ganze Kilometer gerundet (ADR 0021).
          */
@@ -2356,7 +2485,8 @@ export interface components {
             /**
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
-             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+             *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `report_recorded` (Bericht eines
+             *     Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
              *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
              *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
@@ -2367,7 +2497,7 @@ export interface components {
              *     `reason`).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -3502,6 +3632,7 @@ export interface components {
         };
         MyVisitList: {
             items: components["schemas"]["MyVisit"][];
+            reportCatalog?: components["schemas"]["ReportCatalog"];
         };
         /**
          * @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird, einschließlich der
@@ -3534,6 +3665,7 @@ export interface components {
             progress: components["schemas"]["VisitProgress"];
             prices?: components["schemas"]["VisitPrices"];
             billing?: components["schemas"]["MyVisitBilling"];
+            report?: components["schemas"]["VisitReport"];
             /**
              * @description Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
              *     Abrechnung; fehlt ohne solchen Einsatz.
@@ -5326,6 +5458,115 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getVisitReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Bericht; `recorded` ist `false`, solange keiner erfasst ist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recordVisitReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitReportInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getReportCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Berichtsvorlagen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCatalog"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateReportCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportCatalogInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCatalog"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
         };
     };

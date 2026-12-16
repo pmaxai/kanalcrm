@@ -146,6 +146,15 @@ describe('Rechnung beim Abschluss des Einsatzes', () => {
       at: '2026-12-14T07:05:00Z',
     });
     expect(arrived.statusCode).toBe(200);
+    // Ohne Bericht kein Abschluss; die Fälle hier drehen sich um die Rechnung.
+    const reported = await as('technician', 'PUT', `/visits/${visit.id}/report`, {
+      side: 'inside',
+      causes: ['Fett'],
+      methods: ['Spirale'],
+      result: 'resolved',
+      version: 1,
+    });
+    expect(reported.statusCode).toBe(200);
     return { jobId: job.id, visitId: visit.id };
   }
 

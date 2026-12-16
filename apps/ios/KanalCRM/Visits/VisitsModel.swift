@@ -6,6 +6,8 @@ import Observation
 struct VisitSnapshot: Codable, Equatable, Sendable {
     var fetchedAt: Date
     var visits: [Visit]
+    /// Auswahl und Textbausteine für den Bericht; ältere Ablagen und Server kennen sie nicht.
+    var reportCatalog: ReportCatalog?
 }
 
 /// Ablage des letzten Abrufs, damit die App ohne Netz weiß, wann wer wo sein muss.
@@ -59,7 +61,7 @@ final class VisitsModel {
     private(set) var isLoading = false
     /// Warum der letzte Abruf nicht geklappt hat.
     private(set) var problem: String?
-    /// Statusmeldungen und Abrechnungen, die noch zum CRM müssen, abgelehnte und Widersprüche.
+    /// Statusmeldungen, Abrechnungen und Berichte, die noch zum CRM müssen, abgelehnte und Widersprüche.
     private(set) var outbox: Outbox
 
     private let cache: any VisitCache
@@ -114,10 +116,12 @@ final class VisitsModel {
         do {
             switch try await client.listMyVisits(query: .init(from: range.from, to: range.to)) {
             case .ok(let ok):
-                let visits = try ok.body.json.items
+                let body = try ok.body.json
+                let visits = body.items
                     .map { Visit($0) }
                     .sorted { $0.plannedStart < $1.plannedStart }
-                let fresh = VisitSnapshot(fetchedAt: now(), visits: visits)
+                let catalog = body.reportCatalog.map { ReportCatalog($0) } ?? snapshot?.reportCatalog
+                let fresh = VisitSnapshot(fetchedAt: now(), visits: visits, reportCatalog: catalog)
                 snapshot = fresh
                 problem = nil
                 try? cache.save(fresh)
@@ -206,11 +210,11 @@ final class VisitsModel {
 
     /// Warum das CRM die Abrechnung abgelehnt hat.
     func billingRejection(for visit: Visit) -> Rejection? {
-        outbox.rejected.last { $0.visitId == visit.id && $0.step == nil }
+        outbox.rejected.last { $0.visitId == visit.id && $0.step == nil && $0.isReport != true }
     }
 
     func dismissBillingRejection(for visit: Visit) {
-        outbox.rejected.removeAll { $0.visitId == visit.id && $0.step == nil }
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.step == nil && $0.isReport != true }
         saveOutbox()
     }
 
@@ -237,9 +241,11 @@ final class VisitsModel {
         return billing.locked ? "\(total) · verrechnet" : total
     }
 
-    /// Ob der Einsatz abgeschlossen werden kann: Es gibt eine Abrechnung und keinen offenen Widerspruch.
+    /// Ob der Einsatz abgeschlossen werden kann: Es gibt Bericht und Abrechnung und keinen offenen
+    /// Widerspruch.
     func canComplete(_ visit: Visit) -> Bool {
-        billingFacts(for: visit) != nil && billingConflict(for: visit) == nil
+        billingFacts(for: visit) != nil && billingConflict(for: visit) == nil && reportFacts(for: visit) != nil
+            && reportConflict(for: visit) == nil
     }
 
     /// Speichert die Abrechnung und schickt sie, sobald es geht.
@@ -253,6 +259,7 @@ final class VisitsModel {
     /// So kommt beim CRM zuerst die Abrechnung an, und beim Abschluss entsteht die Rechnung.
     func complete(_ facts: BillingFacts, for visit: Visit, using client: Client?) async {
         guard nextSteps(for: visit).contains(.completed), billingConflict(for: visit) == nil,
+            reportFacts(for: visit) != nil, reportConflict(for: visit) == nil,
             enqueueBilling(facts, for: visit)
         else { return }
         outbox.rejected.removeAll { $0.visitId == visit.id && $0.step != nil }
@@ -280,15 +287,16 @@ final class VisitsModel {
         return true
     }
 
-    /// Kommt die Abrechnung nicht an, wartet auch der Abschluss dahinter: Ohne die Abrechnung aus der
-    /// App würde das CRM mit einer anderen verrechnen. Der Techniker klärt und schließt dann neu ab.
-    private func holdBackCompletion(of visitId: String) {
+    /// Kommt Abrechnung oder Bericht nicht an, wartet auch der Abschluss dahinter: Ohne die Abrechnung
+    /// aus der App würde das CRM mit einer anderen verrechnen, ohne den Bericht nähme es den Abschluss
+    /// nicht an. Der Techniker klärt und schließt dann neu ab.
+    private func holdBackCompletion(of visitId: String, until what: String = "die Abrechnung") {
         guard outbox.pending.contains(where: { $0.visitId == visitId && $0.step == .completed }) else { return }
         outbox.pending.removeAll { $0.visitId == visitId && $0.step == .completed }
         outbox.rejected.append(
             Rejection(
                 visitId: visitId, step: .completed,
-                message: "Der Abschluss wartet: Erst die Abrechnung klären, dann noch einmal abschließen."))
+                message: "Der Abschluss wartet: Erst \(what) klären, dann noch einmal abschließen."))
     }
 
     /// Widerspruch: Die Abrechnung aus der App gilt trotzdem und ersetzt die des Büros.
@@ -309,6 +317,84 @@ final class VisitsModel {
         saveOutbox()
     }
 
+    // MARK: Bericht
+
+    /// Auswahl und Textbausteine aus dem CRM, auch ohne Netz.
+    var reportCatalog: ReportCatalog {
+        snapshot?.reportCatalog ?? .empty
+    }
+
+    /// Bericht aus der App, der noch zum CRM muss.
+    func pendingVisitReport(for visit: Visit) -> PendingVisitReport? {
+        outbox.pending.last { $0.visitId == visit.id && $0.visitReport != nil }?.visitReport
+    }
+
+    /// Das Büro hat den Bericht geändert, bevor der aus der App angekommen ist.
+    func reportConflict(for visit: Visit) -> ReportConflict? {
+        outbox.reportConflicts.last { $0.visitId == visit.id }
+    }
+
+    /// Warum das CRM den Bericht abgelehnt hat.
+    func reportRejection(for visit: Visit) -> Rejection? {
+        outbox.rejected.last { $0.visitId == visit.id && $0.isReport == true }
+    }
+
+    func dismissReportRejection(for visit: Visit) {
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.isReport == true }
+        saveOutbox()
+    }
+
+    /// Was der Techniker beim Öffnen des Berichts sieht: das Wartende, sonst den Stand im CRM.
+    func reportFacts(for visit: Visit) -> ReportFacts? {
+        pendingVisitReport(for: visit)?.facts ?? reportConflict(for: visit)?.mine ?? self.visit(withId: visit.id)?.report
+            ?? visit.report
+    }
+
+    /// „Fett · Behoben“, mit „wird gesendet“, solange der Bericht wartet.
+    func reportText(for visit: Visit) -> String? {
+        if let pending = pendingVisitReport(for: visit) {
+            return "\(pending.facts.summary) · wird gesendet"
+        }
+        return reportFacts(for: visit)?.summary
+    }
+
+    /// Speichert den Bericht und schickt ihn, sobald es geht. Ein noch wartender Bericht des Einsatzes
+    /// wird ersetzt und behält seinen Platz und den Stand des CRM, auf dem er beruht.
+    func recordReport(_ facts: ReportFacts, for visit: Visit, using client: Client?) async {
+        let current = self.visit(withId: visit.id) ?? visit
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.isReport == true }
+        outbox.reportConflicts.removeAll { $0.visitId == visit.id }
+        if let index = outbox.pending.lastIndex(where: { $0.visitId == visit.id && $0.visitReport != nil }) {
+            outbox.pending[index].visitReport?.facts = facts
+            outbox.pending[index].at = now()
+        } else {
+            outbox.pending.append(
+                PendingReport(
+                    id: UUID(), visitId: visit.id,
+                    visitReport: PendingVisitReport(facts: facts, base: current.report), at: now()))
+        }
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Widerspruch: Der Bericht aus der App gilt trotzdem und ersetzt den des Büros.
+    func keepMyReport(for visit: Visit, using client: Client?) async {
+        guard let conflict = reportConflict(for: visit) else { return }
+        outbox.reportConflicts.removeAll { $0.visitId == visit.id }
+        outbox.pending.append(
+            PendingReport(
+                id: UUID(), visitId: visit.id,
+                visitReport: PendingVisitReport(facts: conflict.mine, base: conflict.office), at: now()))
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Widerspruch: Der Bericht des Büros gilt, der aus der App wird verworfen.
+    func takeOfficeReport(for visit: Visit) {
+        outbox.reportConflicts.removeAll { $0.visitId == visit.id }
+        saveOutbox()
+    }
+
     // MARK: Ausgang
 
     /// Schickt Wartendes der Reihe nach. Ohne Netz bleibt es liegen; Abgelehntes wandert zu den
@@ -321,6 +407,8 @@ final class VisitsModel {
             let delivery: Delivery
             if let billing = next.billing {
                 delivery = await deliver(billing, of: next, using: client)
+            } else if let visitReport = next.visitReport {
+                delivery = await deliver(visitReport, of: next, using: client)
             } else {
                 delivery = await deliver(next, using: client)
             }
@@ -340,11 +428,28 @@ final class VisitsModel {
                 }
                 updateVisit(next.visitId) { $0.billing = office }
                 holdBackCompletion(of: next.visitId)
+            case .reported(let recorded):
+                if let recorded {
+                    updateVisit(next.visitId) { $0.report = recorded }
+                }
+                outbox.pending.removeFirst()
+            case .reportConflict(let office):
+                outbox.pending.removeFirst()
+                if let mine = next.visitReport?.facts {
+                    outbox.reportConflicts.append(ReportConflict(visitId: next.visitId, mine: mine, office: office))
+                }
+                updateVisit(next.visitId) { $0.report = office }
+                holdBackCompletion(of: next.visitId, until: "den Bericht")
             case .rejected(let message):
                 outbox.pending.removeFirst()
-                outbox.rejected.append(Rejection(visitId: next.visitId, step: next.step, message: message))
+                let isReport = next.visitReport != nil
+                outbox.rejected.append(
+                    Rejection(
+                        visitId: next.visitId, step: next.step, message: message, isReport: isReport ? true : nil))
                 if next.billing != nil {
                     holdBackCompletion(of: next.visitId)
+                } else if isReport {
+                    holdBackCompletion(of: next.visitId, until: "den Bericht")
                 }
             case .later:
                 return
@@ -357,6 +462,8 @@ final class VisitsModel {
         case delivered(Visit?)
         case billed(RecordedBilling?)
         case conflict(RecordedBilling?)
+        case reported(ReportFacts?)
+        case reportConflict(ReportFacts?)
         case rejected(String)
         case later
     }
@@ -383,7 +490,7 @@ final class VisitsModel {
             case .conflict:
                 if report.step == .completed {
                     return .rejected(
-                        "Das CRM nimmt den Abschluss nicht an: Die Abrechnung fehlt, der Einsatz ist abgesagt oder der Auftrag storniert.")
+                        "Das CRM nimmt den Abschluss nicht an: Bericht oder Abrechnung fehlen, der Einsatz ist abgesagt oder der Auftrag storniert.")
                 }
                 return .rejected(
                     "Das CRM nimmt die Meldung nicht an: Der Einsatz ist abgesagt, der Auftrag storniert oder der Einsatz schon weiter.")
@@ -464,6 +571,70 @@ final class VisitsModel {
         }
         return .rejected(
             "Das CRM nimmt die Abrechnung nicht an: Der Einsatz ist abgesagt, der Auftrag abgeschlossen oder es gilt keine Preisliste.")
+    }
+
+    /// Wie bei der Abrechnung: erst mit dem Stand im CRM abgleichen, dann mit dessen Version senden;
+    /// ändert sich dazwischen etwas (409), beginnt der Abgleich einmal von vorn.
+    private func deliver(_ pending: PendingVisitReport, of item: PendingReport, using client: Client) async
+        -> Delivery
+    {
+        for _ in 0..<2 {
+            let current: Components.Schemas.VisitReport
+            do {
+                switch try await client.getVisitReport(path: .init(visitId: item.visitId)) {
+                case .ok(let ok):
+                    current = try ok.body.json
+                case .forbidden:
+                    return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+                case .notFound:
+                    return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
+                case .badRequest:
+                    return .rejected("Das CRM nimmt den Bericht nicht an.")
+                case .unauthorized, .undocumented:
+                    return .later
+                }
+            } catch {
+                return .later
+            }
+            let office = ReportFacts(current)
+            guard office == pending.base else { return .reportConflict(office) }
+            guard let side = Components.Schemas.ReportSide(rawValue: pending.facts.side.rawValue),
+                let result = Components.Schemas.ReportResult(rawValue: pending.facts.result.rawValue)
+            else {
+                return .rejected("Diese Angaben kennt das CRM nicht.")
+            }
+            let facts = pending.facts
+            let input = Components.Schemas.VisitReportInput(
+                side: side,
+                symptoms: facts.symptoms,
+                causes: facts.causes,
+                causeNote: facts.causeNote,
+                methods: facts.methods,
+                measures: facts.measures,
+                result: result,
+                resultNote: facts.resultNote,
+                version: current.version
+            )
+            do {
+                switch try await client.recordVisitReport(path: .init(visitId: item.visitId), body: .json(input)) {
+                case .ok(let ok):
+                    return .reported((try? ok.body.json).flatMap { ReportFacts($0) })
+                case .conflict:
+                    continue
+                case .badRequest:
+                    return .rejected("Das CRM nimmt den Bericht nicht an. Bitte Ursache, Maßnahmen und Ergebnis prüfen.")
+                case .forbidden:
+                    return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+                case .notFound:
+                    return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
+                case .unauthorized, .undocumented:
+                    return .later
+                }
+            } catch {
+                return .later
+            }
+        }
+        return .rejected("Das CRM nimmt den Bericht nicht an: Der Einsatz ist abgesagt oder der Auftrag storniert.")
     }
 
     private func replace(_ visit: Visit) {
