@@ -122,7 +122,8 @@ services:
     build: images/routing
     restart: unless-stopped
     healthcheck:
-      test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/5000']
+      # Lauscht osrm-routed auf Port 5000 (hex 1388)? Braucht nur sh und grep, kein curl im Image.
+      test: ['CMD-SHELL', "grep -q ':1388 00000000:0000 0A' /proc/net/tcp /proc/net/tcp6"]
       interval: 10s
       timeout: 5s
       retries: 30

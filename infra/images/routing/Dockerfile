@@ -4,7 +4,7 @@
 # Neuer Kartenstand: EXTRACT ändern (JJMMTT). Geofabrik hält den Stand vom Monatsersten einige
 # Monate und den vom 1. Jänner jahrelang vor.
 
-ARG OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v26.10.0
+ARG OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:26.10.0
 
 FROM alpine:3.22 AS download
 ARG EXTRACT=261201
