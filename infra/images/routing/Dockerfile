@@ -7,11 +7,13 @@
 # Neueste Version mit veröffentlichtem Image; für die Monatsversionen 26.x fand die CI keines.
 ARG OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v6.0.0
 
-FROM alpine:3.22 AS download
+FROM debian:trixie-slim AS download
 ARG EXTRACT=261201
 # Nur für den Stack-Test: Ausschnitt „West,Süd,Ost,Nord“, damit das Vorrechnen Sekunden dauert.
 ARG BBOX=
-RUN apk add --no-cache curl osmium-tool
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl osmium-tool \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/osm
 # Gibt es den Stand nicht mehr, nimmt das Image den aktuellen; die Prüfsumme gilt für beide.
 RUN base="https://download.geofabrik.de/europe" \
