@@ -87,9 +87,10 @@ Neuer Kartenstand: In einem PR `EXTRACT` in `images/routing/Dockerfile` auf eine
 
 ## Datensicherung
 
-Die VM wird als Snapshot gesichert, die Datenbank zusätzlich vom Team mit Restic ([ADR 0003](../docs/adr/0003-betrieb-exoscale-docker-compose.md)). Wichtig sind zwei Volumes:
+Die VM wird als Snapshot gesichert, die Datenbank zusätzlich vom Team mit Restic ([ADR 0003](../docs/adr/0003-betrieb-exoscale-docker-compose.md)). Wichtig sind drei Volumes:
 
 - `postgres-data`: alle Daten. Für Restic eignet sich ein Dump: `docker compose exec -T postgres pg_dumpall -U postgres`.
+- `media`: die Originale der Fotos, Belege für Schadensberichte. Restic sichert das Volume als Dateien; die Originale ändern sich nie, neue kommen dazu.
 - `caddy-data`: die interne Zertifizierungsstelle. Geht sie verloren, muss ein neues Stammzertifikat an alle Geräte.
 
 ## Regeln

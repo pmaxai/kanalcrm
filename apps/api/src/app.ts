@@ -12,6 +12,7 @@ import { registerVatRoutes } from './vat/routes.js';
 import { registerInsurerRoutes } from './insurers/routes.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerPaymentRoutes } from './payments/routes.js';
+import { MAX_MEDIA_BYTES, registerMediaRoutes } from './media/routes.js';
 import { registerReportRoutes } from './reports/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
 import { registerMailTemplateRoutes } from './mail/template-routes.js';
@@ -68,6 +69,8 @@ export interface AppDependencies {
   mail?: MailSettings;
   /** Routing service for the distance of visits (ADR 0021); off when not set */
   router?: Router;
+  /** Directory for the originals of photos; without it uploads answer 503 */
+  mediaDir?: string;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -85,6 +88,13 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     // Only Caddy in the private network talks to the API.
     trustProxy: true,
   });
+
+  // Originals of photos come as they are; the route checks size and checksum.
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: MAX_MEDIA_BYTES },
+    (_request, body, done) => done(null, body),
+  );
 
   app.decorateRequest('identity', null);
   app.decorateRequest('currentUser', null);
@@ -177,6 +187,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerVisitProgressRoutes(app, { db: deps.db, clock, mail });
   registerBillingRoutes(app, { db: deps.db });
   registerReportRoutes(app, { db: deps.db });
+  registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });

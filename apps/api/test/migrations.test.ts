@@ -44,6 +44,7 @@ describe('database migrations', () => {
       '0027_start_sites',
       '0028_visit_routes',
       '0029_visit_reports',
+      '0030_media_assets',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

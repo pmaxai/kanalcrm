@@ -64,25 +64,33 @@ final class VisitsModel {
     /// Statusmeldungen, Abrechnungen und Berichte, die noch zum CRM müssen, abgelehnte und Widersprüche.
     private(set) var outbox: Outbox
 
+    /// Fotos, die die App aufgenommen hat, mit Stand des Hochladens.
+    private(set) var photos: [LocalPhoto]
+
     private let cache: any VisitCache
     private let outboxStore: any OutboxStore
+    private let photoStore: (any PhotoStore)?
     private let now: () -> Date
     @ObservationIgnored private var isSending = false
+    @ObservationIgnored private var isUploading = false
 
     init(
         cache: any VisitCache,
         outbox: any OutboxStore,
+        photos: (any PhotoStore)? = nil,
         now: @escaping () -> Date = { Date() }
     ) {
         self.cache = cache
         self.outboxStore = outbox
+        self.photoStore = photos
         self.now = now
         snapshot = cache.load()
         self.outbox = outbox.load()
+        self.photos = photos?.load() ?? []
     }
 
     static func live() -> VisitsModel {
-        VisitsModel(cache: FileVisitCache.live, outbox: FileOutboxStore.live)
+        VisitsModel(cache: FileVisitCache.live, outbox: FileOutboxStore.live, photos: FilePhotoStore.live)
     }
 
     /// Der Einsatz mit dem letzten Stand aus dem CRM.
@@ -110,6 +118,7 @@ final class VisitsModel {
     func refresh(using client: Client?) async {
         guard let client, !isLoading else { return }
         await sendPending(using: client)
+        await uploadPhotos(using: client)
         isLoading = true
         defer { isLoading = false }
         let range = Self.range(around: now())
@@ -125,6 +134,7 @@ final class VisitsModel {
                 snapshot = fresh
                 problem = nil
                 try? cache.save(fresh)
+                prunePhotos()
             case .forbidden:
                 problem = "Dein Konto ist für die App nicht freigeschaltet. Das Büro vergibt die Rolle Techniker."
             case .unauthorized:
@@ -393,6 +403,195 @@ final class VisitsModel {
     func takeOfficeReport(for visit: Visit) {
         outbox.reportConflicts.removeAll { $0.visitId == visit.id }
         saveOutbox()
+    }
+
+    // MARK: Fotos
+
+    /// Fotos der App zu diesem Einsatz, in der Reihenfolge der Aufnahme.
+    func photos(for visit: Visit) -> [LocalPhoto] {
+        photos.filter { $0.visitId == visit.id }
+    }
+
+    /// Das Original auf dem iPhone, für die Vorschau.
+    func original(of photo: LocalPhoto) -> Data? {
+        photoStore?.original(id: photo.id)
+    }
+
+    /// Fotos, die noch nicht vollständig beim CRM sind.
+    var pendingPhotoCount: Int {
+        photos.filter(\.isPending).count
+    }
+
+    /// Für welche Abschnitte es noch kein Foto gibt, weder auf dem iPhone noch im CRM.
+    func missingPhotoPhases(for visit: Visit) -> [PhotoPhase] {
+        let current = self.visit(withId: visit.id) ?? visit
+        let taken = Set(photos(for: visit).filter { $0.state != .rejected }.map(\.phase))
+            .union((current.serverPhotos ?? []).map(\.phase))
+        return PhotoPhase.allCases.filter { !taken.contains($0) }
+    }
+
+    /// „2 vorher, 1 nachher · 1 wird hochgeladen“
+    func photoText(for visit: Visit) -> String? {
+        let current = self.visit(withId: visit.id) ?? visit
+        let mine = photos(for: visit).filter { $0.state != .rejected }
+        let known = Set(mine.map { $0.id.uuidString.lowercased() })
+        let others = (current.serverPhotos ?? []).filter { !known.contains($0.id.lowercased()) }
+        let counts = PhotoPhase.allCases.compactMap { phase -> String? in
+            let count = mine.filter { $0.phase == phase }.count + others.filter { $0.phase == phase }.count
+            return count == 0 ? nil : "\(count) \(phase.label.lowercased())"
+        }
+        guard !counts.isEmpty else { return nil }
+        let waiting = mine.filter(\.isPending).count
+        let text = counts.joined(separator: ", ")
+        return waiting == 0 ? text : "\(text) · \(waiting) wird hochgeladen"
+    }
+
+    /// Legt das Original ab, bildet die Prüfsumme und lädt hoch, sobald es geht. Ohne Ablage auf dem
+    /// iPhone wird nichts aufgenommen, denn ohne Original gäbe es keinen Beleg.
+    func addPhoto(_ data: Data, phase: PhotoPhase, for visit: Visit, using client: Client?) async {
+        guard let photoStore else { return }
+        let photo = LocalPhoto(
+            id: UUID(), visitId: visit.id, phase: phase, sha256: LocalPhoto.checksum(of: data),
+            sizeBytes: data.count, capturedAt: now(), device: DeviceName.current, state: .waiting)
+        do {
+            try photoStore.writeOriginal(data, id: photo.id)
+        } catch {
+            return
+        }
+        photos.append(photo)
+        savePhotos()
+        await uploadPhotos(using: client)
+    }
+
+    func dismissPhotoRejection(_ photo: LocalPhoto) {
+        photos.removeAll { $0.id == photo.id && $0.state == .rejected }
+        photoStore?.removeOriginal(id: photo.id)
+        savePhotos()
+    }
+
+    /// Meldet Fotos an und lädt die Originale hoch, eines nach dem anderen. Ohne Netz bleibt alles
+    /// liegen; was das CRM ablehnt, bekommt einen Grund.
+    func uploadPhotos(using client: Client?) async {
+        guard let client, let photoStore, !isUploading else { return }
+        isUploading = true
+        defer { isUploading = false }
+        for photo in photos where photo.isPending {
+            var current = photo
+            if current.state == .waiting {
+                switch await register(current, using: client) {
+                case .done:
+                    current.state = .registered
+                case .rejected(let message):
+                    current.state = .rejected
+                    current.message = message
+                case .later:
+                    return
+                }
+                update(current)
+            }
+            guard current.state == .registered else { continue }
+            guard let data = photoStore.original(id: current.id) else {
+                current.state = .rejected
+                current.message = "Das Original fehlt auf diesem iPhone."
+                update(current)
+                continue
+            }
+            switch await upload(current, data: data, using: client) {
+            case .done:
+                current.state = .uploaded
+                current.message = nil
+            case .rejected(let message):
+                current.state = .rejected
+                current.message = message
+            case .later:
+                return
+            }
+            update(current)
+        }
+    }
+
+    private enum PhotoDelivery {
+        case done
+        case rejected(String)
+        case later
+    }
+
+    private func register(_ photo: LocalPhoto, using client: Client) async -> PhotoDelivery {
+        guard let kind = Components.Schemas.MediaKind(rawValue: "photo"),
+            let type = Components.Schemas.MediaContentType(rawValue: "image/jpeg"),
+            let phase = Components.Schemas.MediaPhase(rawValue: photo.phase.rawValue)
+        else { return .rejected("Dieses Foto kennt das CRM nicht.") }
+        let input = Components.Schemas.MediaInput(
+            id: photo.id.uuidString.lowercased(),
+            kind: kind,
+            phase: phase,
+            sha256: photo.sha256,
+            contentType: type,
+            sizeBytes: photo.sizeBytes,
+            capturedAt: photo.capturedAt,
+            device: photo.device
+        )
+        do {
+            switch try await client.registerMedia(path: .init(visitId: photo.visitId), body: .json(input)) {
+            case .ok, .created:
+                return .done
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
+            case .conflict:
+                return .rejected("Das CRM nimmt keine Fotos mehr an: Der Einsatz ist abgesagt oder der Auftrag storniert.")
+            case .badRequest:
+                return .rejected("Das CRM nimmt das Foto nicht an.")
+            case .unauthorized, .undocumented:
+                return .later
+            }
+        } catch {
+            return .later
+        }
+    }
+
+    private func upload(_ photo: LocalPhoto, data: Data, using client: Client) async -> PhotoDelivery {
+        do {
+            switch try await client.uploadMediaContent(
+                path: .init(mediaId: photo.id.uuidString.lowercased()), body: .binary(HTTPBody(data)))
+            {
+            case .ok:
+                return .done
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Das CRM kennt dieses Foto nicht mehr.")
+            case .unauthorized, .undocumented:
+                return .later
+            default:
+                return .rejected("Das CRM hat das Foto nicht angenommen: Die Prüfsumme stimmt nicht.")
+            }
+        } catch {
+            return .later
+        }
+    }
+
+    private func update(_ photo: LocalPhoto) {
+        guard let index = photos.firstIndex(where: { $0.id == photo.id }) else { return }
+        photos[index] = photo
+        savePhotos()
+    }
+
+    /// Originale bleiben für die Vorschau, solange der Einsatz in der Liste steht; danach nur, was
+    /// noch nicht beim CRM ist.
+    private func prunePhotos() {
+        let shown = Set(snapshot?.visits.map(\.id) ?? [])
+        let gone = photos.filter { !shown.contains($0.visitId) && !$0.isPending }
+        guard !gone.isEmpty else { return }
+        for photo in gone { photoStore?.removeOriginal(id: photo.id) }
+        let ids = Set(gone.map(\.id))
+        photos.removeAll { ids.contains($0.id) }
+        savePhotos()
+    }
+
+    private func savePhotos() {
+        try? photoStore?.save(photos)
     }
 
     // MARK: Ausgang

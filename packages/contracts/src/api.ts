@@ -970,6 +970,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fotos eines Einsatzes
+         * @description Angemeldete und hochgeladene Fotos, ohne entfernte, in der Reihenfolge der Aufnahme.
+         *     Techniker nur für Einsätze, zu deren Besetzung sie gehören.
+         */
+        get: operations["listVisitMedia"];
+        put?: never;
+        /**
+         * Foto anmelden
+         * @description Meldet ein Foto mit der Prüfsumme an, die beim Aufnehmen am iPhone entstanden ist; die Datei
+         *     folgt mit `PUT /media/{mediaId}/content`. Die Kennung vergibt die App, damit sie nach einem
+         *     Funkloch gefahrlos noch einmal anmelden kann: dieselben Angaben ergeben 200, andere 409. 409
+         *     auch bei abgesagtem Einsatz und storniertem Auftrag. Nur Techniker der Besetzung.
+         */
+        post: operations["registerMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{mediaId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Original eines Fotos
+         * @description Die unveränderte Datei. 404, solange sie nicht hochgeladen ist oder wenn das Foto entfernt
+         *     wurde. Techniker nur für Einsätze ihrer Besetzung.
+         */
+        get: operations["getMediaContent"];
+        /**
+         * Original eines Fotos hochladen
+         * @description Die Datei, so wie sie beim Aufnehmen entstanden ist, höchstens 30 MB. Der Server prüft Größe
+         *     und Prüfsumme (SHA-256) gegen die Anmeldung, legt das Original unverändert ab und setzt einen
+         *     eigenen Zeitstempel. Passt etwas nicht, 422 und nichts wird abgelegt. Ein zweites Hochladen
+         *     derselben Datei ergibt 200 ohne Änderung. Nur Techniker der Besetzung.
+         */
+        put: operations["uploadMediaContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{mediaId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Foto entfernen
+         * @description Entfernt ein Foto mit Grund aus Einsatz und Berichten; Original und Angaben bleiben für den
+         *     Nachweis erhalten, der Grund steht im Audit-Log. Dispatcher, Techniker der Besetzung.
+         */
+        post: operations["removeMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}/invoice": {
         parameters: {
             query?: never;
@@ -2110,6 +2187,74 @@ export interface components {
              * @description Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
              */
             archivedAt?: string;
+        };
+        /**
+         * @description `before` vor der Arbeit, `after` danach.
+         * @enum {string}
+         */
+        MediaPhase: "before" | "after";
+        /**
+         * @description Art der Aufnahme; Videos kommen später dazu.
+         * @enum {string}
+         */
+        MediaKind: "photo";
+        /**
+         * @description Dateiformat des Originals.
+         * @enum {string}
+         */
+        MediaContentType: "image/jpeg";
+        MediaInput: {
+            /**
+             * Format: uuid
+             * @description Von der App vergeben.
+             */
+            id: string;
+            kind: components["schemas"]["MediaKind"];
+            phase: components["schemas"]["MediaPhase"];
+            /** @description Prüfsumme des Originals, beim Aufnehmen am iPhone gebildet, kleingeschrieben. */
+            sha256: string;
+            contentType: components["schemas"]["MediaContentType"];
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description Aufnahmezeitpunkt laut iPhone.
+             */
+            capturedAt: string;
+            /** @description Gerät, z. B. „iPhone17,1 · iOS 26.2“. */
+            device: string;
+        };
+        /** @description Ein Foto eines Einsatzes mit Prüfsumme des Originals. */
+        MediaAsset: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            kind: components["schemas"]["MediaKind"];
+            phase: components["schemas"]["MediaPhase"];
+            sha256: string;
+            contentType: string;
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description Aufnahmezeitpunkt laut iPhone.
+             */
+            capturedAt: string;
+            capturedBy: components["schemas"]["TechnicianRef"];
+            device: string;
+            /** @description Ob das Original mit stimmender Prüfsumme abgelegt ist. */
+            uploaded: boolean;
+            /**
+             * Format: date-time
+             * @description Zeitstempel des Servers beim Ablegen (UTC); fehlt, solange die Datei fehlt.
+             */
+            receivedAt?: string;
+        };
+        MediaList: {
+            items: components["schemas"]["MediaAsset"][];
+        };
+        MediaRemoval: {
+            /** @description Warum das Foto entfernt wird. */
+            reason: string;
         };
         /**
          * @description Wo der Schaden liegt; `inside` innen, `outside` außen, `both` innen und außen.
@@ -3666,6 +3811,8 @@ export interface components {
             prices?: components["schemas"]["VisitPrices"];
             billing?: components["schemas"]["MyVisitBilling"];
             report?: components["schemas"]["VisitReport"];
+            /** @description Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte. */
+            media?: components["schemas"]["MediaAsset"][];
             /**
              * @description Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
              *     Abrechnung; fehlt ohne solchen Einsatz.
@@ -3819,10 +3966,21 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Die Daten passen nicht zur Anmeldung, z. B. eine andere Prüfsumme. */
+        Unprocessable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /** @description Kennung des Teams. */
         TeamId: string;
+        /** @description Kennung des Fotos, von der App vergeben. */
+        MediaId: string;
         /** @description Kennung des Einsatzes. */
         VisitId: string;
         /** @description Kennung des Auftrags im CRM. */
@@ -5568,6 +5726,163 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listVisitMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Fotos. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    registerMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaInput"];
+            };
+        };
+        responses: {
+            /** @description Schon mit denselben Angaben angemeldet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+            /** @description Angemeldet; die Datei fehlt noch. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getMediaContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Fotos, von der App vergeben. */
+                mediaId: components["parameters"]["MediaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Datei. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadMediaContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Fotos, von der App vergeben. */
+                mediaId: components["parameters"]["MediaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Abgelegt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    removeMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Fotos, von der App vergeben. */
+                mediaId: components["parameters"]["MediaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaRemoval"];
+            };
+        };
+        responses: {
+            /** @description Entfernt. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createVisitInvoice: {

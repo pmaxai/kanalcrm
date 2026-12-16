@@ -580,6 +580,29 @@ export interface VisitReportTable {
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** Photo of a visit: the original lies in the media directory under its id. */
+export interface MediaAssetTable {
+  id: string;
+  visit_id: string;
+  /** 'photo' */
+  kind: string;
+  /** 'before' | 'after' */
+  phase: string;
+  sha256: string;
+  content_type: string;
+  size_bytes: number;
+  /** Time on the phone when the photo was taken */
+  captured_at: Date;
+  captured_by: string;
+  device: string;
+  /** Server time when the original was stored with a matching checksum */
+  received_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  removed_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  removed_by: ColumnType<string | null, string | null | undefined, string | null>;
+  removal_reason: ColumnType<string | null, string | null | undefined, string | null>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+}
+
 /** Choices and text snippets for reports, maintained by the admin; a single row. */
 export interface ReportCatalogTable {
   id: ColumnType<boolean, boolean | undefined, never>;
@@ -632,6 +655,7 @@ export interface Database {
   visit_custom_item: VisitCustomItemTable;
   visit_report: VisitReportTable;
   report_catalog: ReportCatalogTable;
+  media_asset: MediaAssetTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;
   legal_entity_site: LegalEntitySiteTable;

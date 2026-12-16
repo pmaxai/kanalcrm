@@ -778,3 +778,24 @@ h2 {
 .billing-table .subtotal td {
   font-weight: 600;
 }
+
+/* Fotos eines Einsatzes: kleine Vorschau, ein Klick zeigt das Original. */
+.photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.photos li {
+  width: 12rem;
+}
+
+.photo {
+  display: block;
+  width: 100%;
+  height: 9rem;
+  object-fit: cover;
+  border-radius: 4px;
+}

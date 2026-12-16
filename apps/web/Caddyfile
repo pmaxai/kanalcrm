@@ -11,7 +11,8 @@
 	root * /srv
 
 	# Nur eigene Skripte, Styles und Verbindungen, keine Rahmen und keine fremden Quellen (ADR 0013).
-	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+	# Bilder auch als blob:, weil Fotos mit Anmeldung geladen und dann lokal angezeigt werden.
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
 	# Dateinamen mit Inhalts-Hash dürfen lange im Cache bleiben. Fehlt eine, ist das ein 404.
 	handle /assets/* {

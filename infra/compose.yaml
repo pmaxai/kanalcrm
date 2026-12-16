@@ -87,6 +87,9 @@ services:
       # Nur das Postfach: Ob der Versand eingerichtet ist. Die Zugangsdaten bekommt nur der Worker.
       MAIL_SENDER: ${MAIL_SENDER:-}
       ROUTING_URL: http://routing:5000
+    volumes:
+      # Originale der Fotos, unverändert und nur von der API beschrieben.
+      - media:/data/media
     depends_on:
       postgres:
         condition: service_healthy
@@ -191,3 +194,4 @@ volumes:
   caddy-config:
   postgres-data:
   address-register:
+  media:

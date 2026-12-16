@@ -12,6 +12,8 @@ struct VisitDetailView: View {
     @State private var sheet: Sheet?
     /// Beim Abschließen ohne Bericht: Nach dem Bericht geht es mit der Abrechnung weiter.
     @State private var billingAfterReport = false
+    /// Beim Abschließen fehlen Fotos vorher oder nachher: nachfragen, dann trotzdem abschließen.
+    @State private var missingPhotos: [PhotoPhase] = []
 
     /// Bericht oder Abrechnung öffnen sich zum Erfassen oder zum Abschließen.
     private enum Sheet: String, Identifiable {
@@ -36,6 +38,7 @@ struct VisitDetailView: View {
         Form {
             statusSection
             reportSection
+            PhotosSection(visit: visit, model: model)
             billingSection
 
             Section("Termin") {
@@ -98,6 +101,21 @@ struct VisitDetailView: View {
         }
         .navigationTitle(visit.jobNumber)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Fotos fehlen",
+            isPresented: Binding(get: { !missingPhotos.isEmpty }, set: { if !$0 { missingPhotos = [] } }),
+            titleVisibility: .visible
+        ) {
+            Button("Trotzdem abschließen") {
+                missingPhotos = []
+                startCompleting()
+            }
+            Button("Erst fotografieren", role: .cancel) {
+                missingPhotos = []
+            }
+        } message: {
+            Text(missingPhotosText)
+        }
         .sheet(
             item: $sheet,
             onDismiss: {
@@ -224,8 +242,12 @@ struct VisitDetailView: View {
             ForEach(model.nextSteps(for: visit)) { step in
                 Button {
                     if step == .completed {
-                        // Ohne Bericht nimmt das CRM keinen Abschluss an: zuerst der Bericht.
-                        sheet = model.reportFacts(for: visit) == nil ? .reportBeforeCompleting : .complete
+                        let missing = model.missingPhotoPhases(for: visit)
+                        if missing.isEmpty {
+                            startCompleting()
+                        } else {
+                            missingPhotos = missing
+                        }
                     } else {
                         report(step)
                     }
@@ -240,6 +262,17 @@ struct VisitDetailView: View {
                 }
             }
         }
+    }
+
+    /// Ohne Bericht nimmt das CRM keinen Abschluss an: zuerst der Bericht, dann die Abrechnung.
+    private func startCompleting() {
+        sheet = model.reportFacts(for: visit) == nil ? .reportBeforeCompleting : .complete
+    }
+
+    /// „Es fehlen Fotos vorher und nachher.“
+    private var missingPhotosText: String {
+        let phases = missingPhotos.map { $0.label.lowercased() }.joined(separator: " und ")
+        return "Es fehlen Fotos \(phases). Ohne sie ist der Schadensbericht schwächer."
     }
 
     /// Das Büro hat Bericht oder Abrechnung anders erfasst; erst klären, dann abschließen.

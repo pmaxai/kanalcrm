@@ -61,6 +61,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var billing: RecordedBilling?
     /// Bericht laut CRM; fehlt, solange keiner erfasst ist.
     var report: ReportFacts?
+    /// Fotos laut CRM, auch die anderer Techniker; fehlt bei älteren Servern und Ablagen.
+    var serverPhotos: [ServerPhoto]?
     /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt.
     var suggestedDistanceKm: Int?
     /// Kilometer laut Routendienst; fehlt bei älteren Servern und in älteren Ablagen.
@@ -137,6 +139,11 @@ extension Visit {
             prices: visit.prices.map { VisitPrices($0) },
             billing: visit.billing.map { RecordedBilling($0) },
             report: visit.report.flatMap { ReportFacts($0) },
+            serverPhotos: visit.media?.compactMap { media in
+                PhotoPhase(rawValue: media.phase.rawValue).map {
+                    ServerPhoto(id: media.id, phase: $0, uploaded: media.uploaded)
+                }
+            },
             suggestedDistanceKm: visit.suggestedDistanceKm,
             route: visit.route.map {
                 Route(

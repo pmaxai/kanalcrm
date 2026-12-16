@@ -52,6 +52,8 @@ export const queryKeys = {
   jobVisits: (id: string) => ['jobs', 'visits', id] as const,
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
   visitReport: (id: string) => ['visits', 'report', id] as const,
+  visitMedia: (id: string) => ['visits', 'media', id] as const,
+  mediaContent: (id: string) => ['media', 'content', id] as const,
   reportCatalog: ['report-catalog'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (jobId?: string, status?: string, open?: boolean) =>
@@ -757,6 +759,49 @@ export function useRecordReport(jobId: string, visitId: string) {
       queryClient.setQueryData(queryKeys.visitReport(visitId), report);
       void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
     },
+  });
+}
+
+export function useVisitMedia(visitId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.visitMedia(visitId),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/visits/{visitId}/media', { params: { path: { visitId } }, signal })),
+  });
+}
+
+/** Das Original mit Anmeldung laden; angezeigt wird es als blob:-Adresse. Originale ändern sich nie. */
+export function useMediaContent(mediaId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.mediaContent(mediaId),
+    enabled,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/media/{mediaId}/content', {
+          params: { path: { mediaId } },
+          parseAs: 'blob',
+          signal,
+        }),
+      ) as Blob,
+  });
+}
+
+export function useRemoveMedia(visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ mediaId, reason }: { mediaId: string; reason: string }) => {
+      const result = await api.POST('/media/{mediaId}/remove', {
+        params: { path: { mediaId } },
+        body: { reason },
+      });
+      if (!result.response.ok) unwrap(result);
+    },
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visitMedia(visitId) }),
   });
 }
 
