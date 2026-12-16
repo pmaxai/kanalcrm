@@ -18,17 +18,18 @@ WORKDIR /tmp/osm
 # Die CI legt die Karte aus ihrem Cache nach map/, weil Geofabrik langsam liefert; sonst ist map/ leer.
 COPY map/ cache/
 # Gibt es den Stand nicht mehr, nimmt das Image den aktuellen; die Prüfsumme gilt für beide.
+# Geofabrik lehnt Verbindungen zeitweise ab: deshalb auch dann wiederholen (--retry-connrefused).
 RUN base="https://download.geofabrik.de/europe" \
  && name="austria-$EXTRACT.osm.pbf" \
  && if [ -f "cache/$name" ]; then \
       echo "Karte $name aus dem Cache der CI" && mv "cache/$name" austria.osm.pbf; \
-    elif ! curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; then \
+    elif ! curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; then \
       name="austria-latest.osm.pbf" \
       && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
-      && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; \
+      && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; \
     fi \
  && rm -rf cache \
- && curl -fsSL --retry 3 "$base/$name.md5" | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
+ && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 "$base/$name.md5" | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
  && md5sum -c austria.osm.pbf.md5 \
  && mkdir /map \
  && if [ -n "$BBOX" ]; then \

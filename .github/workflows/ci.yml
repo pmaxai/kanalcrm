@@ -123,7 +123,7 @@ jobs:
       - name: Karte von Geofabrik laden
         if: steps.map-cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL --retry 3 -o "images/routing/map/$FILE" "https://download.geofabrik.de/europe/$FILE" ||
+          curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o "images/routing/map/$FILE" "https://download.geofabrik.de/europe/$FILE" ||
             rm -f "images/routing/map/$FILE"
         env:
           FILE: ${{ steps.map.outputs.file }}
