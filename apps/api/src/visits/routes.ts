@@ -1,3 +1,5 @@
+import { loadRoutes, refreshRoutes } from '../distances/visits.js';
+import type { Router } from '../distances/osrm.js';
 import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
@@ -145,6 +147,10 @@ async function loadVisits(
     db,
     visits.map((visit) => visit.id),
   );
+  const routes = await loadRoutes(
+    db,
+    visits.map((visit) => visit.id),
+  );
   const siteIds = [
     ...new Set(visits.map((visit) => visit.start_site_id).filter((id) => id !== null)),
   ];
@@ -176,6 +182,7 @@ async function loadVisits(
         notes: visit.notes,
         cancellationReason: visit.cancellation_reason,
         startSite: visit.start_site_id ? sites.get(visit.start_site_id) : undefined,
+        route: routes.get(visit.id),
         conflicts:
           visit.status === 'planned'
             ? await conflicts(db, {
@@ -290,6 +297,8 @@ function auditView(visit: Visit) {
   const {
     conflicts: _conflicts,
     progress: _progress,
+    // Calculated by the system from start point and property; not a change by a person.
+    route: _route,
     plannedEnd: _end,
     version: _version,
     createdAt: _created,
@@ -301,9 +310,24 @@ function auditView(visit: Visit) {
 
 export function registerVisitRoutes(
   app: FastifyInstance,
-  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings },
+  deps: { db: Kysely<Database>; clock: () => Date; mail: MailSettings; router?: Router },
 ): void {
-  const { db, clock, mail } = deps;
+  const { db, clock, mail, router } = deps;
+
+  /**
+   * Calculates the distance right away when the routing service answers; otherwise the worker
+   * does it later. Planning never fails because of the routing service.
+   */
+  async function withRoute(visit: Visit): Promise<Visit> {
+    if (!router) return visit;
+    try {
+      await refreshRoutes(db, router, { visitIds: [visit.id], now: clock() });
+    } catch {
+      return visit;
+    }
+    const route = (await loadRoutes(db, [visit.id])).get(visit.id);
+    return route ? { ...visit, route } : visit;
+  }
 
   app.get<{ Reply: Schedule | Problem }>(
     '/visits',
@@ -429,7 +453,7 @@ export function registerVisitRoutes(
         );
       }
       if ('invalid' in result) return sendInvalid(reply, result.invalid);
-      return reply.code(201).send(result);
+      return reply.code(201).send(await withRoute(result));
     },
   );
 
@@ -520,7 +544,7 @@ export function registerVisitRoutes(
         return sendProblem(reply, 409, 'Abgesagt', 'Abgesagte Einsätze lassen sich nicht ändern.');
       }
       if ('invalid' in result) return sendInvalid(reply, result.invalid);
-      return reply.send(result);
+      return reply.send(await withRoute(result));
     },
   );
 

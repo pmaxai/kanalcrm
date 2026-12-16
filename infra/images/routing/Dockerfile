@@ -1,0 +1,47 @@
+# Routendienst (OSRM) mit OpenStreetMap-Daten für Österreich (ODbL, © OpenStreetMap-Mitwirkende)
+# für die Kilometer zum Objekt (ADR 0021). Die CI lädt den Kartenstand beim Bauen von Geofabrik und
+# rechnet das Straßennetz für Autos vor; zur Laufzeit geht keine Verbindung nach außen.
+# Neuer Kartenstand: EXTRACT ändern (JJMMTT). Geofabrik hält den Stand vom Monatsersten einige
+# Monate und den vom 1. Jänner jahrelang vor.
+
+ARG OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v26.10.0
+
+FROM alpine:3.22 AS download
+ARG EXTRACT=261201
+# Nur für den Stack-Test: Ausschnitt „West,Süd,Ost,Nord“, damit das Vorrechnen Sekunden dauert.
+ARG BBOX=
+RUN apk add --no-cache curl osmium-tool
+WORKDIR /tmp/osm
+# Gibt es den Stand nicht mehr, nimmt das Image den aktuellen; die Prüfsumme gilt für beide.
+RUN base="https://download.geofabrik.de/europe" \
+ && { name="austria-$EXTRACT.osm.pbf" \
+      && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name" \
+      || { name="austria-latest.osm.pbf" \
+           && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
+           && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; }; } \
+ && curl -fsSL --retry 3 "$base/$name.md5" | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
+ && md5sum -c austria.osm.pbf.md5 \
+ && mkdir /map \
+ && if [ -n "$BBOX" ]; then \
+      osmium extract --bbox "$BBOX" --strategy complete_ways -o /map/austria.osm.pbf austria.osm.pbf; \
+    else \
+      mv austria.osm.pbf /map/austria.osm.pbf; \
+    fi \
+ && osmium fileinfo /map/austria.osm.pbf | head -n 20
+
+FROM ${OSRM_IMAGE} AS prepare
+COPY --from=download /map/austria.osm.pbf /map/austria.osm.pbf
+RUN osrm-extract -p /opt/car.lua /map/austria.osm.pbf \
+ && osrm-partition /map/austria.osrm \
+ && osrm-customize /map/austria.osrm \
+ && rm /map/austria.osm.pbf \
+ && ls -l /map
+
+FROM ${OSRM_IMAGE}
+LABEL org.opencontainers.image.source="https://github.com/pmaxai/kanalcrm" \
+      org.opencontainers.image.description="Routendienst für das KanalMax CRM (OSRM, © OpenStreetMap-Mitwirkende, ODbL)"
+COPY --from=prepare /map /map
+USER 65534
+EXPOSE 5000
+# --mmap: Die Karte bleibt in den Dateien, statt sie ganz in den Arbeitsspeicher zu laden.
+CMD ["osrm-routed", "--algorithm", "mld", "--mmap", "/map/austria.osrm"]

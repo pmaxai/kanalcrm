@@ -107,6 +107,8 @@ Wird ein künftiger Einsatz geplant, verschoben (Beginn oder Dauer) oder abgesag
 
 Der Worker lädt außerdem das Adressregister des BEV ([ADR 0020](../../docs/adr/0020-koordinaten-adressregister.md)): Einmal pro Stunde sieht er nach, ob unter `ADDRESS_REGISTER_DIR` ein neuer, vollständiger Stichtag liegt (`src/addresses/register.ts`), liest `ADRESSE.csv` und `STRASSE.csv` (`src/addresses/bev.ts`), rechnet die Koordinaten nach WGS84 um (`src/addresses/mgi.ts`) und schaltet nach dem Laden auf den neuen Bestand um. Danach sucht er die Lage aller Objekte, Firmensitze und Außenstellen neu (`refreshLocations`). Die API sucht beim Anlegen und Ändern sofort; `src/addresses/normalize.ts` macht Schreibweisen von Straßen vergleichbar.
 
+Die Kilometer der Einsätze rechnet der Routendienst ([ADR 0021](../../docs/adr/0021-routendienst-osrm.md)) unter `ROUTING_URL`; ohne den Wert bleibt die Berechnung aus. `src/distances/osrm.ts` fragt OSRM nur mit Koordinaten und rundet kaufmännisch auf ganze Kilometer, `src/distances/visits.ts` hält je Einsatz Kilometer und die Koordinaten, aus denen sie entstanden sind. Die API rechnet beim Planen und Ändern eines Einsatzes sofort, der Worker jede Runde, was fehlt oder veraltet ist (`refreshRoutes`); nach erfasster Abrechnung nicht mehr.
+
 Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails mit `FOR UPDATE SKIP LOCKED` (`src/mail/worker.ts`), hängt das PDF an und sendet über Microsoft Graph (`src/mail/graph.ts`). Vorübergehende Fehler wiederholt er nach 1, 2, 4, 8, 16, 32 und 60 Minuten, nach acht Versuchen ist die E-Mail fehlgeschlagen. Fehlertexte und Log enthalten nur Status und Fehlercode, nie Adressen oder Text.
 
 ## Mahnwesen
@@ -174,6 +176,7 @@ pnpm --filter @kanalcrm/api build      # Build nach dist/
 | `OIDC_AUDIENCE`                                | nein    | Standard `crm-api`                                                 |
 | `PORT`, `HOST`, `LOG_LEVEL`                    | nein    | Standard 3000, 0.0.0.0, info                                       |
 | `MAIL_SENDER`                                  | nein    | Büro-Postfach für den Mailversand; leer = keine E-Mails            |
+| `ROUTING_URL`                                  | nein    | Routendienst, z. B. `http://routing:5000`; leer = keine Kilometer  |
 
 Der Worker braucht die Datenbank wie die API, dazu:
 
@@ -184,3 +187,4 @@ Der Worker braucht die Datenbank wie die API, dazu:
 | `MAIL_LOGIN_URL`, `MAIL_GRAPH_URL`                       | nein              | Nur für Tests gegen eine Attrappe; Standard sind Microsofts Adressen |
 | `WORKER_POLL_SECONDS`, `LOG_LEVEL`                       | nein              | Standard 5 Sekunden, info                                            |
 | `ADDRESS_REGISTER_DIR`                                   | nein              | Stichtage des Adressregisters; Standard `/data/address-register`     |
+| `ROUTING_URL`                                            | nein              | Routendienst wie bei der API; leer = keine berechneten Kilometer     |

@@ -3,13 +3,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { loadRegister, refreshLocations } from './addresses/register.js';
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
 import { createDatabase } from './db/database.js';
+import { osrmRouter, RoutingUnavailable } from './distances/osrm.js';
+import { refreshRoutes } from './distances/visits.js';
 import { createGraphTransport } from './mail/graph.js';
 import { sendDueMails, type WorkerLog } from './mail/worker.js';
 
 /**
  * Worker: sends the queued mails over Microsoft 365, loads new releases of the BEV address
- * register and looks up the coordinates of properties, seats and branch offices (ADR 0020). Runs as a container of its own
- * from the API image and only connects outwards (ADR 0015). The healthcheck looks at the
+ * register, looks up the coordinates of properties, seats and branch offices (ADR 0020) and
+ * calculates the distance of visits with the routing service (ADR 0021). Runs as a container of
+ * its own from the API image and only connects outwards (ADR 0015). The healthcheck looks at the
  * heartbeat file, which a timer writes, so a long load of the register keeps it fresh.
  */
 export const HEARTBEAT_FILE = '/tmp/kanalcrm-worker.alive';
@@ -45,7 +48,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 log.info(
-  { mailSending: transport ? 'on' : 'off' },
+  { mailSending: transport ? 'on' : 'off', routing: config.routingUrl ? 'on' : 'off' },
   transport ? 'worker started' : 'worker started, mail sending is not set up (MAIL_SENDER empty)',
 );
 
@@ -66,6 +69,29 @@ async function maintainAddresses(): Promise<void> {
   if (looked > 0) log.info({ addresses: looked }, 'locations looked up');
 }
 
+const router = config.routingUrl ? osrmRouter(config.routingUrl, 5000) : undefined;
+/** After the routing service failed, the next try waits a minute, not just one round. */
+const ROUTING_RETRY_MS = 60 * 1000;
+let routingFailedAt = 0;
+
+async function maintainRoutes(): Promise<void> {
+  if (!router || Date.now() - routingFailedAt < ROUTING_RETRY_MS) return;
+  try {
+    const calculated = await refreshRoutes(db, router);
+    if (calculated > 0) log.info({ visits: calculated }, 'distances calculated');
+  } catch (error) {
+    routingFailedAt = Date.now();
+    // Only the kind of error: the coordinates belong to customers.
+    if (error instanceof RoutingUnavailable) {
+      log.warn({ error: { name: error.name, message: error.message } }, 'routing unavailable');
+    } else {
+      const { name } = error as Error;
+      const code = (error as { code?: unknown }).code;
+      log.error({ error: { name, code } }, 'distances not calculated');
+    }
+  }
+}
+
 while (!stop.signal.aborted) {
   try {
     await maintainAddresses();
@@ -77,6 +103,7 @@ while (!stop.signal.aborted) {
     // Next try in five minutes, not every round: a load is expensive.
     registerCheckedAt = Date.now() - REGISTER_CHECK_MS + 5 * 60 * 1000;
   }
+  await maintainRoutes();
   if (transport) {
     try {
       await sendDueMails(db, transport, log);

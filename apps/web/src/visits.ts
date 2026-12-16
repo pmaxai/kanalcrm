@@ -8,6 +8,20 @@ export type TeamInput = components['schemas']['TeamInput'];
 export type TechnicianRef = components['schemas']['TechnicianRef'];
 export type VisitProgress = components['schemas']['VisitProgress'];
 export type VisitProgressStep = components['schemas']['VisitProgressStepName'];
+export type VisitRoute = components['schemas']['VisitRoute'];
+
+const NOT_POSSIBLE: Record<NonNullable<VisitRoute['reason']>, string> = {
+  property_not_located: 'Das Objekt ist nicht im Adressregister.',
+  start_not_located: 'Der Startpunkt ist nicht im Adressregister.',
+  no_route: 'Keine Straßenverbindung gefunden.',
+};
+
+/** Kilometer laut Routendienst, z. B. „24 km ab Firmensitz Moosbrunn“, sonst was fehlt. */
+export function routeText(route: VisitRoute): string {
+  if (route.status === 'calculated') return `${route.distanceKm ?? 0} km ab ${route.from}`;
+  if (route.status === 'pending') return `Kilometer ab ${route.from} werden berechnet.`;
+  return `Kilometer ab ${route.from} lassen sich nicht berechnen. ${NOT_POSSIBLE[route.reason ?? 'no_route']}`;
+}
 
 export const PROGRESS_LABELS: Record<VisitProgressStep, string> = {
   en_route: 'unterwegs',

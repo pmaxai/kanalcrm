@@ -2057,6 +2057,31 @@ export interface components {
              */
             archivedAt?: string;
         };
+        /**
+         * @description Kilometer der einfachen Strecke vom Startpunkt zum Objekt, berechnet vom Routendienst mit
+         *     OpenStreetMap-Daten und kaufmännisch auf ganze Kilometer gerundet (ADR 0021).
+         */
+        VisitRoute: {
+            /**
+             * @description `calculated`: `distanceKm` gilt für die heutigen Adressen. `pending`: noch nicht
+             *     berechnet, etwa weil der Routendienst nicht erreichbar war oder sich eine Adresse geändert
+             *     hat; das CRM rechnet nach. `not_possible`: siehe `reason`.
+             * @enum {string}
+             */
+            status: "calculated" | "pending" | "not_possible";
+            /** @description Ganze Kilometer; nur bei `calculated`. */
+            distanceKm?: number;
+            /**
+             * @description Nur bei `not_possible`: Objekt oder Startpunkt sind nicht im Adressregister, oder es gibt
+             *     keine Straßenverbindung.
+             * @enum {string}
+             */
+            reason?: "property_not_located" | "start_not_located" | "no_route";
+            /** @description Startpunkt, z. B. „Firmensitz Moosbrunn“ oder der Name der Außenstelle. */
+            from: string;
+            /** @description Quelle der Kartendaten, „© OpenStreetMap-Mitwirkende“. */
+            source: string;
+        };
         /** @description Außenstelle, von der die Techniker zu einem Einsatz losfahren. */
         StartSiteRef: {
             /**
@@ -3413,6 +3438,7 @@ export interface components {
             /** @description Grund der Absage. */
             cancellationReason?: string;
             startSite?: components["schemas"]["StartSiteRef"];
+            route?: components["schemas"]["VisitRoute"];
             /** @description Überschneidungen; leer bei abgesagten Einsätzen. */
             conflicts: components["schemas"]["VisitConflict"][];
             progress: components["schemas"]["VisitProgress"];
@@ -3513,6 +3539,7 @@ export interface components {
              *     Abrechnung; fehlt ohne solchen Einsatz.
              */
             suggestedDistanceKm?: number;
+            route?: components["schemas"]["VisitRoute"];
             /**
              * @description Ob Rechnungen mit freien Positionen in den Prüfkorb gehen (Prüfregel eingeschaltet), damit die
              *     App es beim Erfassen sagen kann. Immer gesetzt; im Vertrag optional, damit eine neuere App

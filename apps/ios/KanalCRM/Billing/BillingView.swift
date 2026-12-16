@@ -63,7 +63,10 @@ struct BillingView: View {
                 } header: {
                     Text("Kilometer")
                 } footer: {
-                    Text(form.distanceHint.map { "Einfache Strecke ab Moosbrunn. \($0)" } ?? "Einfache Strecke ab Moosbrunn.")
+                    Text(
+                        form.distanceHint.map { "Einfache Strecke ab \(form.startPoint). \($0)" }
+                            ?? "Einfache Strecke ab \(form.startPoint)."
+                    )
                 }
 
                 itemsSection

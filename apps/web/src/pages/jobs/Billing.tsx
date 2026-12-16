@@ -9,6 +9,7 @@ import { centsToInput, formatEuro, parseEuro } from '../../money';
 import { formatVisitStart, isoToVienna, viennaToIso } from '../../viennaTime';
 import {
   OUTCOME_LABELS,
+  routeText,
   type Visit,
   type VisitBilling,
   type VisitBillingInput,
@@ -29,6 +30,18 @@ interface Values {
   items: ItemValues[];
 }
 
+const calculatedKm = (visit: Visit) =>
+  visit.route?.status === 'calculated' ? visit.route.distanceKm : undefined;
+
+/** Woher die Kilometer kommen, für den Hinweis am Feld. */
+function routeHint(visit: Visit): string | undefined {
+  const { route } = visit;
+  if (!route) return undefined;
+  return route.status === 'calculated'
+    ? `Vorschlag: ${routeText(route)} (${route.source}).`
+    : routeText(route);
+}
+
 function initialValues(visit: Visit, billing: VisitBilling): Values {
   const start = isoToVienna(billing.workStartedAt ?? visit.plannedStart);
   const end = isoToVienna(billing.workEndedAt ?? visit.plannedEnd);
@@ -38,7 +51,8 @@ function initialValues(visit: Visit, billing: VisitBilling): Values {
     endDate: end.date,
     endTime: end.time,
     outcome: billing.outcome ?? 'success',
-    distanceKm: billing.distanceKm === undefined ? '' : String(billing.distanceKm),
+    // Ohne erfasste Kilometer schlägt das CRM die berechneten vor (ADR 0021).
+    distanceKm: String(billing.distanceKm ?? calculatedKm(visit) ?? ''),
     items: billing.customItems.map((item) => ({
       description: item.description,
       quantity: String(item.quantity),
@@ -190,7 +204,8 @@ function BillingForm({
         </fieldset>
         <TextField
           className="field-narrow"
-          label="Kilometer (einfache Strecke ab Moosbrunn)"
+          label="Kilometer (einfache Strecke)"
+          hint={routeHint(visit)}
           type="number"
           value={values.distanceKm}
           onChange={(value) => set('distanceKm', value)}

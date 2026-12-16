@@ -10,8 +10,9 @@ Alles, was auf der App-VM läuft: Docker Compose, Reverse Proxy, Datenbank, Logi
 | `postgres`         | `postgres:18`                                      | Datenbanken `crm` und `keycloak`, Sortierung de-AT                                | nein                 |
 | `keycloak`         | `ghcr.io/pmaxai/kanalcrm-keycloak` (eigen)         | Login-Dienst, Realm `kanalcrm` mit Zwei-Faktor-Pflicht                            | nur über `proxy`     |
 | `api`              | `ghcr.io/pmaxai/kanalcrm-api` (eigen)              | API des CRM unter `/api`, migriert die Datenbank beim Start                       | nur über `proxy`     |
-| `worker`           | `ghcr.io/pmaxai/kanalcrm-api` (eigen)              | Verschickt E-Mails über Microsoft 365, lädt das Adressregister, nur ausgehend     | nein                 |
+| `worker`           | `ghcr.io/pmaxai/kanalcrm-api` (eigen)              | E-Mails über Microsoft 365, Adressregister, Kilometer der Einsätze; nur ausgehend | nein                 |
 | `address-register` | `ghcr.io/pmaxai/kanalcrm-address-register` (eigen) | Legt das Adressregister des BEV für den Worker ins Volume                         | nein                 |
+| `routing`          | `ghcr.io/pmaxai/kanalcrm-routing` (eigen)          | Routendienst (OSRM) mit OpenStreetMap-Karte von Österreich, für API und Worker    | nein                 |
 | `web`              | `ghcr.io/pmaxai/kanalcrm-web` (eigen)              | Weboberfläche unter `/`, statische Dateien mit Content-Security-Policy            | nur über `proxy`     |
 
 ## Erstinstallation auf der App-VM
@@ -77,6 +78,12 @@ Jedes Verzeichnis unter `images/` und jede App unter `apps/` mit einem `Dockerfi
 Die Koordinaten der Objekte kommen aus dem Adressregister des BEV ([ADR 0020](../docs/adr/0020-koordinaten-adressregister.md)). Das Image `address-register` bringt die Daten des Stichtags `RELEASE` aus seinem Dockerfile mit; die CI lädt sie beim Bauen vom BEV. Beim Start legt der Dienst sie ins Volume `address-register`, der Worker lädt sie in die Datenbank (einige Minuten) und sucht danach alle Objekte neu. Bis dahin zeigen Objekte „Wird gesucht“.
 
 Neuer Stichtag (1. April und 1. Oktober, etwa zwei Wochen später beim BEV): In einem PR `RELEASE` in `images/address-register/Dockerfile` ändern, danach den Stack neu starten.
+
+## Routendienst
+
+Die Kilometer vom Startpunkt zum Objekt rechnet OSRM im Dienst `routing` ([ADR 0021](../docs/adr/0021-routendienst-osrm.md)). Das Image bringt die vorgerechnete Österreich-Karte vom Stand `EXTRACT` aus seinem Dockerfile mit; die CI lädt sie beim Bauen von Geofabrik. API und Worker erreichen den Dienst unter `ROUTING_URL` (`http://routing:5000`) und schicken nur Koordinaten. Ist er nicht erreichbar, rechnet der Worker später nach; die Eingabe von Hand geht immer.
+
+Neuer Kartenstand: In einem PR `EXTRACT` in `images/routing/Dockerfile` auf einen Monatsersten setzen, danach den Stack neu starten. Die CI baut die Datenimages `routing` und `address-register` nur neu, wenn sich ihr Verzeichnis ändert.
 
 ## Datensicherung
 

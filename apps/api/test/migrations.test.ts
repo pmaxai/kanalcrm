@@ -42,6 +42,7 @@ describe('database migrations', () => {
       '0025_visit_progress',
       '0026_address_register',
       '0027_start_sites',
+      '0028_visit_routes',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

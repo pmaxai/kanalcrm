@@ -20,6 +20,9 @@ const logLevel = z
   .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
   .default('info');
 
+/** Routing service in the private network (ADR 0021); empty switches calculated distances off. */
+const routingUrl = optional.pipe(z.url('keine gültige Adresse').optional());
+
 /** Mailbox the CRM sends from; empty switches mail sending off. */
 const mailSender = optional.pipe(z.email('keine gültige E-Mail-Adresse').optional());
 
@@ -35,6 +38,7 @@ const envSchema = z.object({
   /** Comma-separated usernames that become admin on sign-in while there is no admin yet */
   CRM_INITIAL_ADMINS: z.string().default(''),
   MAIL_SENDER: mailSender,
+  ROUTING_URL: routingUrl,
 });
 
 const workerEnvSchema = z
@@ -51,6 +55,7 @@ const workerEnvSchema = z
     MAIL_GRAPH_URL: z.url().default('https://graph.microsoft.com/v1.0'),
     WORKER_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
     ADDRESS_REGISTER_DIR: z.string().min(1).default(DEFAULT_REGISTER_DIR),
+    ROUTING_URL: routingUrl,
   })
   .superRefine((env, ctx) => {
     if (!env.MAIL_SENDER) return;
@@ -92,6 +97,8 @@ export interface Config {
   oidc: OidcConfig;
   initialAdmins: ReadonlySet<string>;
   mail: MailSettings;
+  /** Undefined when no routing service is set up */
+  routingUrl: string | undefined;
 }
 
 export interface GraphConfig {
@@ -111,6 +118,8 @@ export interface WorkerConfig {
   pollSeconds: number;
   /** Where the image address-register puts the releases of the BEV address register */
   addressRegisterDir: string;
+  /** Undefined when no routing service is set up */
+  routingUrl: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -158,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         .filter((name) => name.length > 0),
     ),
     mail: { sender: e.MAIL_SENDER },
+    routingUrl: e.ROUTING_URL,
   };
 }
 
@@ -179,5 +189,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       : undefined,
     pollSeconds: e.WORKER_POLL_SECONDS,
     addressRegisterDir: e.ADDRESS_REGISTER_DIR,
+    routingUrl: e.ROUTING_URL,
   };
 }

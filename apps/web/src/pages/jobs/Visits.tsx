@@ -13,7 +13,7 @@ import {
 import type { FieldErrors } from '../../components/fields';
 import { formatAddress } from '../../customers';
 import { Billing } from './Billing';
-import { progressText, type Visit, type VisitInput } from '../../visits';
+import { progressText, routeText, type Visit, type VisitInput } from '../../visits';
 import {
   QUARTER_TIMES,
   formatDuration,
@@ -326,7 +326,14 @@ function VisitItem({
         {others.length > 0 && `, ${others.map((member) => member.displayName).join(', ')}`} ·{' '}
         {planned ? (progressText(visit.progress) ?? 'Geplant') : 'Abgesagt'}
       </p>
-      {visit.startSite && <p className="hint">Start ab {visit.startSite.name}</p>}
+      {visit.route ? (
+        <p className="hint">
+          Strecke: {routeText(visit.route)}
+          {visit.route.status === 'calculated' && <small> ({visit.route.source})</small>}
+        </p>
+      ) : (
+        visit.startSite && <p className="hint">Start ab {visit.startSite.name}</p>
+      )}
       {visit.notes && <p className="hint">Hinweis: {visit.notes}</p>}
       {!planned && visit.cancellationReason && (
         <p className="hint">Grund: {visit.cancellationReason}</p>

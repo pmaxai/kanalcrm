@@ -548,6 +548,15 @@ export interface VisitTable {
   discount_percent: ColumnType<number | null, number | null | undefined, number | null>;
   /** Where the technicians start from: a branch office; null for the seat of the legal entity. */
   start_site_id: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Calculated one-way distance (ADR 0021): 'found' with kilometres, 'not_found' without a route. */
+  route_status: ColumnType<string | null, string | null | undefined, string | null>;
+  route_distance_km: ColumnType<number | null, number | null | undefined, number | null>;
+  /** Coordinates the distance was calculated from; differ from today's when it is outdated. */
+  route_from_latitude: ColumnType<number | null, number | null | undefined, number | null>;
+  route_from_longitude: ColumnType<number | null, number | null | undefined, number | null>;
+  route_to_latitude: ColumnType<number | null, number | null | undefined, number | null>;
+  route_to_longitude: ColumnType<number | null, number | null | undefined, number | null>;
+  route_calculated_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   version: Generated<number>;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;

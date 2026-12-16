@@ -313,6 +313,18 @@ ok "Zugangsdaten für Microsoft 365 hat nur der Worker"
 expect_eq "$(docker compose exec -T worker printenv MAIL_SENDER)" "$MAIL_SENDER" \
   "Worker sendet aus dem Postfach laut .env"
 
+# --- Routendienst (ADR 0021) ---------------------------------------------------
+expect_eq "$(docker compose ps --format '{{.Health}}' routing)" "healthy" "Routendienst läuft und meldet sich gesund"
+# Stephansplatz bis Moosbrunn, Koordinaten wie aus dem Adressregister; im Test nur ein Kartenausschnitt.
+distance="$(docker compose exec -T api node -e "
+  fetch(process.env.ROUTING_URL + '/route/v1/driving/16.373118,48.2084931;16.4597,48.0167?overview=false')
+    .then((r) => r.json())
+    .then((j) => console.log(Math.round(j.routes[0].distance / 1000)), () => console.log('keine'))")"
+if ! [[ "$distance" =~ ^[0-9]+$ ]] || ((distance < 20 || distance > 40)); then
+  fail "Strecke Stephansplatz bis Moosbrunn: erwartet 20 bis 40 km, bekommen '$distance'"
+fi
+ok "API erreicht den Routendienst: Stephansplatz bis Moosbrunn $distance km"
+
 # --- Weboberfläche unter / -----------------------------------------------------
 headers_file="$(mktemp)"
 trap 'rm -f "$root_cert" "$body_file" "$cookie_jar" "$headers_file"' EXIT

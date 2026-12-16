@@ -22,6 +22,16 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
         var phone: String?
     }
 
+    /// Strecke vom Startpunkt zum Objekt laut Routendienst des CRM, mit OpenStreetMap-Daten.
+    struct Route: Codable, Hashable, Sendable {
+        /// Ganze Kilometer der einfachen Strecke; `nil`, solange das CRM sie nicht berechnen konnte.
+        var distanceKm: Int?
+        /// Startpunkt, z. B. „Firmensitz Moosbrunn“ oder eine Außenstelle.
+        var from: String
+        /// Quellenangabe der Kartendaten.
+        var source: String
+    }
+
     var id: String
     var plannedStart: Date
     var plannedEnd: Date
@@ -51,6 +61,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var billing: RecordedBilling?
     /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt.
     var suggestedDistanceKm: Int?
+    /// Kilometer laut Routendienst; fehlt bei älteren Servern und in älteren Ablagen.
+    var route: Route?
     /// Ob Rechnungen mit freien Positionen in den Prüfkorb gehen; ältere Ablagen kennen das nicht.
     var customItemsReviewed: Bool?
 }
@@ -123,6 +135,13 @@ extension Visit {
             prices: visit.prices.map { VisitPrices($0) },
             billing: visit.billing.map { RecordedBilling($0) },
             suggestedDistanceKm: visit.suggestedDistanceKm,
+            route: visit.route.map {
+                Route(
+                    distanceKm: $0.status.rawValue == "calculated" ? $0.distanceKm : nil,
+                    from: $0.from,
+                    source: $0.source
+                )
+            },
             customItemsReviewed: visit.customItemsReviewed
         )
     }
