@@ -54,3 +54,36 @@ test('Dispatcher legt ein Objekt mit Einheit an und verknüpft den Verwalter', a
 
   expect(problems).toEqual([]);
 });
+
+test('Objekt an einer Adresse aus dem Adressregister bekommt seine Lage', async ({ page }) => {
+  // Das Laden des Adressregisters (rund 2,5 Millionen Adressen) dauert nach dem Start etwas.
+  test.setTimeout(300_000);
+  const problems = collectProblems(page);
+  await signIn(page);
+  await ensureRole(page, 'Dispatcher');
+  const field = (name: string) => page.getByRole('textbox', { name, exact: true });
+  const label = `Lage ${Date.now()}`;
+
+  // Öffentliches Gebäude, keine Kundenadresse.
+  await page
+    .getByRole('navigation', { name: 'Bereiche' })
+    .getByRole('link', { name: 'Objekte' })
+    .click();
+  await page.getByRole('link', { name: 'Neues Objekt' }).click();
+  await field('Bezeichnung').fill(label);
+  await field('Straße und Hausnummer').fill('Stephansplatz 3');
+  await field('PLZ').fill('1010');
+  await field('Ort').fill('Wien');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { name: label, level: 1 })).toBeVisible();
+
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText(/48,20\d{3}° N, 16,37\d{3}° O/)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 270_000, intervals: [5_000] });
+  await expect(
+    page.getByText(/^© Österreichisches Adressregister, Stichtagsdaten vom /),
+  ).toBeVisible();
+
+  expect(problems).toEqual([]);
+});

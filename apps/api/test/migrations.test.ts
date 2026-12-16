@@ -40,6 +40,7 @@ describe('database migrations', () => {
       '0023_collective_invoice',
       '0024_insurance',
       '0025_visit_progress',
+      '0026_address_register',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

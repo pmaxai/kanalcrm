@@ -100,8 +100,23 @@ services:
       retries: 30
       start_period: 10s
 
-  # Verschickt E-Mails aus der Warteschlange über Microsoft 365. Gleiches Image wie die API, nur
-  # ausgehende Verbindungen, kein Port (ADR 0015). Ohne MAIL_SENDER wartet er, ohne zu senden.
+  # Adressregister des BEV: legt die Daten aus dem Image ins Volume, der Worker lädt sie in die
+  # Datenbank (ADR 0020). Kein Port, keine Verbindung nach außen.
+  address-register:
+    image: ghcr.io/pmaxai/kanalcrm-address-register:${CRM_VERSION:-latest}
+    build: images/address-register
+    restart: unless-stopped
+    volumes:
+      - address-register:/shared
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/published']
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  # Verschickt E-Mails aus der Warteschlange über Microsoft 365 und lädt das Adressregister. Gleiches
+  # Image wie die API, nur ausgehende Verbindungen, kein Port (ADR 0015). Ohne MAIL_SENDER wartet
+  # er, ohne zu senden.
   worker:
     image: ghcr.io/pmaxai/kanalcrm-api:${CRM_VERSION:-latest}
     build:
@@ -118,9 +133,13 @@ services:
       MAIL_TENANT_ID: ${MAIL_TENANT_ID:-}
       MAIL_CLIENT_ID: ${MAIL_CLIENT_ID:-}
       MAIL_CLIENT_SECRET: ${MAIL_CLIENT_SECRET:-}
+    volumes:
+      - address-register:/data/address-register:ro
     depends_on:
       # Die API migriert die Datenbank beim Start.
       api:
+        condition: service_healthy
+      address-register:
         condition: service_healthy
     healthcheck:
       # Der Worker schreibt bei jeder Runde eine Herzschlag-Datei.
@@ -155,3 +174,4 @@ volumes:
   caddy-data:
   caddy-config:
   postgres-data:
+  address-register:

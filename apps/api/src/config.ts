@@ -1,3 +1,4 @@
+import { DEFAULT_REGISTER_DIR } from './addresses/register.js';
 import { z } from 'zod';
 
 /** Empty values in .env count as not set. */
@@ -49,6 +50,7 @@ const workerEnvSchema = z
     MAIL_LOGIN_URL: z.url().default('https://login.microsoftonline.com'),
     MAIL_GRAPH_URL: z.url().default('https://graph.microsoft.com/v1.0'),
     WORKER_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
+    ADDRESS_REGISTER_DIR: z.string().min(1).default(DEFAULT_REGISTER_DIR),
   })
   .superRefine((env, ctx) => {
     if (!env.MAIL_SENDER) return;
@@ -107,6 +109,8 @@ export interface WorkerConfig {
   /** Undefined when mail sending is not set up */
   graph: GraphConfig | undefined;
   pollSeconds: number;
+  /** Where the image address-register puts the releases of the BEV address register */
+  addressRegisterDir: string;
 }
 
 export class ConfigError extends Error {
@@ -174,5 +178,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
         }
       : undefined,
     pollSeconds: e.WORKER_POLL_SECONDS,
+    addressRegisterDir: e.ADDRESS_REGISTER_DIR,
   };
 }

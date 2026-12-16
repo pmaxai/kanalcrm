@@ -105,6 +105,8 @@ Wird eine Rechnung oder Stornorechnung ausgestellt, legt `src/mail/invoice-mail.
 
 Wird ein künftiger Einsatz geplant, verschoben (Beginn oder Dauer) oder abgesagt, legt `src/mail/visit-mail.ts` E-Mails an Auftraggeber und Ansprechpartner vor Ort an, je Adresse eine. Sie warten zwei Minuten (`APPOINTMENT_HOLD_MS`); eine neuere Terminmail für denselben Einsatz und dieselbe Adresse ersetzt eine wartende (`superseded`) und nennt den zuletzt mitgeteilten Termin. Eine Terminmail, die erst nach Terminbeginn dran wäre, verfällt (`expired`).
 
+Der Worker lädt außerdem das Adressregister des BEV ([ADR 0020](../../docs/adr/0020-koordinaten-adressregister.md)): Einmal pro Stunde sieht er nach, ob unter `ADDRESS_REGISTER_DIR` ein neuer, vollständiger Stichtag liegt (`src/addresses/register.ts`), liest `ADRESSE.csv` und `STRASSE.csv` (`src/addresses/bev.ts`), rechnet die Koordinaten nach WGS84 um (`src/addresses/mgi.ts`) und schaltet nach dem Laden auf den neuen Bestand um. Danach sucht er die Lage aller Objekte neu. Die API sucht beim Anlegen und Ändern eines Objekts sofort; `src/addresses/normalize.ts` macht Schreibweisen von Straßen vergleichbar.
+
 Der Worker (`src/worker.ts`, im Stack der Dienst `worker`) holt fällige E-Mails mit `FOR UPDATE SKIP LOCKED` (`src/mail/worker.ts`), hängt das PDF an und sendet über Microsoft Graph (`src/mail/graph.ts`). Vorübergehende Fehler wiederholt er nach 1, 2, 4, 8, 16, 32 und 60 Minuten, nach acht Versuchen ist die E-Mail fehlgeschlagen. Fehlertexte und Log enthalten nur Status und Fehlercode, nie Adressen oder Text.
 
 ## Mahnwesen
@@ -125,22 +127,23 @@ Eine Sammelrechnung (`src/invoices/collective.ts`) ist eine Rechnung mit `billin
 
 ## Aufbau
 
-| Datei           | Inhalt                                                 |
-| --------------- | ------------------------------------------------------ |
-| `src/main.ts`   | Start: Konfiguration, Migrationen, Server              |
-| `src/worker.ts` | Start des Workers für den Mailversand                  |
-| `src/mail/`     | Warteschlange, Mailtexte, Microsoft Graph              |
-| `src/export/`   | Export an den Steuerberater: Auswahl, CSV, ZIP         |
-| `src/vat/`      | Kleinunternehmergrenze und Umsatz außerhalb des CRM    |
-| `src/insurers/` | Versicherer und Versicherungsfall am Auftrag           |
-| `src/app.ts`    | Routen, Login-Prüfung für jede nicht öffentliche Route |
-| `src/auth.ts`   | Prüfung der Keycloak-Tokens                            |
-| `src/config.ts` | Umgebungsvariablen, geprüft beim Start                 |
-| `src/routes/`   | Endpunkte, je Bereich eine Datei                       |
-| `src/roles.ts`  | Rollen und Rechteprüfung                               |
-| `src/audit.ts`  | Einträge ins Audit-Log                                 |
-| `src/db/`       | Datenbankzugang, Tabellentypen, Migrationen            |
-| `test/`         | Tests mit eingebettetem PostgreSQL und Vertragsprüfung |
+| Datei            | Inhalt                                                 |
+| ---------------- | ------------------------------------------------------ |
+| `src/main.ts`    | Start: Konfiguration, Migrationen, Server              |
+| `src/worker.ts`  | Start des Workers: Mailversand, Adressregister         |
+| `src/addresses/` | Adressregister des BEV: Import, Umrechnung, Suche      |
+| `src/mail/`      | Warteschlange, Mailtexte, Microsoft Graph              |
+| `src/export/`    | Export an den Steuerberater: Auswahl, CSV, ZIP         |
+| `src/vat/`       | Kleinunternehmergrenze und Umsatz außerhalb des CRM    |
+| `src/insurers/`  | Versicherer und Versicherungsfall am Auftrag           |
+| `src/app.ts`     | Routen, Login-Prüfung für jede nicht öffentliche Route |
+| `src/auth.ts`    | Prüfung der Keycloak-Tokens                            |
+| `src/config.ts`  | Umgebungsvariablen, geprüft beim Start                 |
+| `src/routes/`    | Endpunkte, je Bereich eine Datei                       |
+| `src/roles.ts`   | Rollen und Rechteprüfung                               |
+| `src/audit.ts`   | Einträge ins Audit-Log                                 |
+| `src/db/`        | Datenbankzugang, Tabellentypen, Migrationen            |
+| `test/`          | Tests mit eingebettetem PostgreSQL und Vertragsprüfung |
 
 ## Neuer Endpunkt
 
@@ -180,3 +183,4 @@ Der Worker braucht die Datenbank wie die API, dazu:
 | `MAIL_TENANT_ID`, `MAIL_CLIENT_ID`, `MAIL_CLIENT_SECRET` | mit `MAIL_SENDER` | App-Registrierung in Entra ID, siehe `infra/README.md`               |
 | `MAIL_LOGIN_URL`, `MAIL_GRAPH_URL`                       | nein              | Nur für Tests gegen eine Attrappe; Standard sind Microsofts Adressen |
 | `WORKER_POLL_SECONDS`, `LOG_LEVEL`                       | nein              | Standard 5 Sekunden, info                                            |
+| `ADDRESS_REGISTER_DIR`                                   | nein              | Stichtage des Adressregisters; Standard `/data/address-register`     |
