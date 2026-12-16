@@ -110,6 +110,29 @@ jobs:
               echo "$name=$(openssl rand -hex 24)"
             done
           } > .env
+      # Geofabrik liefert langsam (rund 15 Minuten für Österreich): Die Karte kommt aus dem Cache.
+      - name: Kartenstand des Routendiensts
+        id: map
+        run: echo "file=austria-$(sed -n 's/^ARG EXTRACT=//p' images/routing/Dockerfile).osm.pbf" >> "$GITHUB_OUTPUT"
+      - name: Karte aus dem Cache
+        id: map-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
+      - name: Karte von Geofabrik laden
+        if: steps.map-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "images/routing/map/$FILE" "https://download.geofabrik.de/europe/$FILE" ||
+            rm -f "images/routing/map/$FILE"
+        env:
+          FILE: ${{ steps.map.outputs.file }}
+      - name: Karte in den Cache
+        if: steps.map-cache.outputs.cache-hit != 'true' && hashFiles(format('infra/images/routing/map/{0}', steps.map.outputs.file)) != ''
+        uses: actions/cache/save@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
       - name: Stack bauen und starten
         run: docker compose up -d --build --wait --wait-timeout 300
       - name: Stack prüfen
@@ -203,6 +226,14 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - name: Kartenstand des Routendiensts
+        id: map
+        run: echo "file=austria-$(sed -n 's/^ARG EXTRACT=//p' infra/images/routing/Dockerfile).osm.pbf" >> "$GITHUB_OUTPUT"
+      - name: Karte aus dem Cache des Stack-Tests
+        uses: actions/cache/restore@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
       - name: Bei der GitHub Container Registry anmelden
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Eigene Images bauen und veröffentlichen

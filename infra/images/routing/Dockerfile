@@ -15,13 +15,19 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl osmium-tool \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/osm
+# Die CI legt die Karte aus ihrem Cache nach map/, weil Geofabrik langsam liefert; sonst ist map/ leer.
+COPY map/ cache/
 # Gibt es den Stand nicht mehr, nimmt das Image den aktuellen; die Prüfsumme gilt für beide.
 RUN base="https://download.geofabrik.de/europe" \
- && { name="austria-$EXTRACT.osm.pbf" \
-      && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name" \
-      || { name="austria-latest.osm.pbf" \
-           && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
-           && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; }; } \
+ && name="austria-$EXTRACT.osm.pbf" \
+ && if [ -f "cache/$name" ]; then \
+      echo "Karte $name aus dem Cache der CI" && mv "cache/$name" austria.osm.pbf; \
+    elif ! curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; then \
+      name="austria-latest.osm.pbf" \
+      && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
+      && curl -fsSL --retry 3 -o austria.osm.pbf "$base/$name"; \
+    fi \
+ && rm -rf cache \
  && curl -fsSL --retry 3 "$base/$name.md5" | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
  && md5sum -c austria.osm.pbf.md5 \
  && mkdir /map \
@@ -47,4 +53,4 @@ COPY --from=prepare /map /map
 USER 65534
 EXPOSE 5000
 # --mmap: Die Karte bleibt in den Dateien, statt sie ganz in den Arbeitsspeicher zu laden.
-CMD ["osrm-routed", "--algorithm", "mld", "--mmap", "/map/austria.osrm"]
+CMD ["osrm-routed", "--algorithm", "mld", "--mmap", "on", "/map/austria.osrm"]

@@ -16,7 +16,7 @@ Der Product Owner hat am 16.12.2026 entschieden: kaufmännisch auf ganze Kilomet
 - **Rechnen im CRM:** Die API rechnet beim Planen und Ändern eines Einsatzes sofort (höchstens 1,5 Sekunden), der Worker danach jede Runde alles, was fehlt oder veraltet ist. Am Einsatz stehen die Kilometer und die Koordinaten, aus denen sie entstanden sind; liegen Startpunkt oder Objekt heute woanders, gilt der Wert als veraltet und wird neu gerechnet. Nach erfasster Abrechnung rechnet das CRM nicht mehr nach, dann gelten die erfassten Kilometer.
 - **Runden:** ab 500 m auf den nächsten ganzen Kilometer.
 - **Quellenangabe:** Wo berechnete Kilometer stehen, steht „© OpenStreetMap-Mitwirkende“, wie es die Lizenz der Daten (ODbL) verlangt.
-- **Datenimages bauen nur bei Änderung:** Die CI baut `routing` und `address-register` nur neu, wenn sich ihr Verzeichnis geändert hat (Tag `tree-<Git-Baum>`); sonst bekommt das vorhandene Image nur die neuen Tags. Im Stack-Test rechnet der Routendienst nur einen Ausschnitt um Wien und Moosbrunn (`tests/compose.routing-test.yaml`), damit der Test schnell bleibt.
+- **Datenimages bauen nur bei Änderung:** Die CI baut `routing` und `address-register` nur neu, wenn sich ihr Verzeichnis geändert hat (Tag `tree-<Git-Baum>`); sonst bekommt das vorhandene Image nur die neuen Tags. Im Stack-Test rechnet der Routendienst nur einen Ausschnitt um Wien und Moosbrunn (`tests/compose.routing-test.yaml`), damit der Test schnell bleibt. Weil Geofabrik langsam liefert (rund eine Viertelstunde für Österreich), hält die CI den Auszug je Stand im Cache von GitHub Actions und legt ihn vor dem Bauen nach `map/`.
 
 ## Folgen
 

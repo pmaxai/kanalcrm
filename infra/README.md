@@ -83,7 +83,7 @@ Neuer Stichtag (1. April und 1. Oktober, etwa zwei Wochen später beim BEV): In 
 
 Die Kilometer vom Startpunkt zum Objekt rechnet OSRM im Dienst `routing` ([ADR 0021](../docs/adr/0021-routendienst-osrm.md)). Das Image bringt die vorgerechnete Österreich-Karte vom Stand `EXTRACT` aus seinem Dockerfile mit; die CI lädt sie beim Bauen von Geofabrik. API und Worker erreichen den Dienst unter `ROUTING_URL` (`http://routing:5000`) und schicken nur Koordinaten. Ist er nicht erreichbar, rechnet der Worker später nach; die Eingabe von Hand geht immer.
 
-Neuer Kartenstand: In einem PR `EXTRACT` in `images/routing/Dockerfile` auf einen Monatsersten setzen, danach den Stack neu starten. Die CI baut die Datenimages `routing` und `address-register` nur neu, wenn sich ihr Verzeichnis ändert.
+Neuer Kartenstand: In einem PR `EXTRACT` in `images/routing/Dockerfile` auf einen Monatsersten setzen, danach den Stack neu starten. Die CI baut die Datenimages `routing` und `address-register` nur neu, wenn sich ihr Verzeichnis ändert. Den Österreich-Auszug hält sie im Cache von GitHub Actions, weil der Download von Geofabrik rund eine Viertelstunde dauert.
 
 ## Datensicherung
 
