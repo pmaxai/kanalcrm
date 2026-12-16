@@ -422,6 +422,248 @@ struct ProgressReportTests {
     }
 }
 
+/// Abrechnung aus der App: Senden mit der Version aus dem CRM, Ausgang ohne Netz, Widerspruch.
+@MainActor
+struct BillingOutboxTests {
+    let server = FakeServer()
+    let cache: FileVisitCache
+    let outbox: FileOutboxStore
+    /// Dienstag, 15.12.2026, 10:00 in Wien.
+    let now = date("2026-12-15T09:00:00Z")
+    static let visitId = "00000000-0000-4000-8000-000000000001"
+    static let billingPath = "/api/visits/\(visitId)/billing"
+    static let progressPath = "/api/visits/\(visitId)/progress"
+
+    static var period: [String: Any] {
+        [
+            "validFrom": "2026-01-01", "flatRateCents": 18500, "includedMinutes": 30, "includedKilometers": 20,
+            "noSuccessCents": 7500, "extraQuarterHourCents": 3450, "perKilometerCents": 280, "surchargePercent": 70,
+            "nightStart": "18:00", "nightEnd": "07:00",
+        ]
+    }
+    static var flatRate: [String: Any] {
+        [
+            "kind": "flat_rate",
+            "description": "Einsatz zum Fixpreis (inkl. 30 Minuten Arbeitszeit und Anfahrt bis 20 km)",
+            "quantity": 1, "unitPriceCents": 18500, "amountCents": 18500,
+        ]
+    }
+
+    /// Was das Büro erfasst hat: 08:00–08:30, 12 km.
+    static var officeFacts: [String: Any] {
+        [
+            "workStartedAt": "2026-12-15T07:00:00.000Z", "workEndedAt": "2026-12-15T07:30:00.000Z",
+            "outcome": "success", "distanceKm": 12, "customItems": [],
+        ]
+    }
+
+    /// Was der Techniker erfasst: 10:00–10:45, 27 km, zwei Rohrstücke.
+    let mine = BillingFacts(
+        workStartedAt: date("2026-12-15T09:00:00Z"), workEndedAt: date("2026-12-15T09:45:00Z"),
+        outcome: .success, distanceKm: 27,
+        customItems: [CustomItem(description: "Rohrstück DN 100", quantity: 2, unitPriceCents: 1290)])
+
+    init() {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "BillingOutboxTests-\(UUID().uuidString)")
+        cache = FileVisitCache(url: directory.appending(path: "visits.json"))
+        outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
+    }
+
+    private var client: Client {
+        Client(apiURL: Fixtures.address.apiURL, transport: server)
+    }
+
+    private func model() -> VisitsModel {
+        VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
+    }
+
+    private static func json(_ object: Any) -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
+    /// Ein Einsatz mit Preisen, vor Ort seit 10:00; auf Wunsch mit Abrechnung im CRM.
+    private static func myVisit(billing: [String: Any]? = nil) -> String {
+        var extra: [String: Any] = [
+            "prices": ["priceListName": "Website", "period": period, "vat": ["status": "small_business", "ratePercent": 0]],
+            "progress": [
+                "state": "on_site",
+                "onSite": [
+                    "at": "2026-12-15T09:00:00.000Z",
+                    "reportedBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
+                ],
+            ],
+            "customItemsReviewed": true,
+        ]
+        if let billing { extra["billing"] = billing }
+        return VisitFixtures.list([
+            VisitFixtures.visit(
+                id: visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z", extra: extra)
+        ])
+    }
+
+    /// `GET`/`PUT /api/visits/{id}/billing`: nichts erfasst oder die erfassten Fakten.
+    private static func visitBilling(_ facts: [String: Any]?, version: Int, invoice: Bool = false) -> String {
+        var billing: [String: Any] = [
+            "visitId": visitId, "recorded": facts != nil, "customItems": [], "lineItems": [], "netTotalCents": 0,
+            "version": version,
+        ]
+        if let facts {
+            billing.merge(facts) { _, new in new }
+            billing["lineItems"] = [flatRate]
+            billing["netTotalCents"] = 18500
+        }
+        if invoice {
+            billing["invoice"] = [
+                "id": "00000000-0000-4000-8000-0000000000e1", "kind": "invoice", "status": "issued",
+                "number": "2026-0007", "issueDate": "2026-12-15",
+            ]
+        }
+        return json(billing)
+    }
+
+    private func loaded(billing: [String: Any]? = nil) async throws -> (VisitsModel, Visit) {
+        let list = Self.myVisit(billing: billing)
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = model()
+        await visits.refresh(using: client)
+        return (visits, try #require(visits.visit(withId: Self.visitId)))
+    }
+
+    private func body(_ request: FakeServer.Request) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(request.body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    @Test func sendsTheBillingWithTheVersionFromTheCRM() async throws {
+        let (visits, visit) = try await loaded()
+        let notYet = Self.visitBilling(nil, version: 3)
+        var saved = Self.officeFacts
+        saved["distanceKm"] = 27
+        let answer = Self.visitBilling(saved, version: 4)
+        server.on("GET", Self.billingPath) { _ in (200, notYet) }
+        server.on("PUT", Self.billingPath) { _ in (200, answer) }
+
+        await visits.recordBilling(mine, for: visit, using: client)
+
+        let put = try #require(server.requests("PUT", Self.billingPath).first)
+        let sent = body(put)
+        #expect(sent["version"] as? Int == 3)
+        #expect(sent["outcome"] as? String == "success")
+        #expect(sent["distanceKm"] as? Int == 27)
+        #expect(date(sent["workStartedAt"] as? String ?? "") == mine.workStartedAt)
+        let items = sent["customItems"] as? [[String: Any]]
+        #expect(items?.first?["description"] as? String == "Rohrstück DN 100")
+        #expect(items?.first?["unitPriceCents"] as? Int == 1290)
+        #expect(visits.outbox.pending.isEmpty)
+        let updated = try #require(visits.visit(withId: Self.visitId))
+        #expect(updated.billing?.netTotalCents == 18500)
+        #expect(visits.billingText(for: updated) == "Gesamt 185,00 €")
+        #expect(cache.load()?.visits.first?.billing?.facts.distanceKm == 27)
+    }
+
+    @Test func withoutNetworkTheBillingWaitsAndGoesOutBeforeCompletion() async throws {
+        let (visits, visit) = try await loaded()
+        server.failAll(with: .notConnectedToInternet)
+
+        await visits.recordBilling(mine, for: visit, using: client)
+        await visits.report(.completed, for: visit, using: client)
+        #expect(visits.outbox.pending.map { $0.billing != nil } == [true, false])
+        // 185,00 + 1 Viertelstunde 34,50 + 7 km 19,60 + 2 × 12,90, am iPhone gerechnet.
+        #expect(visits.billingText(for: visit) == "Gesamt 264,90 € · wird gesendet")
+        #expect(visits.billingFacts(for: visit) == mine)
+
+        // Neu geöffnet: Beides liegt noch im Ausgang.
+        let reopened = model()
+        #expect(reopened.pendingBilling(for: visit)?.facts == mine)
+        #expect(reopened.pendingBilling(for: visit)?.base == nil)
+
+        server.recover()
+        let notYet = Self.visitBilling(nil, version: 3)
+        let answer = Self.visitBilling(Self.officeFacts, version: 4)
+        server.on("GET", Self.billingPath) { _ in (200, notYet) }
+        server.on("PUT", Self.billingPath) { _ in (200, answer) }
+        let current = Self.myVisit()
+        server.on("POST", Self.progressPath) { _ in (409, #"{"type":"about:blank","title":"x","status":409}"#) }
+        server.on("GET", "/api/my-visits") { _ in (200, current) }
+        let before = server.requests.count
+        await reopened.refresh(using: client)
+
+        let calls = server.requests.dropFirst(before).map { "\($0.method) \($0.path)" }
+        #expect(
+            calls == [
+                "GET \(Self.billingPath)", "PUT \(Self.billingPath)", "POST \(Self.progressPath)", "GET /api/my-visits",
+            ])
+        #expect(reopened.outbox.pending.isEmpty)
+    }
+
+    @Test func officeChangesAreShownInsteadOfOverwritten() async throws {
+        let (visits, visit) = try await loaded()
+        let office = Self.visitBilling(Self.officeFacts, version: 5)
+        server.on("GET", Self.billingPath) { _ in (200, office) }
+        server.on("PUT", Self.billingPath) { _ in (200, office) }
+
+        await visits.recordBilling(mine, for: visit, using: client)
+
+        #expect(server.requests("PUT", Self.billingPath).isEmpty)
+        let conflict = try #require(visits.billingConflict(for: visit))
+        #expect(conflict.mine == mine)
+        #expect(conflict.office?.facts.distanceKm == 12)
+        #expect(visits.visit(withId: Self.visitId)?.billing?.facts.distanceKm == 12)
+        #expect(visits.billingFacts(for: visit) == mine)
+        #expect(outbox.load().conflicts.count == 1)
+
+        // Der Techniker entscheidet: seine gilt.
+        await visits.keepMyBilling(for: visit, using: client)
+        let put = try #require(server.requests("PUT", Self.billingPath).first)
+        #expect(body(put)["version"] as? Int == 5)
+        #expect(body(put)["distanceKm"] as? Int == 27)
+        #expect(visits.billingConflict(for: visit) == nil)
+        #expect(visits.outbox.pending.isEmpty)
+    }
+
+    @Test func takingTheOfficeBillingDropsMine() async throws {
+        let (visits, visit) = try await loaded()
+        let office = Self.visitBilling(Self.officeFacts, version: 5)
+        server.on("GET", Self.billingPath) { _ in (200, office) }
+        await visits.recordBilling(mine, for: visit, using: client)
+        #expect(visits.billingConflict(for: visit) != nil)
+
+        visits.takeOfficeBilling(for: visit)
+
+        #expect(visits.billingConflict(for: visit) == nil)
+        let current = try #require(visits.visit(withId: Self.visitId))
+        #expect(visits.billingFacts(for: current)?.distanceKm == 12)
+        #expect(visits.billingText(for: current) == "Gesamt 185,00 €")
+        #expect(server.requests("PUT", Self.billingPath).isEmpty)
+    }
+
+    @Test func billingWithAnInvoiceIsRejected() async throws {
+        let recorded: [String: Any] = Self.officeFacts.merging([
+            "lineItems": [Self.flatRate], "netTotalCents": 18500, "locked": false,
+        ]) { _, new in new }
+        let (visits, visit) = try await loaded(billing: recorded)
+        #expect(visits.billingFacts(for: visit)?.distanceKm == 12)
+        let invoiced = Self.visitBilling(Self.officeFacts, version: 6, invoice: true)
+        server.on("GET", Self.billingPath) { _ in (200, invoiced) }
+
+        await visits.recordBilling(mine, for: visit, using: client)
+
+        #expect(server.requests("PUT", Self.billingPath).isEmpty)
+        let rejection = try #require(visits.billingRejection(for: visit))
+        #expect(rejection.message.contains("Rechnung"))
+        #expect(visits.rejection(for: visit) == nil)
+        visits.dismissBillingRejection(for: visit)
+        #expect(visits.billingRejection(for: visit) == nil)
+    }
+
+    @Test func readsTheOutboxOfAnOlderVersion() throws {
+        let old = #"{"pending":[{"id":"6F1C7C8E-2B7B-4E57-9D3A-2D1B3F0C9A11","visitId":"v1","step":"en_route","at":787000000}],"rejected":[]}"#
+        let decoded = try JSONDecoder().decode(Outbox.self, from: Data(old.utf8))
+        #expect(decoded.pending.first?.step == .enRoute)
+        #expect(decoded.pending.first?.billing == nil)
+        #expect(decoded.conflicts.isEmpty)
+    }
+}
+
 struct ViennaTests {
     @Test func showsTimesInViennaInWinterAndSummer() {
         #expect(Vienna.time(date("2026-12-15T07:00:00Z")) == "08:00")

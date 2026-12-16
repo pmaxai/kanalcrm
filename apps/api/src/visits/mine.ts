@@ -2,12 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { visitConditions } from '../billing/conditions.js';
+import { billingOfVisit, LOCKED_JOB } from '../billing/routes.js';
 import type { Database } from '../db/schema.js';
 import { sendProblem, type Problem } from '../problem.js';
 import { unitName } from '../properties/routes.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { viennaDate } from '../time.js';
+import { loadRules } from '../invoices/review.js';
 import { parseOrReject } from '../validation.js';
 import { vatOf, vatStatusOn } from '../vat/status.js';
 import { loadProgress } from './progress-state.js';
@@ -16,6 +18,7 @@ import { scheduleQuery } from './routes.js';
 type MyVisit = components['schemas']['MyVisit'];
 type MyVisitList = components['schemas']['MyVisitList'];
 type VisitPrices = components['schemas']['VisitPrices'];
+type MyVisitBilling = components['schemas']['MyVisitBilling'];
 
 const MINUTE = 60_000;
 
@@ -48,6 +51,49 @@ async function pricesOf(
     discountPercent: conditions.discountPercent,
     vat: vatStatus ? vatOf(vatStatus) : undefined,
   }) as VisitPrices;
+}
+
+/** Recorded billing of a visit as the CRM calculates it, for the app; undefined until recorded. */
+async function billingOf(
+  db: Kysely<Database>,
+  visitId: string,
+  jobStatus: string,
+): Promise<MyVisitBilling | undefined> {
+  const billing = await billingOfVisit(db, visitId);
+  if (!billing?.recorded) return undefined;
+  return {
+    workStartedAt: billing.workStartedAt as string,
+    workEndedAt: billing.workEndedAt as string,
+    outcome: billing.outcome as MyVisitBilling['outcome'],
+    distanceKm: billing.distanceKm as number,
+    customItems: billing.customItems,
+    lineItems: billing.lineItems,
+    netTotalCents: billing.netTotalCents,
+    locked: Boolean(billing.invoice) || LOCKED_JOB.includes(jobStatus),
+  };
+}
+
+/** Kilometres of the latest recorded visit at the same property, as a suggestion for billing. */
+async function suggestedDistance(
+  db: Kysely<Database>,
+  visitId: string,
+  propertyId: string,
+): Promise<number | undefined> {
+  const latest = await db
+    .selectFrom('visit as v')
+    .innerJoin('job as j', 'j.id', 'v.job_id')
+    .select('v.distance_km')
+    .where('j.property_id', '=', propertyId)
+    .where('v.id', '<>', visitId)
+    .where('v.status', '=', 'planned')
+    .where('v.distance_km', 'is not', null)
+    .where('v.outcome', 'is not', null)
+    .where('v.work_started_at', 'is not', null)
+    .where('v.work_ended_at', 'is not', null)
+    .orderBy('v.work_started_at', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  return latest?.distance_km ?? undefined;
 }
 
 /**
@@ -116,7 +162,16 @@ export async function loadMyVisits(
     rows.map((row) => row.id),
   );
   const prices = new Map<string, VisitPrices | undefined>();
-  for (const row of rows) prices.set(row.id, await pricesOf(db, row));
+  const billing = new Map<string, MyVisitBilling | undefined>();
+  const distances = new Map<string, number | undefined>();
+  for (const row of rows) {
+    prices.set(row.id, await pricesOf(db, row));
+    billing.set(row.id, await billingOf(db, row.id, row.job_status));
+    distances.set(row.id, await suggestedDistance(db, row.id, row.property_id));
+  }
+  const customItemsReviewed = (await loadRules(db)).some(
+    (rule) => rule.key === 'custom_items' && rule.enabled,
+  );
 
   const crew = await db
     .selectFrom('visit_crew as c')
@@ -146,6 +201,9 @@ export async function loadMyVisits(
       notes: row.notes,
       progress: progress.get(row.id) ?? { state: 'not_started' },
       prices: prices.get(row.id),
+      billing: billing.get(row.id),
+      suggestedDistanceKm: distances.get(row.id),
+      customItemsReviewed,
       version: row.version,
       job: present({
         id: row.job_id,

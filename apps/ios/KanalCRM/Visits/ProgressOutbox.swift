@@ -1,25 +1,58 @@
 import Foundation
 
-/// Eine Statusmeldung, die noch zum CRM muss. Der Zeitpunkt ist der am iPhone, auch wenn sie
-/// erst nach einem Funkloch ankommt.
+/// Etwas, das noch zum CRM muss: eine Statusmeldung oder eine Abrechnung. Der Zeitpunkt ist der am
+/// iPhone, auch wenn es erst nach einem Funkloch ankommt. Alles geht der Reihe nach hinaus, damit
+/// eine Abrechnung vor dem Abschluss ankommt, wenn sie davor erfasst wurde.
 struct PendingReport: Codable, Equatable, Identifiable, Sendable {
     var id: UUID
     var visitId: String
-    var step: ProgressStep
+    /// Statusmeldung; bei einer Abrechnung `nil`.
+    var step: ProgressStep?
+    /// Abrechnung; bei einer Statusmeldung `nil`.
+    var billing: PendingBilling?
     var at: Date
 }
 
-/// Eine Meldung, die das CRM abgelehnt hat, mit Grund für den Techniker.
+/// Eine Abrechnung, die noch zum CRM muss, mit dem Stand des CRM, auf dem sie beruht.
+struct PendingBilling: Codable, Equatable, Sendable {
+    var facts: BillingFacts
+    /// Was das CRM beim Erfassen kannte; `nil`, wenn noch keine Abrechnung erfasst war. Weicht der
+    /// Stand beim Senden ab, hat das Büro inzwischen geändert: Widerspruch statt Überschreiben.
+    var base: BillingFacts?
+}
+
+/// Eine Meldung oder Abrechnung, die das CRM abgelehnt hat, mit Grund für den Techniker.
 struct Rejection: Codable, Equatable, Sendable {
     var visitId: String
-    var step: ProgressStep
+    /// Abgelehnte Statusmeldung; `nil` bei einer Abrechnung.
+    var step: ProgressStep?
     var message: String
 }
 
-/// Was im Ausgang liegt: wartende Meldungen in der Reihenfolge ihres Entstehens und abgelehnte.
+/// Das Büro hat die Abrechnung geändert, bevor die aus der App angekommen ist.
+struct BillingConflict: Codable, Equatable, Sendable {
+    var visitId: String
+    /// Was der Techniker erfasst hat.
+    var mine: BillingFacts
+    /// Was jetzt im CRM steht; `nil`, wenn das Büro die Abrechnung entfernt hat.
+    var office: RecordedBilling?
+}
+
+/// Was im Ausgang liegt: Wartendes in der Reihenfolge des Entstehens, Abgelehntes, Widersprüche.
 struct Outbox: Codable, Equatable, Sendable {
     var pending: [PendingReport] = []
     var rejected: [Rejection] = []
+    var conflicts: [BillingConflict] = []
+
+    init() {}
+
+    /// Liest auch Ausgänge älterer App-Versionen, die noch keine Widersprüche kannten.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        pending = try container.decodeIfPresent([PendingReport].self, forKey: .pending) ?? []
+        rejected = try container.decodeIfPresent([Rejection].self, forKey: .rejected) ?? []
+        conflicts = try container.decodeIfPresent([BillingConflict].self, forKey: .conflicts) ?? []
+    }
 }
 
 protocol OutboxStore: Sendable {

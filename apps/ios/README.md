@@ -69,6 +69,12 @@ Im Einsatz meldet der Techniker „Unterwegs“ (öffnet zusätzlich die Route),
 
 Mit jedem Einsatz kommen die Preise, die für ihn gelten (`prices` in `GET /api/my-visits`): Preisliste und Preisstand, Abschlag und Umsatzsteuer. Sie liegen mit dem Einsatz auf dem Gerät, und der Einsatz zeigt sie im Abschnitt „Preise“, auch ohne Netz. `Billing/PriceCalculator.swift` rechnet eine Abrechnung nach denselben Regeln wie das CRM; `BillingExampleTests` prüft das an den gemeinsamen Rechenbeispielen in `packages/contracts/examples/billing-examples.json`, die das Projekt als Ressource in die Tests einbindet ([ADR 0019](../../docs/adr/0019-app-rechnet-preise.md)). Verbindlich ist die Rechnung des CRM.
 
+## Abrechnung
+
+Im Einsatz erfasst der Techniker unter „Abrechnung“ Ergebnis, Arbeitszeit (vorbelegt aus „Vor Ort“ und „Abschließen“), Kilometer (Vorschlag aus dem letzten abgerechneten Einsatz am selben Objekt) und freie Positionen. `BillingForm` prüft wie das CRM; Positionen und Summe rechnet die App mit den Preisen des Einsatzes, auch ohne Netz. Gespeichert wird in den Ausgang, in derselben Reihe wie die Statusmeldungen, damit eine vorher erfasste Abrechnung vor dem Abschluss ankommt.
+
+Beim Senden liest die App zuerst die Abrechnung im CRM (`GET /api/visits/{visitId}/billing`). Steht dort etwas anderes als beim Erfassen, hat das Büro inzwischen geändert: Die App überschreibt nichts, sondern zeigt beide Fassungen, und der Techniker entscheidet. Sonst schickt sie die Abrechnung mit der aktuellen Version des Einsatzes (`PUT`); danach gilt, was das CRM berechnet. Gibt es schon eine Rechnung, lehnt die App ab, statt zu senden.
+
 ## Verbindung zum CRM
 
 Die App erreicht das CRM nur über das VPN ([ADR 0004](../../docs/adr/0004-nur-vpn-oeffentlich.md)) und vertraut dem Stammzertifikat der internen Zertifizierungsstelle, das Mosyle verteilt ([`infra/README.md`](../../infra/README.md)).

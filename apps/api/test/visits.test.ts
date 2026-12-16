@@ -682,6 +682,89 @@ describe('teams and visits', () => {
       });
     });
 
+    it('liefert die erfasste Abrechnung, einen Kilometervorschlag und die Prüfregel', async () => {
+      const period = {
+        validFrom: '2026-01-01',
+        flatRateCents: 18500,
+        includedMinutes: 30,
+        includedKilometers: 20,
+        noSuccessCents: 7500,
+        extraQuarterHourCents: 3450,
+        perKilometerCents: 280,
+        surchargePercent: 70,
+        nightStart: '18:00',
+        nightEnd: '07:00',
+      };
+      await as('admin', 'POST', '/price-lists', {
+        name: 'Website',
+        isDefault: true,
+        periods: [period],
+      });
+      const own = { crewIds: [tech.technician], leadTechnicianId: tech.technician };
+      const earlierJob = await newJob();
+      const earlier = (
+        await plan(earlierJob, visit({ ...own, plannedStart: '2026-12-10T08:00:00Z' }))
+      ).json() as { id: string; version: number };
+      const recorded = await as('technician', 'PUT', `/visits/${earlier.id}/billing`, {
+        workStartedAt: '2026-12-10T08:00:00Z',
+        workEndedAt: '2026-12-10T08:45:00Z',
+        outcome: 'success',
+        distanceKm: 27,
+        customItems: [{ description: 'Rohrstück DN 100', quantity: 1, unitPriceCents: 1290 }],
+        version: earlier.version,
+      });
+      expect(recorded.statusCode).toBe(200);
+      const later = (
+        await plan(await newJob(), visit({ ...own, plannedStart: '2026-12-14T08:00:00Z' }))
+      ).json() as { id: string };
+
+      type Billed = MyVisit & {
+        billing?: Record<string, unknown>;
+        suggestedDistanceKm?: number;
+        customItemsReviewed: boolean;
+      };
+      const load = async () => {
+        const response = await mine('2026-12-09T23:00:00Z', '2026-12-14T23:00:00Z');
+        expectMatchesContract('/my-visits', 'get', response);
+        const list = (response.json() as { items: Billed[] }).items;
+        return {
+          first: list.find((item) => item.id === earlier.id),
+          second: list.find((item) => item.id === later.id),
+        };
+      };
+      const { first, second } = await load();
+      expect(first?.billing).toEqual({
+        workStartedAt: '2026-12-10T08:00:00.000Z',
+        workEndedAt: '2026-12-10T08:45:00.000Z',
+        outcome: 'success',
+        distanceKm: 27,
+        customItems: [{ description: 'Rohrstück DN 100', quantity: 1, unitPriceCents: 1290 }],
+        lineItems: [
+          expect.objectContaining({ kind: 'flat_rate', amountCents: 18500 }),
+          expect.objectContaining({ kind: 'extra_quarter_hours', quantity: 1, amountCents: 3450 }),
+          expect.objectContaining({ kind: 'mileage', quantity: 7, amountCents: 1960 }),
+          expect.objectContaining({ kind: 'custom', amountCents: 1290 }),
+        ],
+        netTotalCents: 25200,
+        locked: false,
+      });
+      // Vorschlag aus dem letzten abgerechneten Einsatz am selben Objekt.
+      expect(first).not.toHaveProperty('suggestedDistanceKm');
+      expect(second).not.toHaveProperty('billing');
+      expect(second?.suggestedDistanceKm).toBe(27);
+      expect(second?.customItemsReviewed).toBe(true);
+
+      await sql`update job set status = 'invoiced' where id = ${earlierJob}`.execute(database.db);
+      await database.db
+        .updateTable('review_rule')
+        .set({ enabled: false })
+        .where('key', '=', 'custom_items')
+        .execute();
+      const after = await load();
+      expect(after.first?.billing?.locked).toBe(true);
+      expect(after.second?.customItemsReviewed).toBe(false);
+    });
+
     it('nimmt Einsätze mit, die in den Zeitraum hineinreichen', async () => {
       const job = await newJob();
       const night = (

@@ -3421,9 +3421,49 @@ export interface components {
             notes?: string;
             progress: components["schemas"]["VisitProgress"];
             prices?: components["schemas"]["VisitPrices"];
+            billing?: components["schemas"]["MyVisitBilling"];
+            /**
+             * @description Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
+             *     Abrechnung; fehlt ohne solchen Einsatz.
+             */
+            suggestedDistanceKm?: number;
+            /**
+             * @description Ob Rechnungen mit freien Positionen in den Prüfkorb gehen (Prüfregel eingeschaltet), damit die
+             *     App es beim Erfassen sagen kann. Immer gesetzt; im Vertrag optional, damit eine neuere App
+             *     auch mit einem älteren Server läuft.
+             */
+            customItemsReviewed?: boolean;
             /** @description Steigt mit jeder Änderung des Einsatzes. */
             version: number;
             job: components["schemas"]["MyVisitJob"];
+        };
+        /**
+         * @description Erfasste Abrechnung des Einsatzes, wie das CRM sie berechnet; fehlt, solange keine erfasst ist.
+         *     Beträge in Cent ohne Umsatzsteuer.
+         */
+        MyVisitBilling: {
+            /**
+             * Format: date-time
+             * @description Arbeitsbeginn vor Ort (UTC).
+             */
+            workStartedAt: string;
+            /**
+             * Format: date-time
+             * @description Arbeitsende vor Ort (UTC).
+             */
+            workEndedAt: string;
+            outcome: components["schemas"]["VisitOutcome"];
+            /** @description Kilometer der einfachen Strecke ab Moosbrunn. */
+            distanceKm: number;
+            customItems: components["schemas"]["CustomLineItem"][];
+            lineItems: components["schemas"]["LineItem"][];
+            /** @description Nettogesamtbetrag einschließlich Zuschlag und Abschlag. */
+            netTotalCents: number;
+            /**
+             * @description Es gibt eine Rechnung oder der Auftrag ist verrechnet; ändern lässt sich die Abrechnung nicht
+             *     mehr.
+             */
+            locked: boolean;
         };
         /**
          * @description Preise, die für den Einsatz gelten, damit die App auch ohne Netz Auskunft geben und rechnen

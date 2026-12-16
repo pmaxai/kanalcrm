@@ -8,4 +8,5 @@
 - Geldbeträge sind ganze Cent (`integer`), Zeitpunkte ISO 8601 in UTC.
 - Fehler sind `application/problem+json` mit dem Schema `Problem`.
 - `pnpm lint:openapi` prüft den Vertrag.
+- Neue Felder in Antworten, die die Techniker-App liest, sind optional. Server und App werden getrennt ausgeliefert; ein Pflichtfeld würde eine neue App an einem noch nicht neu gestarteten Server scheitern lassen.
 - `examples/billing-examples.json` enthält Rechenbeispiele für die Abrechnung. Die Tests des CRM und der Techniker-App rechnen jedes Beispiel nach und verlangen dieselben Positionen, Texte und Beträge ([ADR 0019](../../docs/adr/0019-app-rechnet-preise.md)). Eine neue oder geänderte Preisregel beginnt mit einem Beispiel hier.
