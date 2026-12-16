@@ -98,6 +98,13 @@ export interface PropertyTable {
   archived_at: Date | null;
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
+  /** WGS84, from the address register; null if not found or not looked up yet */
+  latitude: ColumnType<number | null, number | null | undefined, number | null>;
+  longitude: ColumnType<number | null, number | null | undefined, number | null>;
+  /** found / not_found; null until the address register is loaded */
+  location_status: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Dataset of the address register the address was looked up in, e.g. "20261001-1" */
+  location_dataset: ColumnType<string | null, string | null | undefined, string | null>;
 }
 
 /** Unit (Einheit) of a property: Stiege, Top or a label like "Geschäftslokal". */
@@ -555,6 +562,8 @@ export interface Database {
   price_list_period: PriceListPeriodTable;
   visit_custom_item: VisitCustomItemTable;
   visit_progress: VisitProgressTable;
+  address_register: AddressRegisterTable;
+  address_point: AddressPointTable;
   bank_account: BankAccountTable;
   invoice_number_counter: InvoiceNumberCounterTable;
   invoice: InvoiceTable;
@@ -579,4 +588,28 @@ export interface Database {
   team_member: TeamMemberTable;
   visit: VisitTable;
   visit_crew: VisitCrewTable;
+}
+
+/** The loaded release of the BEV address register (one row). */
+export interface AddressRegisterTable {
+  id: ColumnType<boolean, boolean | undefined, never>;
+  /** Rows in address_point that are current: release and import version, e.g. "20261001-1" */
+  dataset: string;
+  /** Stichtag of the release */
+  reference_date: string;
+  address_count: number;
+  loaded_at: ColumnType<Date, Date | undefined, Date>;
+}
+
+/** One address of the BEV address register: access coordinate in WGS84. */
+export interface AddressPointTable {
+  dataset: string;
+  postal_code: string;
+  /** streetKey() of the street name */
+  street_key: string;
+  house_number: number;
+  /** Lower-case letter of the house number, empty if none */
+  house_letter: ColumnType<string, string | undefined, string>;
+  latitude: number;
+  longitude: number;
 }

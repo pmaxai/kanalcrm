@@ -19,6 +19,12 @@ const anlage: Property = {
   label: 'Wohnhausanlage Nord',
   managerReference: 'OBJ-0815',
   address: { street: 'Testgasse 12', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+  location: {
+    status: 'found',
+    latitude: 48.0167,
+    longitude: 16.4597,
+    source: '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026',
+  },
   accessNotes: 'Schlüssel beim Hausbesorger',
   manager: verwaltung,
   units: [
@@ -98,6 +104,30 @@ describe('Objekte', () => {
     ).toBe(`/kunden/${verwaltung.id}`);
     expect(screen.getByRole('rowheader', { name: 'Stiege 2, Top 5' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Bearbeiten' })).toBeTruthy();
+  });
+
+  it('zeigt die Lage aus dem Adressregister mit Quelle', async () => {
+    api(['dispatcher']);
+    renderApp(`/objekte/${anlage.id}`);
+    expect(await screen.findByText(/48,01670° N, 16,45970° O/)).toBeTruthy();
+    expect(
+      screen.getByText('© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026'),
+    ).toBeTruthy();
+  });
+
+  it('sagt, wenn das Adressregister die Adresse nicht kennt', async () => {
+    api(['dispatcher'], {
+      [`GET /properties/${anlage.id}`]: () =>
+        json({
+          ...anlage,
+          location: {
+            status: 'not_found',
+            source: '© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026',
+          },
+        }),
+    });
+    renderApp(`/objekte/${anlage.id}`);
+    expect(await screen.findByText(/Im Adressregister nicht gefunden/)).toBeTruthy();
   });
 
   it('legt ein Objekt mit Einheit und Verwalter aus der Kundensuche an', async () => {

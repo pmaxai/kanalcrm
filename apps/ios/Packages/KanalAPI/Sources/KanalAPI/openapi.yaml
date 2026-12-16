@@ -3556,6 +3556,7 @@ components:
         - id
         - displayName
         - address
+        - location
         - units
         - version
         - createdAt
@@ -3576,6 +3577,8 @@ components:
           description: Objektnummer der Hausverwaltung.
         address:
           $ref: '#/components/schemas/Address'
+        location:
+          $ref: '#/components/schemas/PropertyLocation'
         accessNotes:
           type: string
           description: Zugangshinweise.
@@ -3606,6 +3609,37 @@ components:
           type: string
           format: date-time
           description: Zuletzt geändert (UTC).
+    PropertyLocation:
+      type: object
+      description: |
+        Lage des Objekts aus dem Adressregister des BEV, gesucht nach Postleitzahl, Straße und
+        Hausnummer, ohne die Adresse an einen fremden Dienst zu schicken (ADR 0020). `pending`:
+        Das Adressregister ist noch nicht geladen. `not_found`: Die Adresse steht so nicht im
+        Adressregister oder liegt nicht in Österreich.
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - found
+            - not_found
+            - pending
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: Geografische Breite (WGS84), nur bei `found`.
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: Geografische Länge (WGS84), nur bei `found`.
+        source:
+          type: string
+          description: |
+            Quellenangabe, wie das BEV sie verlangt, z. B. „© Österreichisches Adressregister,
+            Stichtagsdaten vom 01.10.2026“; fehlt bei `pending`.
     PropertySummary:
       type: object
       required:

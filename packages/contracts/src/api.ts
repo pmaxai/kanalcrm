@@ -1817,6 +1817,7 @@ export interface components {
             /** @description Objektnummer der Hausverwaltung. */
             managerReference?: string;
             address: components["schemas"]["Address"];
+            location: components["schemas"]["PropertyLocation"];
             /** @description Zugangshinweise. */
             accessNotes?: string;
             /** @description Interne Notizen. */
@@ -1841,6 +1842,25 @@ export interface components {
              * @description Zuletzt geändert (UTC).
              */
             updatedAt: string;
+        };
+        /**
+         * @description Lage des Objekts aus dem Adressregister des BEV, gesucht nach Postleitzahl, Straße und
+         *     Hausnummer, ohne die Adresse an einen fremden Dienst zu schicken (ADR 0020). `pending`:
+         *     Das Adressregister ist noch nicht geladen. `not_found`: Die Adresse steht so nicht im
+         *     Adressregister oder liegt nicht in Österreich.
+         */
+        PropertyLocation: {
+            /** @enum {string} */
+            status: "found" | "not_found" | "pending";
+            /** @description Geografische Breite (WGS84), nur bei `found`. */
+            latitude?: number;
+            /** @description Geografische Länge (WGS84), nur bei `found`. */
+            longitude?: number;
+            /**
+             * @description Quellenangabe, wie das BEV sie verlangt, z. B. „© Österreichisches Adressregister,
+             *     Stichtagsdaten vom 01.10.2026“; fehlt bei `pending`.
+             */
+            source?: string;
         };
         PropertySummary: {
             /**
