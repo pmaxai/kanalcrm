@@ -33,3 +33,6 @@ xcuserdata/
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Karte für den Routendienst, legt nur die CI aus ihrem Cache ab
+infra/images/routing/map/*.osm.pbf

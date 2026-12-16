@@ -1,3 +1,4 @@
+import type { Router } from './distances/osrm.js';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
@@ -64,6 +65,8 @@ export interface AppDependencies {
   clock?: () => Date;
   /** Mail sending over Microsoft 365; off when no sender is set */
   mail?: MailSettings;
+  /** Routing service for the distance of visits (ADR 0021); off when not set */
+  router?: Router;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -168,7 +171,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerJobRoutes(app, { db: deps.db, clock });
   registerTeamRoutes(app, { db: deps.db });
   const mail = deps.mail ?? { sender: undefined };
-  registerVisitRoutes(app, { db: deps.db, clock, mail });
+  registerVisitRoutes(app, { db: deps.db, clock, mail, router: deps.router });
   registerMyVisitRoutes(app, { db: deps.db });
   registerVisitProgressRoutes(app, { db: deps.db, clock, mail });
   registerBillingRoutes(app, { db: deps.db });

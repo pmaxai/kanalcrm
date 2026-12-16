@@ -4043,6 +4043,40 @@ components:
           type: string
           format: date-time
           description: Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+    VisitRoute:
+      type: object
+      additionalProperties: false
+      description: |
+        Kilometer der einfachen Strecke vom Startpunkt zum Objekt, berechnet vom Routendienst mit
+        OpenStreetMap-Daten und kaufmännisch auf ganze Kilometer gerundet (ADR 0021).
+      required:
+        - status
+        - from
+        - source
+      properties:
+        status:
+          type: string
+          enum: [calculated, pending, not_possible]
+          description: |
+            `calculated`: `distanceKm` gilt für die heutigen Adressen. `pending`: noch nicht
+            berechnet, etwa weil der Routendienst nicht erreichbar war oder sich eine Adresse geändert
+            hat; das CRM rechnet nach. `not_possible`: siehe `reason`.
+        distanceKm:
+          type: integer
+          minimum: 0
+          description: Ganze Kilometer; nur bei `calculated`.
+        reason:
+          type: string
+          enum: [property_not_located, start_not_located, no_route]
+          description: |
+            Nur bei `not_possible`: Objekt oder Startpunkt sind nicht im Adressregister, oder es gibt
+            keine Straßenverbindung.
+        from:
+          type: string
+          description: Startpunkt, z. B. „Firmensitz Moosbrunn“ oder der Name der Außenstelle.
+        source:
+          type: string
+          description: Quelle der Kartendaten, „© OpenStreetMap-Mitwirkende“.
     StartSiteRef:
       type: object
       additionalProperties: false
@@ -6569,6 +6603,8 @@ components:
           description: Grund der Absage.
         startSite:
           $ref: '#/components/schemas/StartSiteRef'
+        route:
+          $ref: '#/components/schemas/VisitRoute'
         conflicts:
           type: array
           description: Überschneidungen; leer bei abgesagten Einsätzen.
@@ -6743,6 +6779,8 @@ components:
           description: |
             Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
             Abrechnung; fehlt ohne solchen Einsatz.
+        route:
+          $ref: '#/components/schemas/VisitRoute'
         customItemsReviewed:
           type: boolean
           description: |

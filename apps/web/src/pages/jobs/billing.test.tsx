@@ -128,6 +128,59 @@ function api(roles: Role[], billing: VisitBilling, routes: Parameters<typeof fak
 }
 
 describe('Abrechnung am Einsatz', () => {
+  it('schlägt die berechneten Kilometer vor und nennt Startpunkt und Quelle', async () => {
+    const withRoute: Visit = {
+      ...visit,
+      route: {
+        status: 'calculated',
+        distanceKm: 24,
+        from: 'Firmensitz Testdorf',
+        source: '© OpenStreetMap-Mitwirkende',
+      },
+    };
+    api(['dispatcher'], empty, {
+      [`GET /jobs/${job.id}/visits`]: () => json({ items: [withRoute] }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    expect(await screen.findByText(/Strecke: 24 km ab Firmensitz Testdorf/)).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Abrechnung erfassen' }));
+
+    const form = screen.getByRole('form', { name: 'Abrechnung erfassen' });
+    const kilometres = within(form).getByLabelText(/^Kilometer/);
+    expect(kilometres).toHaveProperty('value', '24');
+    expect(kilometres.getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      within(form).getByText(
+        'Vorschlag: 24 km ab Firmensitz Testdorf (© OpenStreetMap-Mitwirkende).',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('sagt, wenn sich die Kilometer nicht berechnen lassen, und schlägt nichts vor', async () => {
+    const withoutRoute: Visit = {
+      ...visit,
+      route: {
+        status: 'not_possible',
+        reason: 'property_not_located',
+        from: 'Außenstelle Probedorf',
+        source: '© OpenStreetMap-Mitwirkende',
+      },
+    };
+    api(['dispatcher'], empty, {
+      [`GET /jobs/${job.id}/visits`]: () => json({ items: [withoutRoute] }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Abrechnung erfassen' }));
+
+    const form = screen.getByRole('form', { name: 'Abrechnung erfassen' });
+    expect(within(form).getByLabelText(/^Kilometer/)).toHaveProperty('value', '');
+    expect(
+      within(form).getByText(
+        'Kilometer ab Außenstelle Probedorf lassen sich nicht berechnen. Das Objekt ist nicht im Adressregister.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('erfasst Arbeitszeit, Ergebnis, Kilometer und eine freie Position in Wiener Zeit', async () => {
     const { requests } = api(['dispatcher'], empty, {
       [`PUT /visits/${visit.id}/billing`]: () => json(recorded),

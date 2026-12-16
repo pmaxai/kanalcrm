@@ -173,7 +173,7 @@ struct VisitPricesTests {
 }
 
 struct BillingFormTests {
-    private func visit(suggested: Int? = 27) -> Visit {
+    private func visit(suggested: Int? = 27, route: Visit.Route? = nil) -> Visit {
         Visit(
             id: "00000000-0000-4000-8000-000000000001",
             plannedStart: instant("2026-12-15T09:00:00Z"),
@@ -187,8 +187,33 @@ struct BillingFormTests {
             urgency: "normal",
             propertyName: "Probeweg 7, 2485 Testdorf",
             address: Visit.Address(street: "Probeweg 7", postalCode: "2485", city: "Testdorf", country: "AT"),
-            suggestedDistanceKm: suggested
+            suggestedDistanceKm: suggested,
+            route: route
         )
+    }
+
+    @Test func prefersTheKilometresTheCRMCalculatedAndNamesTheStartPoint() throws {
+        let route = Visit.Route(distanceKm: 24, from: "Außenstelle Probedorf", source: "© OpenStreetMap-Mitwirkende")
+        let form = BillingForm(
+            facts: nil, visit: visit(route: route), onSite: nil, completed: nil, now: instant("2026-12-15T11:00:00Z"))
+        #expect(form.distance == "24")
+        #expect(form.distanceHint == "Berechnet vom CRM, © OpenStreetMap-Mitwirkende.")
+        #expect(form.startPoint == "Außenstelle Probedorf")
+        #expect(try #require(form.validated().facts).distanceKm == 24)
+    }
+
+    @Test func takesTheLastVisitWhileTheCRMCouldNotCalculate() {
+        let pending = Visit.Route(distanceKm: nil, from: "Firmensitz Testdorf", source: "© OpenStreetMap-Mitwirkende")
+        let form = BillingForm(
+            facts: nil, visit: visit(route: pending), onSite: nil, completed: nil, now: instant("2026-12-15T11:00:00Z"))
+        #expect(form.distance == "27")
+        #expect(form.distanceHint == "Vorschlag aus dem letzten Einsatz an diesem Objekt.")
+        #expect(form.startPoint == "Firmensitz Testdorf")
+
+        let olderServer = BillingForm(
+            facts: nil, visit: visit(suggested: nil), onSite: nil, completed: nil, now: instant("2026-12-15T11:00:00Z"))
+        #expect(olderServer.distance.isEmpty)
+        #expect(olderServer.startPoint == "Firmensitz")
     }
 
     @Test func startsFromOnSiteAndCompletedWithTheSuggestedKilometres() throws {

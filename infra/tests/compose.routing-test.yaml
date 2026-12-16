@@ -1,0 +1,8 @@
+# Nur für den Stack-Test: Der Routendienst rechnet einen Ausschnitt um Wien und Moosbrunn statt
+# ganz Österreich vor, damit das Bauen Sekunden statt Minuten dauert. Das veröffentlichte Image
+# enthält ganz Österreich.
+services:
+  routing:
+    build:
+      args:
+        BBOX: 16.2,47.95,16.6,48.3

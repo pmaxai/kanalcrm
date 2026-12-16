@@ -196,6 +196,41 @@ struct VisitsModelTests {
         #expect(offline.visit(withId: "00000000-0000-4000-8000-000000000002")?.prices == nil)
     }
 
+    @Test func keepsTheCalculatedKilometresAndTheStartPoint() async throws {
+        let calculated = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000006", start: "2026-12-15T12:00:00.000Z",
+            end: "2026-12-15T13:30:00.000Z",
+            extra: [
+                "route": [
+                    "status": "calculated", "distanceKm": 24, "from": "Firmensitz Testdorf",
+                    "source": "© OpenStreetMap-Mitwirkende",
+                ],
+                "suggestedDistanceKm": 27,
+            ])
+        let pending = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000007", start: "2026-12-15T14:00:00.000Z",
+            end: "2026-12-15T15:30:00.000Z",
+            extra: [
+                "route": [
+                    "status": "not_possible", "reason": "no_route", "from": "Außenstelle Probedorf",
+                    "source": "© OpenStreetMap-Mitwirkende",
+                ]
+            ])
+        let body = VisitFixtures.list([calculated, pending])
+        server.on("GET", "/api/my-visits") { _ in (200, body) }
+        await model().refresh(using: client)
+
+        // Ohne Netz, aus der Ablage.
+        let offline = model()
+        let route = try #require(offline.visit(withId: "00000000-0000-4000-8000-000000000006")?.route)
+        #expect(route.distanceKm == 24)
+        #expect(route.from == "Firmensitz Testdorf")
+        #expect(route.source == "© OpenStreetMap-Mitwirkende")
+        let without = try #require(offline.visit(withId: "00000000-0000-4000-8000-000000000007")?.route)
+        #expect(without.distanceKm == nil)
+        #expect(without.from == "Außenstelle Probedorf")
+    }
+
     @Test func toleratesFieldsFromANewerServer() async throws {
         let newer = VisitFixtures.visit(
             id: "00000000-0000-4000-8000-000000000005",

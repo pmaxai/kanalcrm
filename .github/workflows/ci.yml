@@ -100,8 +100,9 @@ jobs:
             echo "CRM_VERSION=ci"
             echo "KEYCLOAK_ADMIN_USER=ci-admin"
             echo "CRM_INITIAL_ADMINS=ci-buero"
-            # Mailversand gegen eine Attrappe von Microsoft 365 (tests/compose.mail-test.yaml)
-            echo "COMPOSE_FILE=compose.yaml:tests/compose.mail-test.yaml"
+            # Mailversand gegen eine Attrappe von Microsoft 365 (tests/compose.mail-test.yaml),
+            # Routendienst nur mit einem Ausschnitt der Karte (tests/compose.routing-test.yaml)
+            echo "COMPOSE_FILE=compose.yaml:tests/compose.mail-test.yaml:tests/compose.routing-test.yaml"
             echo "MAIL_SENDER=buero@example.test"
             echo "MAIL_TENANT_ID=00000000-0000-4000-8000-00000000c001"
             echo "MAIL_CLIENT_ID=00000000-0000-4000-8000-00000000c002"
@@ -109,6 +110,29 @@ jobs:
               echo "$name=$(openssl rand -hex 24)"
             done
           } > .env
+      # Geofabrik liefert langsam (rund 15 Minuten für Österreich): Die Karte kommt aus dem Cache.
+      - name: Kartenstand des Routendiensts
+        id: map
+        run: echo "file=austria-$(sed -n 's/^ARG EXTRACT=//p' images/routing/Dockerfile).osm.pbf" >> "$GITHUB_OUTPUT"
+      - name: Karte aus dem Cache
+        id: map-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
+      - name: Karte von Geofabrik laden
+        if: steps.map-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "images/routing/map/$FILE" "https://download.geofabrik.de/europe/$FILE" ||
+            rm -f "images/routing/map/$FILE"
+        env:
+          FILE: ${{ steps.map.outputs.file }}
+      - name: Karte in den Cache
+        if: steps.map-cache.outputs.cache-hit != 'true' && hashFiles(format('infra/images/routing/map/{0}', steps.map.outputs.file)) != ''
+        uses: actions/cache/save@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
       - name: Stack bauen und starten
         run: docker compose up -d --build --wait --wait-timeout 300
       - name: Stack prüfen
@@ -202,6 +226,14 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - name: Kartenstand des Routendiensts
+        id: map
+        run: echo "file=austria-$(sed -n 's/^ARG EXTRACT=//p' infra/images/routing/Dockerfile).osm.pbf" >> "$GITHUB_OUTPUT"
+      - name: Karte aus dem Cache des Stack-Tests
+        uses: actions/cache/restore@v6
+        with:
+          path: infra/images/routing/map/${{ steps.map.outputs.file }}
+          key: osm-${{ steps.map.outputs.file }}
       - name: Bei der GitHub Container Registry anmelden
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Eigene Images bauen und veröffentlichen
@@ -215,9 +247,31 @@ jobs:
             docker push "$image:latest"
             echo "Veröffentlicht: $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           }
+          # Datenimages (Adressregister, Karte) sind groß und ändern sich nur mit ihrem Verzeichnis:
+          # Gibt es für dessen Stand schon ein Image, bekommt es nur die neuen Tags, ohne neu zu bauen.
+          publish_data() {
+            local name="$1" dir="$2"
+            local image="ghcr.io/$owner/kanalcrm-$name"
+            local tree
+            tree="tree-$(git rev-parse "HEAD:$dir")"
+            if docker buildx imagetools inspect "$image:$tree" >/dev/null 2>&1; then
+              docker buildx imagetools create -t "$image:$GITHUB_SHA" -t "$image:latest" "$image:$tree"
+              echo "Unverändert, neu getaggt: $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            else
+              docker build --pull -t "$image:$tree" -t "$image:$GITHUB_SHA" -t "$image:latest" "$dir"
+              docker push "$image:$tree"
+              docker push "$image:$GITHUB_SHA"
+              docker push "$image:latest"
+              echo "Veröffentlicht: $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
           # Hilfsdienste: Build-Kontext ist das eigene Verzeichnis.
           for dir in infra/images/*/; do
-            publish "$(basename "$dir")" "$dir"
+            name="$(basename "$dir")"
+            case "$name" in
+              address-register | routing) publish_data "$name" "infra/images/$name" ;;
+              *) publish "$name" "$dir" ;;
+            esac
           done
           # Apps: Build-Kontext ist das Repo, wegen des pnpm-Workspace.
           for dockerfile in apps/*/Dockerfile; do

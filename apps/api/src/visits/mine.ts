@@ -1,3 +1,4 @@
+import { loadRoutes } from '../distances/visits.js';
 import type { FastifyInstance } from 'fastify';
 import { sql, type Kysely } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
@@ -169,6 +170,10 @@ export async function loadMyVisits(
     billing.set(row.id, await billingOf(db, row.id, row.job_status));
     distances.set(row.id, await suggestedDistance(db, row.id, row.property_id));
   }
+  const routes = await loadRoutes(
+    db,
+    rows.map((row) => row.id),
+  );
   const customItemsReviewed = (await loadRules(db)).some(
     (rule) => rule.key === 'custom_items' && rule.enabled,
   );
@@ -203,6 +208,7 @@ export async function loadMyVisits(
       prices: prices.get(row.id),
       billing: billing.get(row.id),
       suggestedDistanceKm: distances.get(row.id),
+      route: routes.get(row.id),
       customItemsReviewed,
       version: row.version,
       job: present({

@@ -29,11 +29,15 @@ struct BillingForm: Equatable {
     var items: [Item]
     /// Woher die Kilometer kommen, wenn die App sie vorgeschlagen hat.
     var distanceHint: String?
+    /// Von wo die Kilometer zählen: Firmensitz oder Außenstelle laut CRM.
+    var startPoint: String
 
     /// Ausgangspunkt: das zuletzt Erfasste; sonst die Zeiten aus „vor Ort“ und „abgeschlossen“ und die
-    /// Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt. Beim Abschließen (`endsNow`)
-    /// endet die Arbeitszeit jetzt, aber nie vor ihrem Beginn.
+    /// Kilometer, die das CRM ab dem Startpunkt berechnet hat, ohne sie die aus dem letzten
+    /// abgerechneten Einsatz am selben Objekt. Beim Abschließen (`endsNow`) endet die Arbeitszeit
+    /// jetzt, aber nie vor ihrem Beginn.
     init(facts: BillingFacts?, visit: Visit, onSite: Date?, completed: Date?, now: Date, endsNow: Bool = false) {
+        startPoint = visit.route?.from ?? "Firmensitz"
         if let facts {
             outcome = facts.outcome
             start = facts.workStartedAt
@@ -49,7 +53,10 @@ struct BillingForm: Equatable {
         start = onSite ?? visit.plannedStart
         end = max(endsNow ? now : completed ?? now, start)
         items = []
-        if let suggested = visit.suggestedDistanceKm {
+        if let route = visit.route, let calculated = route.distanceKm {
+            distance = String(calculated)
+            distanceHint = "Berechnet vom CRM, \(route.source)."
+        } else if let suggested = visit.suggestedDistanceKm {
             distance = String(suggested)
             distanceHint = "Vorschlag aus dem letzten Einsatz an diesem Objekt."
         } else {

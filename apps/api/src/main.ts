@@ -1,6 +1,7 @@
 import { buildApp, redactedLogging } from './app.js';
 import { createTokenVerifier, remoteSigningKeys } from './auth.js';
 import { loadConfig } from './config.js';
+import { osrmRouter } from './distances/osrm.js';
 import { createDatabase } from './db/database.js';
 import { migrateToLatest } from './db/migrate.js';
 
@@ -22,6 +23,8 @@ const app = buildApp({
   }),
   initialAdmins: config.initialAdmins,
   mail: config.mail,
+  // Short timeout: planning a visit waits for it; the worker catches up otherwise.
+  router: config.routingUrl ? osrmRouter(config.routingUrl, 1500) : undefined,
   logger: { level: config.logLevel, ...redactedLogging },
 });
 

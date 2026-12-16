@@ -26,3 +26,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0018](0018-app-vertraegt-neue-felder.md)            | Die Techniker-App verträgt neue Felder in Antworten    | Angenommen                               |
 | [0019](0019-app-rechnet-preise.md)                   | Die Techniker-App rechnet Preise ohne Netz             | Angenommen                               |
 | [0020](0020-koordinaten-adressregister.md)           | Koordinaten der Objekte aus dem Adressregister des BEV | Angenommen                               |
+| [0021](0021-routendienst-osrm.md)                    | Routendienst mit OSRM und OpenStreetMap-Daten          | Angenommen                               |
