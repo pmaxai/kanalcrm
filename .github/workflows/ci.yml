@@ -120,11 +120,18 @@ jobs:
         with:
           path: infra/images/routing/map/${{ steps.map.outputs.file }}
           key: osm-${{ steps.map.outputs.file }}
+      # In den Cache kommt die Karte nur mit stimmender Prüfsumme; das Image vertraut ihr dann.
       - name: Karte von Geofabrik laden
         if: steps.map-cache.outputs.cache-hit != 'true'
+        working-directory: infra/images/routing/map
         run: |
-          curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o "images/routing/map/$FILE" "https://download.geofabrik.de/europe/$FILE" ||
-            rm -f "images/routing/map/$FILE"
+          get() { curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 "$@"; }
+          if get -o "$FILE" "https://download.geofabrik.de/europe/$FILE" &&
+            get "https://download.geofabrik.de/europe/$FILE.md5" | md5sum -c; then
+            echo "Karte $FILE geladen und geprüft"
+          else
+            rm -f "$FILE"
+          fi
         env:
           FILE: ${{ steps.map.outputs.file }}
       - name: Karte in den Cache

@@ -15,22 +15,26 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl osmium-tool \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/osm
-# Die CI legt die Karte aus ihrem Cache nach map/, weil Geofabrik langsam liefert; sonst ist map/ leer.
+# Die CI legt die Karte aus ihrem Cache nach map/, weil Geofabrik langsam liefert und die CI zeitweise
+# abweist; sie hat die Prüfsumme schon beim Speichern im Cache geprüft. Sonst ist map/ leer.
 COPY map/ cache/
 # Gibt es den Stand nicht mehr, nimmt das Image den aktuellen; die Prüfsumme gilt für beide.
 # Geofabrik lehnt Verbindungen zeitweise ab: deshalb auch dann wiederholen (--retry-connrefused).
 RUN base="https://download.geofabrik.de/europe" \
  && name="austria-$EXTRACT.osm.pbf" \
  && if [ -f "cache/$name" ]; then \
-      echo "Karte $name aus dem Cache der CI" && mv "cache/$name" austria.osm.pbf; \
-    elif ! curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; then \
-      name="austria-latest.osm.pbf" \
-      && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
-      && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; \
+      echo "Karte $name aus dem Cache der CI, Prüfsumme dort geprüft" && mv "cache/$name" austria.osm.pbf; \
+    else \
+      if ! curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; then \
+        name="austria-latest.osm.pbf" \
+        && echo "Stand $EXTRACT fehlt bei Geofabrik, nehme $name" \
+        && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o austria.osm.pbf "$base/$name"; \
+      fi \
+      && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 "$base/$name.md5" \
+         | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
+      && md5sum -c austria.osm.pbf.md5; \
     fi \
  && rm -rf cache \
- && curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 "$base/$name.md5" | sed 's/ .*/  austria.osm.pbf/' > austria.osm.pbf.md5 \
- && md5sum -c austria.osm.pbf.md5 \
  && mkdir /map \
  && if [ -n "$BBOX" ]; then \
       osmium extract --bbox "$BBOX" --strategy complete_ways -o /map/austria.osm.pbf austria.osm.pbf; \
