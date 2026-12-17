@@ -5,6 +5,11 @@ import { noticeFileName, renderNoticePdf, type NoticeForPdf } from '../dunning/p
 import { loadInvoice } from '../invoices/issue.js';
 import { pdfFileName, renderInvoicePdf } from '../invoices/pdf.js';
 import { viennaDate } from '../time.js';
+import { SYSTEM_ACTOR } from '../audit.js';
+import { queueDamageReportMail } from '../damage-reports/versions.js';
+import type { DamageReportContent } from '../damage-reports/content.js';
+import { damageReportFileName, renderDamageReportPdf } from '../damage-reports/pdf.js';
+import { previewsFrom } from '../media/preview.js';
 import type { Attachment, MailTransport, SendResult } from './graph.js';
 
 /** After this many tries a mail counts as failed; the office can send it again by hand. */
@@ -63,8 +68,28 @@ async function claim(db: Kysely<Database>, now: Date): Promise<Row | undefined> 
     .executeTakeFirst();
 }
 
-async function attachments(db: Kysely<Database>, mail: Row, now: Date): Promise<Attachment[]> {
-  const files: Attachment[] = [];
+/**
+ * Microsoft Graph takes at most 4 MB per request, and attachments go base64 encoded: a third more.
+ * Damage reports that do not fit any more follow in mails of their own (ADR 0022).
+ */
+export const MAX_ATTACHMENT_BYTES = 2_500_000;
+
+type File = Attachment & { damageReportId?: string };
+
+export interface WorkerOptions {
+  /** Originals of photos for damage reports */
+  mediaDir?: string;
+  /** Tests make it smaller; MAX_ATTACHMENT_BYTES otherwise */
+  maxAttachmentBytes?: number;
+}
+
+async function attachments(
+  db: Kysely<Database>,
+  mail: Row,
+  now: Date,
+  options: WorkerOptions,
+): Promise<File[]> {
+  const files: File[] = [];
   // Letters and invoices are immutable, so the PDFs are the same as on the day the mail was queued.
   if (mail.dunning_notice_id) {
     const row = await db
@@ -92,7 +117,77 @@ async function attachments(db: Kysely<Database>, mail: Row, now: Date): Promise<
       content: await renderInvoicePdf(invoice),
     });
   }
+  // Damage reports: each version is fixed, the photos come from the unchanged originals.
+  if (mail.damage_report_ids.length > 0) {
+    const reports = await db
+      .selectFrom('damage_report')
+      .select(['id', 'version', 'content', 'created_at'])
+      .where('id', 'in', mail.damage_report_ids)
+      .execute();
+    const loadPreview = previewsFrom(options.mediaDir);
+    for (const id of mail.damage_report_ids) {
+      const row = reports.find((report) => report.id === id);
+      if (!row) throw new Error('damage report missing');
+      const report = {
+        version: row.version,
+        createdAt: row.created_at,
+        content: row.content as DamageReportContent,
+      };
+      files.push({
+        name: damageReportFileName(report),
+        contentType: 'application/pdf',
+        content: await renderDamageReportPdf(report, loadPreview),
+        damageReportId: id,
+      });
+    }
+  }
   return files;
+}
+
+/**
+ * Keeps the attachments of one mail below what Microsoft Graph takes. Invoices and letters always
+ * stay; damage reports stay in order as long as they fit, the others are queued as mails of their
+ * own to the same address, and this mail then lists only the reports it carries.
+ */
+async function fitIntoOneMail(
+  db: Kysely<Database>,
+  mail: Row,
+  files: File[],
+  now: Date,
+  limit: number,
+): Promise<File[]> {
+  const kept: File[] = [];
+  const later: string[] = [];
+  let size = 0;
+  for (const file of files) {
+    const fits = size + file.content.length <= limit;
+    if (file.damageReportId && !fits && kept.length > 0) {
+      later.push(file.damageReportId);
+      continue;
+    }
+    kept.push(file);
+    size += file.content.length;
+  }
+  if (later.length === 0) return files;
+  await db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable('outgoing_mail')
+      .set({
+        damage_report_ids: kept.flatMap((file) => file.damageReportId ?? []),
+        updated_at: now,
+      })
+      .where('id', '=', mail.id)
+      .execute();
+    for (const id of later) {
+      const queued = await queueDamageReportMail(trx, id, 'customer', {
+        actor: SYSTEM_ACTOR,
+        now,
+        address: mail.recipient,
+      });
+      if (typeof queued === 'string') throw new Error(`damage report not queued: ${queued}`);
+    }
+  });
+  return kept;
 }
 
 async function finish(db: Kysely<Database>, mail: Row, result: SendResult, now: Date) {
@@ -129,6 +224,7 @@ export async function sendNextMail(
   transport: MailTransport,
   log: WorkerLog,
   clock: () => Date = () => new Date(),
+  options: WorkerOptions = {},
 ): Promise<Outcome> {
   const mail = await claim(db, clock());
   if (!mail) return 'none';
@@ -157,7 +253,13 @@ export async function sendNextMail(
         to: mail.recipient,
         subject: mail.subject,
         body: mail.body,
-        attachments: await attachments(db, mail, now),
+        attachments: await fitIntoOneMail(
+          db,
+          mail,
+          await attachments(db, mail, now, options),
+          now,
+          options.maxAttachmentBytes ?? MAX_ATTACHMENT_BYTES,
+        ),
       });
     } catch (error) {
       log.error({ ...context, error: (error as Error).name }, 'mail could not be prepared');
@@ -178,10 +280,11 @@ export async function sendDueMails(
   transport: MailTransport,
   log: WorkerLog,
   clock: () => Date = () => new Date(),
-  batch = 50,
+  options: WorkerOptions & { batch?: number } = {},
 ): Promise<number> {
+  const batch = options.batch ?? 50;
   let handled = 0;
-  while (handled < batch && (await sendNextMail(db, transport, log, clock)) !== 'none') {
+  while (handled < batch && (await sendNextMail(db, transport, log, clock, options)) !== 'none') {
     handled += 1;
   }
   return handled;

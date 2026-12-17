@@ -59,6 +59,7 @@ const workerEnvSchema = z
     WORKER_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
     ADDRESS_REGISTER_DIR: z.string().min(1).default(DEFAULT_REGISTER_DIR),
     ROUTING_URL: routingUrl,
+    MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
   })
   .superRefine((env, ctx) => {
     if (!env.MAIL_SENDER) return;
@@ -125,6 +126,8 @@ export interface WorkerConfig {
   addressRegisterDir: string;
   /** Undefined when no routing service is set up */
   routingUrl: string | undefined;
+  /** Originals of photos for damage reports; the worker only reads them */
+  mediaDir: string;
 }
 
 export class ConfigError extends Error {
@@ -196,5 +199,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     pollSeconds: e.WORKER_POLL_SECONDS,
     addressRegisterDir: e.ADDRESS_REGISTER_DIR,
     routingUrl: e.ROUTING_URL,
+    mediaDir: e.MEDIA_DIR,
   };
 }

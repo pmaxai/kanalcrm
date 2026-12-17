@@ -1,3 +1,4 @@
+import type { DamageReportAccess } from './DamageReports';
 import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../api/errors';
@@ -210,7 +211,18 @@ export function JobPage({ roles }: { roles: readonly Role[] }) {
       </section>
     );
   }
-  return <JobCard job={job.data} canEdit={hasRole(roles, 'dispatcher')} />;
+  return (
+    <JobCard
+      job={job.data}
+      canEdit={hasRole(roles, 'dispatcher')}
+      damageReports={{
+        visible: hasRole(roles, 'dispatcher', 'accounting', 'management'),
+        canSend: hasRole(roles, 'dispatcher', 'accounting'),
+        insured: job.data.insuranceClaim !== undefined,
+        jobNumber: job.data.number,
+      }}
+    />
+  );
 }
 
 function StatusActions({ job }: { job: Job }) {
@@ -341,6 +353,9 @@ function historyText(entry: JobHistoryEntry): string {
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'report_recorded')
     return `Bericht für Einsatz am ${visitTime(entry)} erfasst`;
+  if (entry.action === 'damage_report_created') {
+    return `Schadensbericht für Einsatz am ${visitTime(entry)}: Fassung ${entry.damageReportVersion ?? ''} erstellt`;
+  }
   if (entry.action === 'visit_cancelled') {
     return `Einsatz am ${visitTime(entry)} abgesagt${entry.reason ? ` (Grund: ${entry.reason})` : ''}`;
   }
@@ -394,7 +409,15 @@ function History({ jobId }: { jobId: string }) {
   );
 }
 
-function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
+function JobCard({
+  job,
+  canEdit,
+  damageReports,
+}: {
+  job: Job;
+  canEdit: boolean;
+  damageReports: DamageReportAccess;
+}) {
   return (
     <section>
       <p>
@@ -483,6 +506,7 @@ function JobCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
         legalEntityId={job.legalEntity.id}
         canEdit={canEdit}
         canPlan={['open', 'scheduled', 'in_progress'].includes(job.status)}
+        damageReports={damageReports}
       />
 
       <h2>Rechnungen</h2>

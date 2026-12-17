@@ -685,6 +685,15 @@ h2 {
   border-top: 1px solid var(--color-border);
 }
 
+.damage-reports {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.damage-reports li {
+  margin-bottom: 0.4rem;
+}
+
 .billing h3 {
   margin: 0 0 0.4rem;
   font-size: 1rem;

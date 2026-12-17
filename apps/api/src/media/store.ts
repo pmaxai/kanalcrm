@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 /** Where the API keeps originals unless MEDIA_DIR says otherwise; a volume of its own. */
 export const DEFAULT_MEDIA_DIR = '/data/media';
@@ -38,6 +38,32 @@ export async function storeOriginal(dir: string, id: string, data: Uint8Array): 
 export async function readOriginal(dir: string, id: string): Promise<Buffer | undefined> {
   try {
     return await readFile(fileOf(dir, id));
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+/** Previews are derived from the originals and live apart from them, in a folder of their own. */
+const previewOf = (dir: string, id: string) => join(dir, 'previews', `${id}.jpg`);
+
+/** Stores or replaces a preview, written to a temporary file first so it is never half there. */
+export async function storePreview(dir: string, id: string, data: Uint8Array): Promise<void> {
+  const target = previewOf(dir, id);
+  await mkdir(dirname(target), { recursive: true });
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, data, { mode: 0o640 });
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+export async function readPreview(dir: string, id: string): Promise<Buffer | undefined> {
+  try {
+    return await readFile(previewOf(dir, id));
   } catch (error) {
     if ((error as { code?: string }).code === 'ENOENT') return undefined;
     throw error;

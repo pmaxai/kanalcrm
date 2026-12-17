@@ -106,7 +106,7 @@ while (!stop.signal.aborted) {
   await maintainRoutes();
   if (transport) {
     try {
-      await sendDueMails(db, transport, log);
+      await sendDueMails(db, transport, log, undefined, { mediaDir: config.mediaDir });
     } catch (error) {
       // Database not reachable or not migrated yet: try again in the next round.
       const { name } = error as Error;

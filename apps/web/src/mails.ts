@@ -14,6 +14,7 @@ export const MAIL_KIND_LABELS: Record<MailKind, string> = {
   reminder: 'Zahlungserinnerung',
   first_dunning: '1. Mahnung',
   second_dunning: '2. Mahnung',
+  damage_report: 'Schadensbericht',
 };
 
 export const MAIL_STATUS_LABELS: Record<MailStatus, string> = {

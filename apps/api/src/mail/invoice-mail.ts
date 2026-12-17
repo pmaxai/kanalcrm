@@ -1,3 +1,4 @@
+import { latestDamageReport, visitsOfInvoice } from '../damage-reports/versions.js';
 import { sql, type Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import type { MailSettings } from '../config.js';
@@ -105,9 +106,25 @@ export async function queueInvoiceMail(
   };
   const template = await templateFor(trx, kind);
   const { subject, body } = compose(template, values, invoice.seller as Seller);
+  // With an invoice go the latest damage reports of its visits, one PDF per visit.
+  const damageReportIds: string[] = [];
+  if (kind !== 'cancellation_invoice') {
+    for (const visitId of await visitsOfInvoice(trx, invoice.id)) {
+      const report = await latestDamageReport(trx, visitId);
+      if (report) damageReportIds.push(report.id);
+    }
+  }
   return queueMail(
     trx,
-    { kind, recipient, subject, body, jobId: invoice.job_id, invoiceId: invoice.id },
+    {
+      kind,
+      recipient,
+      subject,
+      body,
+      jobId: invoice.job_id,
+      invoiceId: invoice.id,
+      damageReportIds,
+    },
     { entityType: 'invoice', entityId: invoice.id, invoiceNumber: invoice.number },
     options.actor,
     options.now,

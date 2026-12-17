@@ -1,3 +1,4 @@
+import { updateDamageReport } from '../damage-reports/versions.js';
 import type { components } from '@kanalcrm/contracts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
@@ -174,8 +175,12 @@ function rejectAccess(reply: FastifyReply, result: 'not-found' | 'forbidden') {
       );
 }
 
-export function registerReportRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
+export function registerReportRoutes(
+  app: FastifyInstance,
+  deps: { db: Kysely<Database>; clock?: () => Date },
+): void {
   const { db } = deps;
+  const clock = deps.clock ?? (() => new Date());
 
   app.get<{ Reply: VisitReport | Problem }>(
     '/visits/:visitId/report',
@@ -237,6 +242,12 @@ export function registerReportRoutes(app: FastifyInstance, deps: { db: Kysely<Da
             .execute();
         }
         const after = await loadReport(trx, visit.id);
+        // Already sent: a new version of the damage report, the office sends it.
+        await updateDamageReport(trx, visit.id, {
+          reason: 'changed',
+          actor: user.subject,
+          now: clock(),
+        });
         await writeAudit(trx, {
           actorSubject: user.subject,
           action: 'visit.report_recorded',

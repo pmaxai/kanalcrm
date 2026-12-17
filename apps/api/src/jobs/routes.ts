@@ -558,7 +558,7 @@ export function registerJobRoutes(
         .orderBy('a.id')
         .execute();
 
-      const items = rows.map((row): JobHistoryEntry => {
+      const items = rows.flatMap((row): JobHistoryEntry | [] => {
         const changes = (row.changes ?? {}) as Record<string, unknown>;
         const actor =
           row.actor_subject === SYSTEM_ACTOR ? 'System' : (row.name ?? row.username ?? 'Unbekannt');
@@ -691,6 +691,14 @@ export function registerJobRoutes(
             visitStart: changes.plannedStart as string,
           };
         }
+        if (row.action === 'visit.damage_report_created') {
+          return {
+            ...base,
+            action: 'damage_report_created' as const,
+            visitStart: changes.plannedStart as string,
+            damageReportVersion: changes.version as number,
+          };
+        }
         if (row.action === 'visit.report_recorded') {
           return {
             ...base,
@@ -722,7 +730,9 @@ export function registerJobRoutes(
             insurerName: name,
           });
         }
-        return { ...base, action: 'created' };
+        if (row.action === 'job.created') return { ...base, action: 'created' };
+        // Not part of the history, e.g. photos: they show at the visit.
+        return [];
       });
       return { items };
     },

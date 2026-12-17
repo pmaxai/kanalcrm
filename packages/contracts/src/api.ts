@@ -1271,6 +1271,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/damage-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fassungen des Schadensberichts eines Einsatzes
+         * @description Die erste Fassung entsteht, wenn die Rechnung des Einsatzes ausgestellt wird; jede spätere,
+         *     wenn sich danach Bericht oder Fotos ändern. Neueste zuerst.
+         */
+        get: operations["listDamageReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/damage-reports/{damageReportId}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Schadensbericht als PDF/A
+         * @description Eine Fassung als PDF/A-3b, immer gleich aus den festgeschriebenen Angaben und den
+         *     Originalen der Fotos erzeugt. Bis zu 16 Fotos verkleinert, alle mit Zeit und Prüfsumme.
+         */
+        get: operations["getDamageReportPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/damage-reports/{damageReportId}/mails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Schadensbericht per E-Mail senden
+         * @description Legt eine E-Mail mit dieser Fassung als PDF in die Warteschlange: an den Rechnungsempfänger
+         *     (`customer`) oder an das Schadenpostfach des Versicherers (`insurer`). 409, wenn dafür keine
+         *     Adresse hinterlegt ist, der Auftrag kein Versicherungsfall ist oder der Mailversand nicht
+         *     eingerichtet ist.
+         */
+        post: operations["sendDamageReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{invoiceId}/payments": {
         parameters: {
             query?: never;
@@ -2188,6 +2253,41 @@ export interface components {
              */
             archivedAt?: string;
         };
+        /** @description Eine Fassung des Schadensberichts eines Einsatzes. */
+        DamageReport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            /** @description Fassung, 1 für die erste. */
+            version: number;
+            /**
+             * @description `invoice` mit der Rechnung entstanden, `changed` nach einer Änderung von Bericht oder Fotos.
+             * @enum {string}
+             */
+            reason: "invoice" | "changed";
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Fotos in dieser Fassung. */
+            photoCount?: number;
+            /**
+             * Format: date-time
+             * @description Zuletzt per E-Mail gesendet; fehlt, solange keine E-Mail mit dieser Fassung hinausging.
+             */
+            sentAt?: string;
+            /** @description Eine E-Mail mit dieser Fassung wartet auf den Versand. */
+            mailPending?: boolean;
+        };
+        DamageReportList: {
+            items: components["schemas"]["DamageReport"][];
+        };
+        DamageReportMailRequest: {
+            /**
+             * @description `customer` der Rechnungsempfänger, `insurer` das Schadenpostfach des Versicherers.
+             * @enum {string}
+             */
+            recipient: "customer" | "insurer";
+        };
         /**
          * @description `before` vor der Arbeit, `after` danach.
          * @enum {string}
@@ -2631,7 +2731,7 @@ export interface components {
              * @description `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
              *     `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
              *     `billing_recorded` (Abrechnung eines Einsatzes erfasst), `report_recorded` (Bericht eines
-             *     Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+             *     Einsatzes erfasst), `damage_report_created` (neue Fassung des Schadensberichts), `invoice_issued` (Rechnung ausgestellt),
              *     `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
              *     `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
              *     `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
@@ -2642,7 +2742,7 @@ export interface components {
              *     `reason`).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "damage_report_created" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -2676,6 +2776,8 @@ export interface components {
             recipient?: string;
             /** @description Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent. */
             amountCents?: number;
+            /** @description Bei `damage_report_created` die Fassung. */
+            damageReportVersion?: number;
             dunningLevel?: components["schemas"]["DunningLevel"];
             /**
              * Format: date
@@ -2906,10 +3008,11 @@ export interface components {
         /**
          * @description `invoice` (Rechnung), `collective_invoice` (Sammelrechnung), `cancellation_invoice`
          *     (Stornorechnung), `visit_planned` (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
-         *     `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
+         *     `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung),
+         *     `damage_report` (Schadensbericht).
          * @enum {string}
          */
-        MailKind: "invoice" | "collective_invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning";
+        MailKind: "invoice" | "collective_invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning" | "damage_report";
         /**
          * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
          *     `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
@@ -2950,6 +3053,8 @@ export interface components {
              * @description Bei Mahnungen die Erinnerung oder Mahnung, deren PDF angehängt wird.
              */
             dunningNoticeId?: string;
+            /** @description Fassungen des Schadensberichts, deren PDF angehängt wird. */
+            damageReportIds?: string[];
             /** @description Bisherige Versuche. */
             attempts: number;
             /**
@@ -3979,6 +4084,8 @@ export interface components {
     parameters: {
         /** @description Kennung des Teams. */
         TeamId: string;
+        /** @description Kennung einer Fassung des Schadensberichts. */
+        DamageReportId: string;
         /** @description Kennung des Fotos, von der App vergeben. */
         MediaId: string;
         /** @description Kennung des Einsatzes. */
@@ -6158,6 +6265,92 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MailRequest"];
+            };
+        };
+        responses: {
+            /** @description In der Warteschlange. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listDamageReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Fassungen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DamageReportList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDamageReportPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung einer Fassung des Schadensberichts. */
+                damageReportId: components["parameters"]["DamageReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    sendDamageReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung einer Fassung des Schadensberichts. */
+                damageReportId: components["parameters"]["DamageReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DamageReportMailRequest"];
             };
         };
         responses: {

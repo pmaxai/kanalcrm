@@ -1,3 +1,4 @@
+import { updateDamageReport } from '../damage-reports/versions.js';
 import type { components } from '@kanalcrm/contracts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
@@ -9,6 +10,7 @@ import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { parseOrReject } from '../validation.js';
+import { keepPreview } from './preview.js';
 import { readOriginal, sha256, storeOriginal } from './store.js';
 
 type MediaAsset = components['schemas']['MediaAsset'];
@@ -290,6 +292,10 @@ export function registerMediaRoutes(
       if (row.received_at) return reply.send(mediaOf(row));
 
       await storeOriginal(mediaDir, row.id, body);
+      // Before the report gets its new version, so its PDF finds the preview.
+      await keepPreview(mediaDir, row.id, body).catch((error: Error) => {
+        request.log.warn({ mediaId: row.id, error: error.name }, 'preview not kept');
+      });
       await db.transaction().execute(async (trx) => {
         const updated = await trx
           .updateTable('media_asset')
@@ -304,6 +310,11 @@ export function registerMediaRoutes(
           entityType: 'visit',
           entityId: visit.id,
           changes: { jobId: visit.job_id, mediaId: row.id, phase: row.phase, sha256: row.sha256 },
+        });
+        await updateDamageReport(trx, visit.id, {
+          reason: 'changed',
+          actor: user.subject,
+          now: clock(),
         });
       });
       const stored = await selectMedia(db).where('m.id', '=', row.id).executeTakeFirstOrThrow();
@@ -365,6 +376,11 @@ export function registerMediaRoutes(
             sha256: found.row.sha256,
             reason: input.reason,
           },
+        });
+        await updateDamageReport(trx, found.visit.id, {
+          reason: 'changed',
+          actor: user.subject,
+          now: clock(),
         });
       });
       return reply.code(204).send(null);

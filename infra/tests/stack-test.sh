@@ -320,6 +320,13 @@ if ! docker compose exec -T api sh -c 'probe=/data/media/.probe && touch "$probe
   fail "API kann im Volume media keine Fotos ablegen"
 fi
 ok "API legt Fotos im eigenen Volume media ab"
+if ! docker compose exec -T worker test -r /data/media; then
+  fail "Worker kann die Fotos für Schadensberichte nicht lesen"
+fi
+if docker compose exec -T worker sh -c 'touch /data/media/.probe' 2>/dev/null; then
+  fail "Worker kann im Volume media schreiben"
+fi
+ok "Worker liest die Fotos nur, für die Schadensberichte"
 
 # --- Routendienst (ADR 0021) ---------------------------------------------------
 expect_eq "$(docker compose ps --format '{{.Health}}' routing)" "healthy" "Routendienst läuft und meldet sich gesund"

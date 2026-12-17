@@ -8,7 +8,7 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | ---------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------- |
 | [0001](0001-architekturentscheidungen-festhalten.md) | Architekturentscheidungen im Repo festhalten           | Angenommen                               |
 | [0002](0002-monorepo-typescript-swift.md)            | Ein Repo mit TypeScript und nativer iOS-App            | Angenommen                               |
-| [0003](0003-betrieb-exoscale-docker-compose.md)      | Betrieb auf Exoscale mit Docker Compose                | Angenommen                               |
+| [0003](0003-betrieb-exoscale-docker-compose.md)      | Betrieb auf Exoscale mit Docker Compose                | Angenommen, teilweise ersetzt durch 0022 |
 | [0004](0004-nur-vpn-oeffentlich.md)                  | Nur der VPN-Zugang ist aus dem Internet erreichbar     | Angenommen                               |
 | [0005](0005-eigener-login-dienst.md)                 | Eigener Login-Dienst mit OpenID Connect                | Angenommen                               |
 | [0006](0006-sprache.md)                              | Englisch im Code, Deutsch in Oberfläche und Doku       | Angenommen                               |
@@ -27,3 +27,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0019](0019-app-rechnet-preise.md)                   | Die Techniker-App rechnet Preise ohne Netz             | Angenommen                               |
 | [0020](0020-koordinaten-adressregister.md)           | Koordinaten der Objekte aus dem Adressregister des BEV | Angenommen                               |
 | [0021](0021-routendienst-osrm.md)                    | Routendienst mit OSRM und OpenStreetMap-Daten          | Angenommen                               |
+| [0022](0022-schadensbericht-pdf-a.md)                | Schadensbericht als PDF/A aus der API                  | Angenommen                               |

@@ -30,6 +30,7 @@ import * as m0027 from './migrations/0027_start_sites.js';
 import * as m0028 from './migrations/0028_visit_routes.js';
 import * as m0029 from './migrations/0029_visit_reports.js';
 import * as m0030 from './migrations/0030_media_assets.js';
+import * as m0031 from './migrations/0031_damage_reports.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -66,6 +67,7 @@ const migrations: Record<string, Migration> = {
   '0028_visit_routes': m0028,
   '0029_visit_reports': m0029,
   '0030_media_assets': m0030,
+  '0031_damage_reports': m0031,
 };
 
 const provider: MigrationProvider = {
