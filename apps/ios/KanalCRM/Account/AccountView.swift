@@ -7,6 +7,7 @@ struct AccountView: View {
 
     @Environment(Session.self) private var session
     @State private var confirmsSignOut = false
+    @AppStorage(VideoSettings.cellularKey) private var videosOverCellular = false
 
     var body: some View {
         NavigationStack {
@@ -50,6 +51,16 @@ struct AccountView: View {
                 }
 
                 Section {
+                    Toggle("Videos auch über Mobilfunk hochladen", isOn: $videosOverCellular)
+                } header: {
+                    Text("Videos")
+                } footer: {
+                    Text(
+                        "Sonst lädt die App Videos der Kanalkamera nur im WLAN hoch, auch im Hintergrund. Gilt für Videos, die danach zu laden beginnen."
+                    )
+                }
+
+                Section {
                     NavigationLink("Verbindung") {
                         ConnectionView(check: .live(), addressEditable: false)
                     }
@@ -67,6 +78,8 @@ struct AccountView: View {
             .task { await session.loadAccount() }
             .confirmationDialog("Abmelden?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
                 Button("Abmelden", role: .destructive) {
+                    // Laufende Hintergrund-Uploads enden mit der Anmeldung.
+                    VideoTransfer.shared.cancelAll()
                     Task { await session.signOut() }
                 }
             } message: {
@@ -80,8 +93,8 @@ struct AccountView: View {
         guard pendingReports > 0 else { return base }
         let lost =
             pendingReports == 1
-            ? "Eine Meldung, Abrechnung, ein Bericht oder Foto ist noch nicht beim CRM und geht verloren."
-            : "\(pendingReports) Meldungen, Abrechnungen, Berichte oder Fotos sind noch nicht beim CRM und gehen verloren."
+            ? "Eine Meldung, Abrechnung, ein Bericht, Foto oder Video ist noch nicht beim CRM und geht verloren."
+            : "\(pendingReports) Meldungen, Abrechnungen, Berichte, Fotos oder Videos sind noch nicht beim CRM und gehen verloren."
         return "\(lost) \(base)"
     }
 

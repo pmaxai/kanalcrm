@@ -17,7 +17,7 @@ export interface DamageReportAccess {
 
 const REASONS: Record<DamageReport['reason'], string> = {
   invoice: 'mit der Rechnung',
-  changed: 'nach Änderung von Bericht oder Fotos',
+  changed: 'nach Änderung von Bericht, Fotos oder Videos',
 };
 
 function state(report: DamageReport): string {
@@ -81,7 +81,7 @@ function Send({
 
 /**
  * Schadensbericht als PDF/A: die erste Fassung entsteht mit der Rechnung und geht mit ihr hinaus.
- * Ändern sich danach Bericht oder Fotos, entsteht eine neue Fassung, die das Büro hier sendet.
+ * Ändern sich danach Bericht, Fotos oder Videos, entsteht eine neue Fassung, die das Büro hier sendet.
  */
 export function DamageReports({
   visit,
@@ -121,6 +121,8 @@ export function DamageReports({
             {REASONS[report.reason]}
             {report.photoCount !== undefined &&
               ` · ${report.photoCount} ${report.photoCount === 1 ? 'Foto' : 'Fotos'}`}
+            {report.videoCount !== undefined &&
+              ` · ${report.videoCount} ${report.videoCount === 1 ? 'Video' : 'Videos'}`}
             <span className="meta"> · {state(report)}</span>{' '}
             <PdfButton
               label={`PDF Fassung ${report.version}`}

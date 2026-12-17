@@ -182,7 +182,13 @@ describe('Fotos vorher und nachher', () => {
     expect(await audit('media.uploaded')).toEqual([
       {
         entity_id: visitId,
-        changes: { jobId, mediaId: body.id, phase: 'before', sha256: checksum(original) },
+        changes: {
+          jobId,
+          mediaId: body.id,
+          kind: 'photo',
+          phase: 'before',
+          sha256: checksum(original),
+        },
       },
     ]);
   });

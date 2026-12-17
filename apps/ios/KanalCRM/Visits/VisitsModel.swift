@@ -109,10 +109,23 @@ final class VisitsModel {
         snapshot?.visits.first { $0.id == id }
     }
 
-    /// Beginn von heute bis Beginn des Tages nach dem letzten angezeigten, in `Europe/Vienna`.
+    /// Wie weit die App zurückschaut: Videos gehen bis zur Rechnung (PO, 17.12.2026).
+    static let pastDayCount = 14
+
+    /// Beginn des Tages vor zwei Wochen bis Beginn des Tages nach dem letzten angezeigten, in
+    /// `Europe/Vienna`. Vergangene Einsätze zeigt die App nur, um Videos nachzureichen.
     static func range(around now: Date) -> (from: Date, to: Date) {
-        let from = Vienna.startOfDay(now)
-        return (from, Vienna.adding(days: dayCount, to: from))
+        let today = Vienna.startOfDay(now)
+        return (Vienna.adding(days: -pastDayCount, to: today), Vienna.adding(days: dayCount, to: today))
+    }
+
+    /// Vergangene Einsätze, die noch nicht verrechnet sind, der jüngste zuerst: Für sie nimmt das
+    /// CRM noch Videos.
+    var recentVisits: [Visit] {
+        let today = Vienna.startOfDay(now())
+        return (snapshot?.visits ?? [])
+            .filter { $0.plannedEnd <= today && $0.invoicedAt == nil }
+            .sorted { $0.plannedStart > $1.plannedStart }
     }
 
     var today: Date {

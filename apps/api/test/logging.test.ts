@@ -30,6 +30,8 @@ describe('logging', () => {
       url: '/me',
       headers: { authorization: 'Bearer kaputt-123' },
     });
+    const ticket = 'T'.repeat(43);
+    await app.inject({ method: 'GET', url: `/media-tickets/${ticket}/content?download=true` });
     await app.close();
     await database.drop();
 
@@ -39,5 +41,7 @@ describe('logging', () => {
     expect(log).not.toContain('kaputt-123');
     expect(log).not.toContain('person@example.test');
     expect(log).not.toContain('Erika Beispiel');
+    expect(log).not.toContain(ticket);
+    expect(log).toContain('/media-tickets/[entfernt]/content');
   });
 });

@@ -1,4 +1,5 @@
 import { loadMyLegalTexts, requiredDocuments } from '../legal-texts/routes.js';
+import { invoicedAt } from '../invoices/settle.js';
 import { loadMedia } from '../media/routes.js';
 import { loadCatalog, loadReports } from '../reports/routes.js';
 import { loadRoutes } from '../distances/visits.js';
@@ -185,6 +186,11 @@ export async function loadMyVisits(
     db,
     rows.map((row) => row.id),
   );
+  // Videos until the invoice (PO, 17.12.2026).
+  const invoiced = await invoicedAt(
+    db,
+    rows.map((row) => row.id),
+  );
   // For the head of the work report the app makes on the iPhone.
   const entities = await db
     .selectFrom('legal_entity')
@@ -233,7 +239,10 @@ export async function loadMyVisits(
       suggestedDistanceKm: distances.get(row.id),
       route: routes.get(row.id),
       report: reports.get(row.id),
-      media: media.get(row.id),
+      // Older apps know only photos (ADR 0018); videos come in a field of their own.
+      media: nonEmpty(media.get(row.id)?.filter((item) => item.kind === 'photo')),
+      videos: nonEmpty(media.get(row.id)?.filter((item) => item.kind === 'video')),
+      invoicedAt: invoiced.get(row.id)?.toISOString(),
       requiredDocuments: required.get(row.id),
       customItemsReviewed,
       version: row.version,
@@ -322,3 +331,5 @@ export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<D
     },
   );
 }
+
+const nonEmpty = <T>(items: T[] | undefined) => (items && items.length > 0 ? items : undefined);

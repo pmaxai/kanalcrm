@@ -141,3 +141,33 @@ export async function billingJobOf(
     .executeTakeFirstOrThrow();
   return section.job_id;
 }
+
+/**
+ * When each visit was first invoiced and still is: the earliest issued invoice of its own or
+ * collective invoice with a section for it. A cancelled invoice no longer counts.
+ */
+export async function invoicedAt(db: Db, visitIds: readonly string[]): Promise<Map<string, Date>> {
+  const result = new Map<string, Date>();
+  if (visitIds.length === 0) return result;
+  const own = await db
+    .selectFrom('invoice as i')
+    .select(['i.visit_id as visit_id', 'i.issued_at'])
+    .where('i.visit_id', 'in', visitIds)
+    .where('i.kind', '=', 'invoice')
+    .where('i.status', '=', 'issued')
+    .execute();
+  const sections = await db
+    .selectFrom('invoice_section as s')
+    .innerJoin('invoice as i', 'i.id', 's.invoice_id')
+    .select(['s.visit_id as visit_id', 'i.issued_at'])
+    .where('s.visit_id', 'in', visitIds)
+    .where('i.kind', '=', 'invoice')
+    .where('i.status', '=', 'issued')
+    .execute();
+  for (const row of [...own, ...sections]) {
+    if (!row.visit_id || !row.issued_at) continue;
+    const known = result.get(row.visit_id);
+    if (!known || row.issued_at < known) result.set(row.visit_id, row.issued_at);
+  }
+  return result;
+}

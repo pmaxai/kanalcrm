@@ -1040,18 +1040,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Fotos eines Einsatzes
-         * @description Angemeldete und hochgeladene Fotos, ohne entfernte, in der Reihenfolge der Aufnahme.
+         * Fotos und Videos eines Einsatzes
+         * @description Angemeldete und hochgeladene Fotos und Videos, ohne entfernte, in der Reihenfolge, in der
+         *     ihre Prüfsumme entstand.
          *     Techniker nur für Einsätze, zu deren Besetzung sie gehören.
          */
         get: operations["listVisitMedia"];
         put?: never;
         /**
-         * Foto anmelden
-         * @description Meldet ein Foto mit der Prüfsumme an, die beim Aufnehmen am iPhone entstanden ist; die Datei
-         *     folgt mit `PUT /media/{mediaId}/content`. Die Kennung vergibt die App, damit sie nach einem
+         * Foto oder Video anmelden
+         * @description Meldet ein Foto oder Video mit der Prüfsumme an, die am iPhone entstanden ist; die Datei
+         *     folgt beim Foto mit `PUT /media/{mediaId}/content`, beim Video mit einem Ticket über
+         *     `PUT /media-tickets/{ticket}/content`. Die Kennung vergibt die App, damit sie nach einem
          *     Funkloch gefahrlos noch einmal anmelden kann: dieselben Angaben ergeben 200, andere 409. 409
-         *     auch bei abgesagtem Einsatz und storniertem Auftrag. Nur Techniker der Besetzung.
+         *     auch bei abgesagtem Einsatz und storniertem Auftrag, bei Videos auch, wenn sie nach der
+         *     Rechnung des Einsatzes übernommen wurden. Videos haben die Quelle `sewer_camera`, Fotos
+         *     `app_camera` (Vorgabe). Nur Techniker der Besetzung.
          */
         post: operations["registerMedia"];
         delete?: never;
@@ -1081,6 +1085,59 @@ export interface paths {
          *     derselben Datei ergibt 200 ohne Änderung. Nur Techniker der Besetzung.
          */
         put: operations["uploadMediaContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{mediaId}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ticket für eine Aufnahme
+         * @description Ein Ticket statt des Zugriffstokens (ADR 0025). `upload`: für den Hintergrund-Upload am
+         *     iPhone, nur Techniker der Besetzung, solange das Original fehlt (sonst 409), gültig 7 Tage.
+         *     `view`: zum Abspielen und Herunterladen im Browser, für alle, die die Aufnahme sehen, gültig
+         *     4 Stunden; 404, solange das Original fehlt.
+         */
+        post: operations["createMediaTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media-tickets/{ticket}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Original mit Ticket abspielen oder herunterladen
+         * @description Für `<video>` im Browser, das kein Zugriffstoken mitschicken kann; das Ticket berechtigt
+         *     (ADR 0025). Unterstützt Teilbereiche (`Range`) zum Spulen. Mit `download=true` als Anhang
+         *     mit Dateinamen. Ein unbekanntes oder abgelaufenes Ticket ergibt 404.
+         */
+        get: operations["getMediaWithTicket"];
+        /**
+         * Original mit Ticket hochladen
+         * @description Für den Hintergrund-Upload am iPhone, ohne Zugriffstoken; das Ticket berechtigt (ADR 0025).
+         *     Die Datei kommt so, wie sie angemeldet wurde, bei Videos bis 2 GB. Der Server prüft Größe
+         *     und Prüfsumme (SHA-256) beim Empfang, legt das Original unverändert ab und setzt einen
+         *     eigenen Zeitstempel. Passt etwas nicht, 422 (Prüfsumme) oder 413 (zu groß), und nichts wird
+         *     abgelegt. Ein unbekanntes oder abgelaufenes Ticket ergibt 404; die App holt ein neues.
+         */
+        put: operations["uploadMediaWithTicket"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2414,6 +2471,8 @@ export interface components {
             createdAt: string;
             /** @description Fotos in dieser Fassung. */
             photoCount?: number;
+            /** @description Videos in dieser Fassung; fehlt ohne Videos. */
+            videoCount?: number;
             /**
              * Format: date-time
              * @description Zuletzt per E-Mail gesendet; fehlt, solange keine E-Mail mit dieser Fassung hinausging.
@@ -2438,15 +2497,39 @@ export interface components {
          */
         MediaPhase: "before" | "after";
         /**
-         * @description Art der Aufnahme; Videos kommen später dazu.
+         * @description `photo` Foto aus der Kamera der App, `video` Video der Kanalkamera.
          * @enum {string}
          */
-        MediaKind: "photo";
+        MediaKind: "photo" | "video";
         /**
-         * @description Dateiformat des Originals.
+         * @description Dateiformat des Originals; Fotos JPEG, Videos MP4 oder MOV.
          * @enum {string}
          */
-        MediaContentType: "image/jpeg";
+        MediaContentType: "image/jpeg" | "video/mp4" | "video/quicktime";
+        /**
+         * @description Woher die Aufnahme kommt: `app_camera` Kamera der App (Primärbeleg), `sewer_camera`
+         *     Kanalkamera, aus der Fotomediathek übernommen.
+         * @enum {string}
+         */
+        MediaSource: "app_camera" | "sewer_camera";
+        /**
+         * @description `upload` Original hochladen, `view` Original abspielen oder herunterladen.
+         * @enum {string}
+         */
+        MediaTicketPurpose: "upload" | "view";
+        MediaTicketInput: {
+            purpose: components["schemas"]["MediaTicketPurpose"];
+        };
+        /**
+         * @description Kurzlebiges Ticket für eine Aufnahme statt des Zugriffstokens (ADR 0025). Es steht im Pfad
+         *     von `/media-tickets/{ticket}/content` und gilt nur für diese Aufnahme und diesen Zweck.
+         */
+        MediaTicket: {
+            ticket: string;
+            purpose: components["schemas"]["MediaTicketPurpose"];
+            /** Format: date-time */
+            expiresAt: string;
+        };
         /**
          * @description `work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen, `order` Auftrag
          *     mit Preisinfo, `assignment` Abtretungserklärung.
@@ -2583,16 +2666,26 @@ export interface components {
             /** @description Prüfsumme des Originals, beim Aufnehmen am iPhone gebildet, kleingeschrieben. */
             sha256: string;
             contentType: components["schemas"]["MediaContentType"];
+            /** @description Fotos höchstens 30 MB, Videos höchstens 2 GB. */
             sizeBytes: number;
             /**
              * Format: date-time
-             * @description Aufnahmezeitpunkt laut iPhone.
+             * @description Wann am iPhone die Prüfsumme entstand: beim Foto die Aufnahme, beim Video die Übernahme
+             *     aus der Fotomediathek. Bei Videos nicht nach der Rechnung des Einsatzes.
              */
             capturedAt: string;
             /** @description Gerät, z. B. „iPhone17,1 · iOS 26.2“. */
             device: string;
+            source?: components["schemas"]["MediaSource"];
+            /**
+             * Format: date-time
+             * @description Aufnahmezeit laut Videodatei, sofern sie drinsteht; nur bei Videos.
+             */
+            recordedAt?: string;
+            /** @description Länge des Videos in Sekunden, gerundet; nur bei Videos. */
+            durationSeconds?: number;
         };
-        /** @description Ein Foto eines Einsatzes mit Prüfsumme des Originals. */
+        /** @description Ein Foto oder Video eines Einsatzes mit Prüfsumme des Originals. */
         MediaAsset: {
             /** Format: uuid */
             id: string;
@@ -2605,7 +2698,7 @@ export interface components {
             sizeBytes: number;
             /**
              * Format: date-time
-             * @description Aufnahmezeitpunkt laut iPhone.
+             * @description Wann am iPhone die Prüfsumme entstand: beim Foto die Aufnahme, beim Video die Übernahme.
              */
             capturedAt: string;
             capturedBy: components["schemas"]["TechnicianRef"];
@@ -2618,6 +2711,14 @@ export interface components {
              */
             receivedAt?: string;
             annotation?: components["schemas"]["MediaAnnotation"];
+            source?: components["schemas"]["MediaSource"];
+            /**
+             * Format: date-time
+             * @description Aufnahmezeit laut Videodatei, sofern sie drinsteht.
+             */
+            recordedAt?: string;
+            /** @description Länge des Videos in Sekunden. */
+            durationSeconds?: number;
         };
         /** @description Markierungen als eigene Ebene über dem Foto; fehlt, solange keine gesetzt sind. */
         MediaAnnotation: {
@@ -4251,8 +4352,19 @@ export interface components {
              *     und `assignment` ebenso, wenn Direktabwicklung gewünscht ist.
              */
             requiredDocuments?: components["schemas"]["SignedDocumentKind"][];
+            /**
+             * Format: date-time
+             * @description Wann der Einsatz zum ersten Mal verrechnet wurde (Rechnungsnummer vergeben); fehlt,
+             *     solange nicht. Bis dahin übernimmt die App noch Videos.
+             */
+            invoicedAt?: string;
             /** @description Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte. */
             media?: components["schemas"]["MediaAsset"][];
+            /**
+             * @description Videos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte. Eigenes Feld,
+             *     weil ältere Apps in `media` nur Fotos erwarten.
+             */
+            videos?: components["schemas"]["MediaAsset"][];
             /**
              * @description Kilometer aus dem letzten abgerechneten Einsatz am selben Objekt, als Vorschlag für die
              *     Abrechnung; fehlt ohne solchen Einsatz.
@@ -4415,6 +4527,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Die Datei ist größer als angemeldet oder erlaubt. */
+        TooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Die Daten passen nicht zur Anmeldung, z. B. eine andere Prüfsumme. */
         Unprocessable: {
             headers: {
@@ -4436,8 +4557,10 @@ export interface components {
         LegalTextVersion: number;
         /** @description Kennung des unterschriebenen Dokuments, von der App vergeben. */
         DocumentId: string;
-        /** @description Kennung des Fotos, von der App vergeben. */
+        /** @description Kennung des Fotos oder Videos, von der App vergeben. */
         MediaId: string;
+        /** @description Ticket aus `POST /media/{mediaId}/tickets`. */
+        MediaTicketToken: string;
         /** @description Kennung des Einsatzes. */
         VisitId: string;
         /** @description Kennung des Auftrags im CRM. */
@@ -6340,7 +6463,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Kennung des Fotos, von der App vergeben. */
+                /** @description Kennung des Fotos oder Videos, von der App vergeben. */
                 mediaId: components["parameters"]["MediaId"];
             };
             cookie?: never;
@@ -6367,7 +6490,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Kennung des Fotos, von der App vergeben. */
+                /** @description Kennung des Fotos oder Videos, von der App vergeben. */
                 mediaId: components["parameters"]["MediaId"];
             };
             cookie?: never;
@@ -6395,12 +6518,127 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
+    createMediaTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Fotos oder Videos, von der App vergeben. */
+                mediaId: components["parameters"]["MediaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaTicketInput"];
+            };
+        };
+        responses: {
+            /** @description Das Ticket. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTicket"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getMediaWithTicket: {
+        parameters: {
+            query?: {
+                /** @description Als Datei herunterladen statt abspielen. */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Ticket aus `POST /media/{mediaId}/tickets`. */
+                ticket: components["parameters"]["MediaTicketToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die ganze Datei. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Der angefragte Teilbereich. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "image/jpeg": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description Der angefragte Teilbereich liegt außerhalb der Datei. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadMediaWithTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket aus `POST /media/{mediaId}/tickets`. */
+                ticket: components["parameters"]["MediaTicketToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "video/mp4": string;
+                "video/quicktime": string;
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description Abgelegt, oder schon vorher abgelegt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
     removeMedia: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Kennung des Fotos, von der App vergeben. */
+                /** @description Kennung des Fotos oder Videos, von der App vergeben. */
                 mediaId: components["parameters"]["MediaId"];
             };
             cookie?: never;
@@ -6556,7 +6794,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Kennung des Fotos, von der App vergeben. */
+                /** @description Kennung des Fotos oder Videos, von der App vergeben. */
                 mediaId: components["parameters"]["MediaId"];
             };
             cookie?: never;

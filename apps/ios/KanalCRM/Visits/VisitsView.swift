@@ -5,6 +5,7 @@ struct VisitsView: View {
     let model: VisitsModel
 
     @Environment(Session.self) private var session
+    @Environment(VideosModel.self) private var videos
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -34,6 +35,25 @@ struct VisitsView: View {
                         }
                     }
                 }
+                let recent = model.recentVisits
+                if !recent.isEmpty {
+                    Section {
+                        ForEach(recent) { visit in
+                            NavigationLink(value: visit) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(Vienna.date(visit.plannedStart))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                    VisitRow(visit: visit, status: model.statusText(for: visit))
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Videos nachreichen")
+                    } footer: {
+                        Text("Einsätze der letzten zwei Wochen, die noch nicht verrechnet sind.")
+                    }
+                }
             }
             .navigationTitle("Einsätze")
             .navigationDestination(for: Visit.self) { visit in
@@ -56,6 +76,8 @@ struct VisitsView: View {
 
     private func reload() async {
         await model.refresh(using: session.apiClient())
+        videos.reconcile(with: model.snapshot?.visits ?? [])
+        await videos.send(using: session.apiClient(), apiURL: session.apiURL)
     }
 }
 
