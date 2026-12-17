@@ -2,22 +2,29 @@ import SwiftUI
 
 /// Abrechnung im Einsatz: Ergebnis, Arbeitszeit, Kilometer und freie Positionen, dazu Positionen und
 /// Summe, auch ohne Netz. Gespeichert wird in den Ausgang; von dort geht die Abrechnung zum CRM.
-/// Beim Abschließen (`completing`) endet die Arbeitszeit jetzt, und hinter der Abrechnung geht der
-/// Abschluss hinaus; dabei stellt das CRM die Rechnung aus.
+/// Beim Abschließen (`completing`) endet die Arbeitszeit jetzt, und mit „Weiter“ folgt die Unterschrift
+/// unter den Arbeitsbericht (`onComplete`); danach geht der Abschluss hinaus, und das CRM stellt die
+/// Rechnung aus.
 struct BillingView: View {
     let visit: Visit
     let model: VisitsModel
     let completing: Bool
+    /// Beim Abschließen: weiter zur Unterschrift mit dieser Abrechnung.
+    let onComplete: ((BillingFacts) -> Void)?
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var form: BillingForm
     @State private var problems: [BillingForm.Field: String] = [:]
 
-    init(visit: Visit, model: VisitsModel, completing: Bool = false, now: Date = Date()) {
+    init(
+        visit: Visit, model: VisitsModel, completing: Bool = false, now: Date = Date(),
+        onComplete: ((BillingFacts) -> Void)? = nil
+    ) {
         self.visit = visit
         self.model = model
         self.completing = completing
+        self.onComplete = onComplete
         _form = State(
             initialValue: BillingForm(
                 facts: model.billingFacts(for: visit),
@@ -49,7 +56,7 @@ struct BillingView: View {
                 } footer: {
                     if completing {
                         Text(
-                            "Mit „Abschließen“ endet die Arbeitszeit jetzt, und das CRM verrechnet den Einsatz. Der Beginn entscheidet über den Zuschlag."
+                            "Die Arbeitszeit endet jetzt. Mit „Weiter“ unterschreibt der Kunde den Arbeitsbericht, dann verrechnet das CRM den Einsatz. Der Beginn entscheidet über den Zuschlag."
                         )
                     } else {
                         Text("Aus „Vor Ort“ und „Abschließen“. Der Beginn entscheidet über den Zuschlag.")
@@ -79,7 +86,7 @@ struct BillingView: View {
                     Button("Abbrechen") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(completing ? "Abschließen" : "Speichern") { save() }
+                    Button(completing ? "Weiter" : "Speichern") { save() }
                 }
             }
         }
@@ -178,14 +185,14 @@ struct BillingView: View {
         let result = form.validated()
         problems = result.problems
         guard let facts = result.facts else { return }
+        if completing {
+            onComplete?(facts)
+            dismiss()
+            return
+        }
         let current = visit
-        let completes = completing
         Task {
-            if completes {
-                await model.complete(facts, for: current, using: session.apiClient())
-            } else {
-                await model.recordBilling(facts, for: current, using: session.apiClient())
-            }
+            await model.recordBilling(facts, for: current, using: session.apiClient())
         }
         dismiss()
     }

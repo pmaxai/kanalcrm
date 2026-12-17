@@ -1,4 +1,5 @@
 import { latestDamageReport, visitsOfInvoice } from '../damage-reports/versions.js';
+import { latestWorkReports } from '../signed-documents/routes.js';
 import { sql, type Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import type { MailSettings } from '../config.js';
@@ -108,11 +109,15 @@ export async function queueInvoiceMail(
   const { subject, body } = compose(template, values, invoice.seller as Seller);
   // With an invoice go the latest damage reports of its visits, one PDF per visit.
   const damageReportIds: string[] = [];
+  let documentIds: string[] = [];
   if (kind !== 'cancellation_invoice') {
-    for (const visitId of await visitsOfInvoice(trx, invoice.id)) {
+    const visitIds = await visitsOfInvoice(trx, invoice.id);
+    for (const visitId of visitIds) {
       const report = await latestDamageReport(trx, visitId);
       if (report) damageReportIds.push(report.id);
     }
+    // And the signed work report of each visit (PO decision, 17.12.2026).
+    documentIds = await latestWorkReports(trx, visitIds);
   }
   return queueMail(
     trx,
@@ -124,6 +129,7 @@ export async function queueInvoiceMail(
       jobId: invoice.job_id,
       invoiceId: invoice.id,
       damageReportIds,
+      documentIds,
     },
     { entityType: 'invoice', entityId: invoice.id, invoiceNumber: invoice.number },
     options.actor,

@@ -67,9 +67,13 @@ final class VisitsModel {
     /// Fotos, die die App aufgenommen hat, mit Stand des Hochladens.
     private(set) var photos: [LocalPhoto]
 
+    /// Unterschriebene Arbeitsberichte mit Stand des Hochladens; die PDFs liegen in der Ablage.
+    private(set) var documents: [LocalDocument]
+
     private let cache: any VisitCache
     private let outboxStore: any OutboxStore
     private let photoStore: (any PhotoStore)?
+    private let documentStore: (any DocumentStore)?
     private let now: () -> Date
     @ObservationIgnored private var isSending = false
     @ObservationIgnored private var isUploading = false
@@ -78,19 +82,24 @@ final class VisitsModel {
         cache: any VisitCache,
         outbox: any OutboxStore,
         photos: (any PhotoStore)? = nil,
+        documents: (any DocumentStore)? = nil,
         now: @escaping () -> Date = { Date() }
     ) {
         self.cache = cache
         self.outboxStore = outbox
         self.photoStore = photos
+        self.documentStore = documents
         self.now = now
         snapshot = cache.load()
         self.outbox = outbox.load()
         self.photos = photos?.load() ?? []
+        self.documents = documents?.load() ?? []
     }
 
     static func live() -> VisitsModel {
-        VisitsModel(cache: FileVisitCache.live, outbox: FileOutboxStore.live, photos: FilePhotoStore.live)
+        VisitsModel(
+            cache: FileVisitCache.live, outbox: FileOutboxStore.live, photos: FilePhotoStore.live,
+            documents: FileDocumentStore.live)
     }
 
     /// Der Einsatz mit dem letzten Stand aus dem CRM.
@@ -220,12 +229,36 @@ final class VisitsModel {
 
     /// Warum das CRM die Abrechnung abgelehnt hat.
     func billingRejection(for visit: Visit) -> Rejection? {
-        outbox.rejected.last { $0.visitId == visit.id && $0.step == nil && $0.isReport != true }
+        outbox.rejected.last {
+            $0.visitId == visit.id && $0.step == nil && $0.isReport != true && $0.isDocument != true
+        }
     }
 
     func dismissBillingRejection(for visit: Visit) {
-        outbox.rejected.removeAll { $0.visitId == visit.id && $0.step == nil && $0.isReport != true }
+        outbox.rejected.removeAll {
+            $0.visitId == visit.id && $0.step == nil && $0.isReport != true && $0.isDocument != true
+        }
         saveOutbox()
+    }
+
+    /// Ein Arbeitsbericht, den das CRM nicht annimmt.
+    func documentRejection(for visit: Visit) -> Rejection? {
+        outbox.rejected.last { $0.visitId == visit.id && $0.isDocument == true }
+    }
+
+    func dismissDocumentRejection(for visit: Visit) {
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.isDocument == true }
+        saveOutbox()
+    }
+
+    /// Unterschriebene Arbeitsberichte des Einsatzes auf diesem iPhone, der neueste zuerst.
+    func signedDocuments(for visit: Visit) -> [LocalDocument] {
+        documents.filter { $0.visitId == visit.id }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Das unterschriebene PDF aus der Ablage, ohne Netz.
+    func pdf(of document: LocalDocument) -> Data? {
+        documentStore?.pdf(id: document.id)
     }
 
     /// Das Büro hat die Abrechnung geändert, bevor die aus der App angekommen ist.
@@ -267,12 +300,30 @@ final class VisitsModel {
 
     /// Abschließen: Die Abrechnung mit dem Arbeitsende kommt in den Ausgang, dahinter der Abschluss.
     /// So kommt beim CRM zuerst die Abrechnung an, und beim Abschluss entsteht die Rechnung.
-    func complete(_ facts: BillingFacts, for visit: Visit, using client: Client?) async {
+    /// Abschließen mit Abrechnung und unterschriebenem Arbeitsbericht (PO, 17.12.2026). Das PDF kommt
+    /// unverändert in die Ablage; im Ausgang stehen Abrechnung, Arbeitsbericht und Abschluss in dieser
+    /// Reihenfolge, denn ohne Arbeitsbericht nimmt das CRM keinen Abschluss an.
+    func complete(_ facts: BillingFacts, signed: SignedWorkReport, for visit: Visit, using client: Client?) async {
         guard nextSteps(for: visit).contains(.completed), billingConflict(for: visit) == nil,
             reportFacts(for: visit) != nil, reportConflict(for: visit) == nil,
-            enqueueBilling(facts, for: visit)
+            let documentStore
         else { return }
-        outbox.rejected.removeAll { $0.visitId == visit.id && $0.step != nil }
+        let document = LocalDocument(
+            id: signed.id, visitId: visit.id, createdAt: signed.createdAt,
+            sha256: LocalPhoto.checksum(of: signed.pdf), sizeBytes: signed.pdf.count,
+            technician: signed.technician, customer: signed.customer,
+            customerAbsentReason: signed.customerAbsentReason, grossTotalCents: signed.grossTotalCents,
+            state: .waiting)
+        do {
+            try documentStore.writePDF(signed.pdf, id: document.id)
+        } catch {
+            return
+        }
+        documents.append(document)
+        saveDocuments()
+        guard enqueueBilling(facts, for: visit) else { return }
+        outbox.rejected.removeAll { $0.visitId == visit.id && ($0.step != nil || $0.isDocument == true) }
+        outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, document: document.id, at: now()))
         outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, step: .completed, at: now()))
         saveOutbox()
         await sendPending(using: client)
@@ -303,6 +354,15 @@ final class VisitsModel {
     private func holdBackCompletion(of visitId: String, until what: String = "die Abrechnung") {
         guard outbox.pending.contains(where: { $0.visitId == visitId && $0.step == .completed }) else { return }
         outbox.pending.removeAll { $0.visitId == visitId && $0.step == .completed }
+        // Der Arbeitsbericht gehört zu diesem Abschluss; beim nächsten wird neu unterschrieben.
+        let unsent = Set(outbox.pending.filter { $0.visitId == visitId }.compactMap(\.document))
+        outbox.pending.removeAll { entry in entry.document.map { unsent.contains($0) } ?? false }
+        for id in unsent {
+            guard var document = documents.first(where: { $0.id == id }) else { continue }
+            document.state = .rejected
+            document.message = "Nicht gesendet, weil der Abschluss wartet."
+            update(document)
+        }
         outbox.rejected.append(
             Rejection(
                 visitId: visitId, step: .completed,
@@ -669,6 +729,120 @@ final class VisitsModel {
         try? photoStore?.save(photos)
     }
 
+    private func saveDocuments() {
+        try? documentStore?.save(documents)
+    }
+
+    private func update(_ document: LocalDocument) {
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        documents[index] = document
+        saveDocuments()
+    }
+
+    /// Meldet den Arbeitsbericht an und lädt das PDF hoch; erst dann ist er beim CRM.
+    private func deliverDocument(_ id: UUID, using client: Client) async -> Delivery {
+        guard var document = documents.first(where: { $0.id == id }) else {
+            return .rejected("Der Arbeitsbericht fehlt auf diesem iPhone. Bitte noch einmal unterschreiben lassen.")
+        }
+        if document.state == .waiting {
+            switch await register(document, using: client) {
+            case .done:
+                document.state = .registered
+                update(document)
+            case .rejected(let message):
+                document.state = .rejected
+                document.message = message
+                update(document)
+                return .rejected(message)
+            case .later:
+                return .later
+            }
+        }
+        if document.state == .registered {
+            guard let data = documentStore?.pdf(id: document.id) else {
+                return .rejected("Das PDF fehlt auf diesem iPhone. Bitte noch einmal unterschreiben lassen.")
+            }
+            switch await upload(document, data: data, using: client) {
+            case .done:
+                document.state = .uploaded
+                document.message = nil
+                update(document)
+            case .rejected(let message):
+                document.state = .rejected
+                document.message = message
+                update(document)
+                return .rejected(message)
+            case .later:
+                return .later
+            }
+        }
+        if document.state == .rejected {
+            return .rejected(document.message ?? "Das CRM nimmt den Arbeitsbericht nicht an.")
+        }
+        return .delivered(nil)
+    }
+
+    private func register(_ document: LocalDocument, using client: Client) async -> PhotoDelivery {
+        let signature = { (person: Signer) in
+            Components.Schemas.Signature(name: person.name, signedAt: person.signedAt)
+        }
+        let input = Components.Schemas.SignedDocumentInput(
+            id: document.id.uuidString.lowercased(),
+            kind: .workReport,
+            sha256: document.sha256,
+            sizeBytes: document.sizeBytes,
+            createdAt: document.createdAt,
+            signatures: .init(
+                technician: signature(document.technician),
+                customer: document.customer.map(signature),
+                customerAbsentReason: document.customerAbsentReason
+            ),
+            grossTotalCents: document.grossTotalCents
+        )
+        do {
+            switch try await client.registerSignedDocument(path: .init(visitId: document.visitId), body: .json(input)) {
+            case .ok, .created:
+                return .done
+            case .badRequest:
+                return .rejected("Das CRM nimmt den Arbeitsbericht nicht an. Stimmt die Uhrzeit am iPhone?")
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
+            case .conflict:
+                return .rejected(
+                    "Das CRM nimmt den Arbeitsbericht nicht an: Der Einsatz ist abgesagt, der Auftrag storniert oder der Einsatz schon abgeschlossen.")
+            case .unauthorized, .undocumented:
+                return .later
+            }
+        } catch {
+            return .later
+        }
+    }
+
+    private func upload(_ document: LocalDocument, data: Data, using client: Client) async -> PhotoDelivery {
+        do {
+            switch try await client.uploadSignedDocument(
+                path: .init(documentId: document.id.uuidString.lowercased()), body: .pdf(HTTPBody(data)))
+            {
+            case .ok:
+                return .done
+            case .unprocessableContent:
+                return .rejected("Das CRM hat das PDF nicht angenommen: Die Prüfsumme stimmt nicht.")
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Das CRM kennt diesen Arbeitsbericht nicht.")
+            case .badRequest:
+                return .rejected("Das CRM nimmt das PDF nicht an.")
+            case .unauthorized, .undocumented:
+                return .later
+            }
+        } catch {
+            return .later
+        }
+    }
+
     // MARK: Ausgang
 
     /// Schickt Wartendes der Reihe nach. Ohne Netz bleibt es liegen; Abgelehntes wandert zu den
@@ -683,6 +857,8 @@ final class VisitsModel {
                 delivery = await deliver(billing, of: next, using: client)
             } else if let visitReport = next.visitReport {
                 delivery = await deliver(visitReport, of: next, using: client)
+            } else if let document = next.document {
+                delivery = await deliverDocument(document, using: client)
             } else {
                 delivery = await deliver(next, using: client)
             }
@@ -717,13 +893,17 @@ final class VisitsModel {
             case .rejected(let message):
                 outbox.pending.removeFirst()
                 let isReport = next.visitReport != nil
+                let isDocument = next.document != nil
                 outbox.rejected.append(
                     Rejection(
-                        visitId: next.visitId, step: next.step, message: message, isReport: isReport ? true : nil))
+                        visitId: next.visitId, step: next.step, message: message, isReport: isReport ? true : nil,
+                        isDocument: isDocument ? true : nil))
                 if next.billing != nil {
                     holdBackCompletion(of: next.visitId)
                 } else if isReport {
                     holdBackCompletion(of: next.visitId, until: "den Bericht")
+                } else if isDocument {
+                    holdBackCompletion(of: next.visitId, until: "den Arbeitsbericht")
                 }
             case .later:
                 return

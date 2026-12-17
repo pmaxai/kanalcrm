@@ -6,6 +6,7 @@ import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js'
 import type { MailSettings } from './config.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { registerDamageReportRoutes } from './damage-reports/routes.js';
+import { MAX_DOCUMENT_BYTES, registerSignedDocumentRoutes } from './signed-documents/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerDunningRoutes } from './dunning/routes.js';
 import { registerExportRoutes } from './export/routes.js';
@@ -94,6 +95,13 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.addContentTypeParser(
     'application/octet-stream',
     { parseAs: 'buffer', bodyLimit: MAX_MEDIA_BYTES },
+    (_request, body, done) => done(null, body),
+  );
+
+  // Signed PDFs from the iPhone, likewise checked by the route.
+  app.addContentTypeParser(
+    'application/pdf',
+    { parseAs: 'buffer', bodyLimit: MAX_DOCUMENT_BYTES },
     (_request, body, done) => done(null, body),
   );
 
@@ -190,6 +198,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerReportRoutes(app, { db: deps.db, clock });
   registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerDamageReportRoutes(app, { db: deps.db, clock, mail, mediaDir: deps.mediaDir });
+  registerSignedDocumentRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });

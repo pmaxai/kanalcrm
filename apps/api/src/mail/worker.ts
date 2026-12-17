@@ -10,6 +10,7 @@ import { queueDamageReportMail } from '../damage-reports/versions.js';
 import type { DamageReportContent } from '../damage-reports/content.js';
 import { damageReportFileName, renderDamageReportPdf } from '../damage-reports/pdf.js';
 import { previewsFrom } from '../media/preview.js';
+import { signedPdf } from '../signed-documents/routes.js';
 import type { Attachment, MailTransport, SendResult } from './graph.js';
 
 /** After this many tries a mail counts as failed; the office can send it again by hand. */
@@ -116,6 +117,11 @@ async function attachments(
       contentType: 'application/pdf',
       content: await renderInvoicePdf(invoice),
     });
+  }
+  // Signed work reports, unchanged as they came from the iPhone.
+  for (const id of mail.document_ids) {
+    const { name, content } = await signedPdf(db, options.mediaDir, id);
+    files.push({ name, contentType: 'application/pdf', content });
   }
   // Damage reports: each version is fixed, the photos come from the unchanged originals.
   if (mail.damage_report_ids.length > 0) {

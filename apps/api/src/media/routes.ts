@@ -170,7 +170,7 @@ export async function loadMedia(
 }
 
 /** The visit, if the user may see it: technicians only their own crew's visits. */
-async function visitFor(db: Db, visitId: string, user: User) {
+export async function visitFor(db: Db, visitId: string, user: User) {
   const visit = await db
     .selectFrom('visit as v')
     .innerJoin('job as j', 'j.id', 'v.job_id')
@@ -190,7 +190,11 @@ async function visitFor(db: Db, visitId: string, user: User) {
   return visit;
 }
 
-function rejectAccess(reply: FastifyReply, result: 'not-found' | 'forbidden', what = 'Einsatz') {
+export function rejectAccess(
+  reply: FastifyReply,
+  result: 'not-found' | 'forbidden',
+  what = 'Einsatz',
+) {
   return result === 'not-found'
     ? sendProblem(reply, 404, `${what} nicht gefunden`)
     : sendProblem(

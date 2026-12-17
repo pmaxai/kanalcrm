@@ -29,3 +29,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0021](0021-routendienst-osrm.md)                    | Routendienst mit OSRM und OpenStreetMap-Daten          | Angenommen                               |
 | [0022](0022-schadensbericht-pdf-a.md)                | Schadensbericht als PDF/A aus der API                  | Angenommen                               |
 | [0023](0023-markierungen-als-vektoren.md)            | Markierungen als Vektoren statt PencilKit              | Angenommen                               |
+| [0024](0024-unterschriebene-dokumente-vom-iphone.md) | Unterschriebene Dokumente als PDF vom iPhone           | Angenommen                               |

@@ -22,6 +22,14 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
         var phone: String?
     }
 
+    /// Rechtsträger des Auftrags, für den Kopf des Arbeitsberichts.
+    struct LegalEntity: Codable, Hashable, Sendable {
+        var name: String
+        var address: Address
+        var phone: String?
+        var email: String?
+    }
+
     /// Strecke vom Startpunkt zum Objekt laut Routendienst des CRM, mit OpenStreetMap-Daten.
     struct Route: Codable, Hashable, Sendable {
         /// Ganze Kilometer der einfachen Strecke; `nil`, solange das CRM sie nicht berechnen konnte.
@@ -69,6 +77,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var route: Route?
     /// Ob Rechnungen mit freien Positionen in den Prüfkorb gehen; ältere Ablagen kennen das nicht.
     var customItemsReviewed: Bool?
+    /// Für den Kopf des Arbeitsberichts; fehlt bei älteren Servern und Ablagen.
+    var legalEntity: LegalEntity?
 }
 
 /// Schritte der Statusmeldung, nur vorwärts.
@@ -152,7 +162,20 @@ extension Visit {
                     source: $0.source
                 )
             },
-            customItemsReviewed: visit.customItemsReviewed
+            customItemsReviewed: visit.customItemsReviewed,
+            legalEntity: job.legalEntity.map {
+                LegalEntity(
+                    name: $0.name,
+                    address: Address(
+                        street: $0.address.street,
+                        postalCode: $0.address.postalCode,
+                        city: $0.address.city,
+                        country: $0.address.country
+                    ),
+                    phone: $0.phone,
+                    email: $0.email
+                )
+            }
         )
     }
 

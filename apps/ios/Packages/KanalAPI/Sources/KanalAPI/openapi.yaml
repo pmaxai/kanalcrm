@@ -53,6 +53,8 @@ tags:
     description: Fotos der Einsätze mit Prüfsumme des Originals
   - name: damage-reports
     description: Schadensberichte mit ihren Fassungen
+  - name: documents
+    description: Unterschriebene Dokumente wie der Arbeitsbericht, unveränderlich in Fassungen
   - name: teams
     description: Techniker und Teams als Vorlage für die Besetzung
 paths:
@@ -2185,6 +2187,145 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /visits/{visitId}/documents:
+    get:
+      tags:
+        - documents
+      operationId: listVisitDocuments
+      summary: Unterschriebene Dokumente eines Einsatzes
+      description: Alle Fassungen, die neueste zuerst; ältere bleiben sichtbar.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '200':
+          description: Die Dokumente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedDocumentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - documents
+      operationId: registerSignedDocument
+      summary: Unterschriebenes Dokument anmelden
+      description: |
+        Meldet ein auf dem iPhone unterschriebenes PDF mit Prüfsumme und Unterschriften an; die Datei
+        folgt mit `PUT /documents/{documentId}/content`. Jede Anmeldung ist eine neue Fassung, die
+        Nummer vergibt das CRM. Dieselben Angaben noch einmal ergeben 200, andere 409. 409 auch bei
+        abgesagtem Einsatz, storniertem Auftrag und wenn das Dokument nach dem Abschluss entstand.
+        Nur Techniker der Besetzung.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignedDocumentInput'
+      responses:
+        '200':
+          description: Schon mit denselben Angaben angemeldet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedDocument'
+        '201':
+          description: Angemeldet; die Datei fehlt noch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /documents/{documentId}/content:
+    put:
+      tags:
+        - documents
+      operationId: uploadSignedDocument
+      summary: Unterschriebenes PDF hochladen
+      description: |
+        Das PDF, wie es auf dem iPhone entstand, höchstens 10 MB. Der Server prüft Größe und
+        Prüfsumme (SHA-256) gegen die Anmeldung, legt es unverändert ab und setzt einen eigenen
+        Zeitstempel. Passt etwas nicht, 422 und nichts wird abgelegt. Ein zweites Hochladen derselben
+        Datei ergibt 200 ohne Änderung. Nur Techniker der Besetzung.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Abgelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    get:
+      tags:
+        - documents
+      operationId: getSignedDocumentContent
+      summary: Unterschriebenes PDF
+      description: Das unveränderte PDF. 404, solange es nicht hochgeladen ist.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Das PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /media/{mediaId}/annotation:
     put:
       tags:
@@ -3360,6 +3501,14 @@ components:
       in: path
       required: true
       description: Kennung einer Fassung des Schadensberichts.
+      schema:
+        type: string
+        format: uuid
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      description: Kennung des unterschriebenen Dokuments, von der App vergeben.
       schema:
         type: string
         format: uuid
@@ -4553,6 +4702,135 @@ components:
       type: string
       enum: [image/jpeg]
       description: Dateiformat des Originals.
+    SignedDocumentKind:
+      type: string
+      enum: [work_report]
+      description: '`work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen.'
+    Signature:
+      type: object
+      description: Eine Unterschrift auf dem iPhone mit Name in Druckschrift.
+      required:
+        - name
+        - signedAt
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Name in Druckschrift.
+        signedAt:
+          type: string
+          format: date-time
+          description: Zeitpunkt der Unterschrift laut iPhone.
+    SignedDocumentSignatures:
+      type: object
+      description: |
+        Wer unterschrieben hat. Der Techniker immer; der Kunde, sonst steht der Grund in
+        `customerAbsentReason`, z. B. „Kunde nicht anwesend“. Genau eines von beiden.
+      required:
+        - technician
+      properties:
+        technician:
+          $ref: '#/components/schemas/Signature'
+        customer:
+          $ref: '#/components/schemas/Signature'
+        customerAbsentReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Warum der Kunde nicht unterschrieben hat; steht auch im PDF.
+    SignedDocumentInput:
+      type: object
+      required:
+        - id
+        - kind
+        - sha256
+        - sizeBytes
+        - createdAt
+        - signatures
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Von der App vergeben.
+        kind:
+          $ref: '#/components/schemas/SignedDocumentKind'
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Prüfsumme des PDF, beim Erzeugen am iPhone gebildet, kleingeschrieben.
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        createdAt:
+          type: string
+          format: date-time
+          description: Wann das PDF entstand, laut iPhone.
+        signatures:
+          $ref: '#/components/schemas/SignedDocumentSignatures'
+        grossTotalCents:
+          type: integer
+          description: Bruttosumme laut Arbeitsbericht in Cent, wie am iPhone gerechnet.
+    SignedDocument:
+      type: object
+      description: Ein unterschriebenes Dokument; unveränderlich, eine Korrektur ist eine neue Fassung.
+      required:
+        - id
+        - visitId
+        - kind
+        - version
+        - sha256
+        - sizeBytes
+        - createdAt
+        - createdBy
+        - signatures
+        - uploaded
+      properties:
+        id:
+          type: string
+          format: uuid
+        visitId:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/SignedDocumentKind'
+        version:
+          type: integer
+          minimum: 1
+          description: Fassung je Einsatz und Art, vom CRM vergeben.
+        sha256:
+          type: string
+        sizeBytes:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          $ref: '#/components/schemas/TechnicianRef'
+        signatures:
+          $ref: '#/components/schemas/SignedDocumentSignatures'
+        grossTotalCents:
+          type: integer
+        uploaded:
+          type: boolean
+          description: Das PDF liegt im CRM.
+        receivedAt:
+          type: string
+          format: date-time
+          description: Zeitstempel des Servers beim Ablegen (UTC).
+        replaced:
+          type: boolean
+          description: Eine neuere Fassung ersetzt diese.
+    SignedDocumentList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SignedDocument'
     MediaInput:
       type: object
       required:
@@ -5444,6 +5722,7 @@ components:
             - billing_recorded
             - report_recorded
             - damage_report_created
+            - work_report_signed
             - invoice_issued
             - invoice_cancelled
             - invoice_held
@@ -5506,6 +5785,13 @@ components:
           type: integer
           minimum: 1
           description: Bei `damage_report_created` die Fassung.
+        documentVersion:
+          type: integer
+          minimum: 1
+          description: Bei `work_report_signed` die Fassung.
+        customerSigned:
+          type: boolean
+          description: Bei `work_report_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`.
         dunningLevel:
           $ref: '#/components/schemas/DunningLevel'
         holdUntil:
@@ -5992,6 +6278,12 @@ components:
         damageReportIds:
           type: array
           description: Fassungen des Schadensberichts, deren PDF angehängt wird.
+          items:
+            type: string
+            format: uuid
+        documentIds:
+          type: array
+          description: Unterschriebene Dokumente wie der Arbeitsbericht, deren PDF angehängt wird.
           items:
             type: string
             format: uuid
@@ -7678,6 +7970,22 @@ components:
           description: Abschlag des Rechnungsempfängers in Prozent; fehlt ohne Abschlag.
         vat:
           $ref: '#/components/schemas/InvoiceVat'
+    MyVisitLegalEntity:
+      type: object
+      description: Rechtsträger des Auftrags, für den Kopf des Arbeitsberichts.
+      required:
+        - name
+        - address
+      properties:
+        name:
+          type: string
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          description: Telefon (E.164).
+        email:
+          type: string
     MyVisitJob:
       type: object
       description: Auftrag zum Einsatz, ohne Kunden- und Rechnungsdaten.
@@ -7690,6 +7998,8 @@ components:
         - urgency
         - property
       properties:
+        legalEntity:
+          $ref: '#/components/schemas/MyVisitLegalEntity'
         id:
           type: string
           format: uuid

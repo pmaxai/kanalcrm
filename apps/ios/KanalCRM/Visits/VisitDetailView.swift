@@ -14,6 +14,11 @@ struct VisitDetailView: View {
     @State private var billingAfterReport = false
     /// Beim Abschließen fehlen Fotos vorher oder nachher: nachfragen, dann trotzdem abschließen.
     @State private var missingPhotos: [PhotoPhase] = []
+    /// Beim Abschließen: Nach der Abrechnung wird der Arbeitsbericht mit ihr unterschrieben.
+    @State private var signingFacts: BillingFacts?
+    @State private var signAfterBilling = false
+    /// Ein unterschriebener Arbeitsbericht, als PDF angezeigt.
+    @State private var previewing: LocalDocument?
 
     /// Bericht oder Abrechnung öffnen sich zum Erfassen oder zum Abschließen.
     private enum Sheet: String, Identifiable {
@@ -21,6 +26,7 @@ struct VisitDetailView: View {
         case reportBeforeCompleting
         case billing
         case complete
+        case sign
 
         var id: String { rawValue }
     }
@@ -40,6 +46,7 @@ struct VisitDetailView: View {
             reportSection
             PhotosSection(visit: visit, model: model)
             billingSection
+            workReportSection
 
             Section("Termin") {
                 LabeledContent("Datum", value: Vienna.date(visit.plannedStart))
@@ -122,6 +129,9 @@ struct VisitDetailView: View {
                 if billingAfterReport {
                     billingAfterReport = false
                     sheet = .complete
+                } else if signAfterBilling {
+                    signAfterBilling = false
+                    sheet = .sign
                 }
             }
         ) { sheet in
@@ -132,8 +142,19 @@ struct VisitDetailView: View {
                 }
                 .environment(session)
             case .billing, .complete:
-                BillingView(visit: visit, model: model, completing: sheet == .complete)
+                BillingView(visit: visit, model: model, completing: sheet == .complete) { facts in
+                    signingFacts = facts
+                    signAfterBilling = true
+                }
+                .environment(session)
+            case .sign:
+                if let facts = signingFacts {
+                    SignWorkReportView(
+                        visit: visit, model: model, facts: facts,
+                        technicianName: session.account?.displayName ?? ""
+                    )
                     .environment(session)
+                }
             }
         }
     }
@@ -215,6 +236,61 @@ struct VisitDetailView: View {
                     sheet = .billing
                 }
             }
+        }
+    }
+
+    /// Unterschriebene Arbeitsberichte auf diesem iPhone, als PDF ansehbar, auch ohne Netz.
+    @ViewBuilder private var workReportSection: some View {
+        let documents = model.signedDocuments(for: visit)
+        if !documents.isEmpty || model.documentRejection(for: visit) != nil {
+            Section("Arbeitsbericht") {
+                if let rejection = model.documentRejection(for: visit) {
+                    Label(rejection.message, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Button("Verstanden") {
+                        model.dismissDocumentRejection(for: visit)
+                    }
+                }
+                ForEach(documents) { document in
+                    Button {
+                        previewing = document
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Unterschrieben \(Vienna.timestamp(document.createdAt))")
+                            Text(documentState(document))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .sheet(item: $previewing) { document in
+                NavigationStack {
+                    Group {
+                        if let data = model.pdf(of: document) {
+                            PDFPreview(data: data)
+                        } else {
+                            ContentUnavailableView("Das PDF fehlt auf diesem iPhone.", systemImage: "doc")
+                        }
+                    }
+                    .navigationTitle("Arbeitsbericht")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Fertig") { previewing = nil }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func documentState(_ document: LocalDocument) -> String {
+        let who = document.customer.map { "Kunde \($0.name)" } ?? "ohne Kunde"
+        switch document.state {
+        case .waiting, .registered: return "\(who) · wird hochgeladen"
+        case .uploaded: return "\(who) · im CRM"
+        case .rejected: return "\(who) · abgelehnt"
         }
     }
 

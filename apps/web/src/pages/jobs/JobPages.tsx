@@ -353,6 +353,12 @@ function historyText(entry: JobHistoryEntry): string {
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'report_recorded')
     return `Bericht für Einsatz am ${visitTime(entry)} erfasst`;
+  if (entry.action === 'work_report_signed') {
+    const who = entry.customerSigned
+      ? 'vom Kunden unterschrieben'
+      : `ohne Unterschrift des Kunden (${entry.reason ?? ''})`;
+    return `Arbeitsbericht für Einsatz am ${visitTime(entry)}: Fassung ${entry.documentVersion ?? ''} ${who}`;
+  }
   if (entry.action === 'damage_report_created') {
     return `Schadensbericht für Einsatz am ${visitTime(entry)}: Fassung ${entry.damageReportVersion ?? ''} erstellt`;
   }

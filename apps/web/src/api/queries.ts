@@ -55,6 +55,7 @@ export const queryKeys = {
   visitMedia: (id: string) => ['visits', 'media', id] as const,
   mediaContent: (id: string) => ['media', 'content', id] as const,
   damageReports: (visitId: string) => ['visits', 'damage-reports', visitId] as const,
+  documents: (visitId: string) => ['visits', 'documents', visitId] as const,
   reportCatalog: ['report-catalog'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (jobId?: string, status?: string, open?: boolean) =>
@@ -803,6 +804,22 @@ export function useRemoveMedia(visitId: string) {
     },
     onSuccess: () =>
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitMedia(visitId) }),
+  });
+}
+
+/** Unterschriebene Dokumente eines Einsatzes, z. B. der Arbeitsbericht, neueste Fassung zuerst. */
+export function useVisitDocuments(visitId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.documents(visitId),
+    enabled,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/visits/{visitId}/documents', {
+          params: { path: { visitId } },
+          signal,
+        }),
+      ),
   });
 }
 

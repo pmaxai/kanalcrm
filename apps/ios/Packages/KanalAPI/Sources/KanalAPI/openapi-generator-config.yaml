@@ -19,3 +19,5 @@ filter:
     - registerMedia
     - uploadMediaContent
     - setMediaAnnotation
+    - registerSignedDocument
+    - uploadSignedDocument

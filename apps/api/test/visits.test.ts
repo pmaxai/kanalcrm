@@ -577,16 +577,14 @@ describe('teams and visits', () => {
         },
         unit: { id: property.units[0]?.id, displayName: 'Stiege 2, Top 5' },
         siteContact: { name: 'Frau Testerin', phone: '+436641234567' },
+        // Für den Kopf des Arbeitsberichts: nur Name und Kontakt des Rechtsträgers.
+        legalEntity: {
+          name: 'Beispiel Kanalservice e.U.',
+          address: { street: 'Testgasse 12', postalCode: '2485', city: 'Testdorf', country: 'AT' },
+        },
       });
       // Nur was vor Ort gebraucht wird: keine Kunden, keine internen Notizen, keine E-Mail-Adresse.
-      for (const key of [
-        'client',
-        'billTo',
-        'legalEntity',
-        'notes',
-        'channel',
-        'purchaseOrderNumber',
-      ]) {
+      for (const key of ['client', 'billTo', 'notes', 'channel', 'purchaseOrderNumber']) {
         expect(site?.job).not.toHaveProperty(key);
       }
       expect(site?.job.property).not.toHaveProperty('notes');

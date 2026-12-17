@@ -1,3 +1,4 @@
+import { workReportSigned } from '../signed-documents/routes.js';
 import { reportRecorded } from '../reports/routes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
@@ -149,6 +150,15 @@ export function registerVisitProgressRoutes(
             title: 'Abrechnung fehlt',
             detail:
               'Vor dem Abschluss bitte die Abrechnung erfassen: Ergebnis, Arbeitszeit und Kilometer.',
+          };
+        }
+        // And the signed work report, with the customer's signature or a reason (PO, 17.12.2026).
+        if (input.step === 'completed' && !(await workReportSigned(trx, visit.id))) {
+          return {
+            kind: 'conflict',
+            title: 'Arbeitsbericht fehlt',
+            detail:
+              'Vor dem Abschluss bitte den Arbeitsbericht unterschreiben lassen, oder den Grund angeben, warum der Kunde nicht unterschreibt.',
           };
         }
 
