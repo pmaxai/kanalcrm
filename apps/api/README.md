@@ -53,6 +53,11 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `POST /media/{mediaId}/tickets`                                              | `upload`: Techniker der Besetzung; `view`: wie Fotos des Einsatzes | Ticket statt Zugriffstoken (ADR 0025): Upload 7 Tage, solange das Original fehlt; Abspielen 4 Stunden                       |
 | `PUT /media-tickets/{ticket}/content`                                        | ohne Anmeldung, mit Upload-Ticket                                  | Original hochladen, bis 2 GB, geprüft beim Empfang; 413 zu groß, 422 falsche Prüfsumme, 404 Ticket ungültig                 |
 | `GET /media-tickets/{ticket}/content`                                        | ohne Anmeldung, mit View-Ticket                                    | Original abspielen, auch in Teilbereichen (`Range`); `download=true` als Anhang                                             |
+| `GET /visits/{visitId}/video-shares`                                         | Dispatcher, Buchhaltung, Geschäftsführung, Techniker der Besetzung | Freigabelinks des Einsatzes mit Mails; Techniker ohne Adressen                                                              |
+| `POST /visits/{visitId}/video-shares`                                        | Dispatcher, Buchhaltung, Techniker der Besetzung                   | Link auf hochgeladene Videos, Gültigkeit wählbar; mit Empfänger gleich per Mail, Techniker nur an den Kunden                |
+| `POST /video-shares/{shareId}/mails`                                         | Dispatcher, Buchhaltung, Techniker der Besetzung                   | Link an Kunde, Versicherung oder andere Adresse schicken; Techniker nur an den Kunden                                       |
+| `POST /video-shares/{shareId}/revoke`                                        | Dispatcher, Buchhaltung, Techniker der Besetzung                   | Link widerrufen; wartende Mails gehen nicht hinaus, der Worker löscht die Kopien                                            |
+| `GET /video-share-settings`, `PUT`                                           | alle Rollen lesen, Admin ändert                                    | Vorausgewählte Gültigkeit und ob der Objektspeicher eingerichtet ist                                                        |
 | `POST /media/{mediaId}/remove`                                               | Dispatcher, Techniker der Besetzung                                | Foto mit Grund entfernen; Original bleibt                                                                                   |
 | `PUT /media/{mediaId}/annotation`                                            | Techniker der Besetzung                                            | Markierungen als eigene Ebene setzen; nur, was vor dem Abschluss entstand; leer entfernt sie                                |
 | `GET /visits/{visitId}/documents`                                            | Dispatcher, Buchhaltung, Geschäftsführung                          | Unterschriebene Arbeitsberichte, neueste Fassung zuerst; ältere als ersetzt markiert                                        |
@@ -202,6 +207,7 @@ pnpm --filter @kanalcrm/api build      # Build nach dist/
 | `MAIL_SENDER`                                  | nein    | Büro-Postfach für den Mailversand; leer = keine E-Mails            |
 | `ROUTING_URL`                                  | nein    | Routendienst, z. B. `http://routing:5000`; leer = keine Kilometer  |
 | `MEDIA_DIR`                                    | nein    | Originale der Fotos; Standard `/data/media`                        |
+| `SHARE_BUCKET_URL`                             | nein    | Bucket für Freigabelinks (ADR 0026); leer = keine Freigabelinks    |
 
 Der Worker braucht die Datenbank wie die API, dazu:
 
@@ -214,3 +220,6 @@ Der Worker braucht die Datenbank wie die API, dazu:
 | `ADDRESS_REGISTER_DIR`                                   | nein              | Stichtage des Adressregisters; Standard `/data/address-register`     |
 | `ROUTING_URL`                                            | nein              | Routendienst wie bei der API; leer = keine berechneten Kilometer     |
 | `MEDIA_DIR`                                              | nein              | Fotos für Schadensberichte, nur lesend; Standard `/data/media`       |
+| `SHARE_BUCKET_URL`                                       | nein              | Bucket wie bei der API; leer = der Worker kopiert keine Videos       |
+| `SHARE_ACCESS_KEY`, `SHARE_SECRET_KEY`                   | mit Bucket        | Schlüssel einer Rolle nur für diesen Bucket, siehe `infra/README.md` |
+| `SHARE_REGION`                                           | nein              | Zone des Objektspeichers; Standard `at-vie-1`                        |

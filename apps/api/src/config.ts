@@ -1,3 +1,4 @@
+import { shareBucket, type ShareBucket, type ShareStorageConfig } from './video-shares/bucket.js';
 import { DEFAULT_REGISTER_DIR } from './addresses/register.js';
 import { DEFAULT_MEDIA_DIR } from './media/store.js';
 import { z } from 'zod';
@@ -27,6 +28,9 @@ const routingUrl = optional.pipe(z.url('keine gültige Adresse').optional());
 /** Mailbox the CRM sends from; empty switches mail sending off. */
 const mailSender = optional.pipe(z.email('keine gültige E-Mail-Adresse').optional());
 
+/** Bucket for share links, e.g. https://sos-at-vie-1.exo.io/kanalmax-freigaben; empty = none (ADR 0026). */
+const shareBucketUrl = optional.pipe(z.url('keine gültige Adresse').optional());
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().min(1).default('0.0.0.0'),
@@ -42,6 +46,7 @@ const envSchema = z.object({
   ROUTING_URL: routingUrl,
   /** Originals of photos, a volume of their own */
   MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
+  SHARE_BUCKET_URL: shareBucketUrl,
 });
 
 const workerEnvSchema = z
@@ -60,8 +65,25 @@ const workerEnvSchema = z
     ADDRESS_REGISTER_DIR: z.string().min(1).default(DEFAULT_REGISTER_DIR),
     ROUTING_URL: routingUrl,
     MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
+    SHARE_BUCKET_URL: shareBucketUrl,
+    /** Zone of the object storage at Exoscale */
+    SHARE_REGION: z.string().min(1).default('at-vie-1'),
+    /** Key of the object storage; only the worker has it */
+    SHARE_ACCESS_KEY: optional,
+    SHARE_SECRET_KEY: optional,
   })
   .superRefine((env, ctx) => {
+    if (env.SHARE_BUCKET_URL) {
+      for (const name of ['SHARE_ACCESS_KEY', 'SHARE_SECRET_KEY'] as const) {
+        if (!env[name]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'nötig, wenn SHARE_BUCKET_URL gesetzt ist',
+          });
+        }
+      }
+    }
     if (!env.MAIL_SENDER) return;
     for (const name of ['MAIL_TENANT_ID', 'MAIL_CLIENT_ID', 'MAIL_CLIENT_SECRET'] as const) {
       if (!env[name]) {
@@ -105,6 +127,8 @@ export interface Config {
   routingUrl: string | undefined;
   /** Where the originals of photos lie */
   mediaDir: string;
+  /** Undefined when no object storage for share links is set up */
+  shareBucket: ShareBucket | undefined;
 }
 
 export interface GraphConfig {
@@ -128,6 +152,8 @@ export interface WorkerConfig {
   routingUrl: string | undefined;
   /** Originals of photos for damage reports; the worker only reads them */
   mediaDir: string;
+  /** Undefined when no object storage for share links is set up */
+  shareStorage: ShareStorageConfig | undefined;
 }
 
 export class ConfigError extends Error {
@@ -177,6 +203,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mail: { sender: e.MAIL_SENDER },
     routingUrl: e.ROUTING_URL,
     mediaDir: e.MEDIA_DIR,
+    shareBucket: e.SHARE_BUCKET_URL ? shareBucket(e.SHARE_BUCKET_URL) : undefined,
   };
 }
 
@@ -200,5 +227,13 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     addressRegisterDir: e.ADDRESS_REGISTER_DIR,
     routingUrl: e.ROUTING_URL,
     mediaDir: e.MEDIA_DIR,
+    shareStorage: e.SHARE_BUCKET_URL
+      ? {
+          ...shareBucket(e.SHARE_BUCKET_URL),
+          region: e.SHARE_REGION,
+          accessKey: e.SHARE_ACCESS_KEY ?? '',
+          secretKey: e.SHARE_SECRET_KEY ?? '',
+        }
+      : undefined,
   };
 }

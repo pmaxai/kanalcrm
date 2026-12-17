@@ -12,6 +12,10 @@ final class VideosModel {
     private(set) var importing: Set<String> = []
     /// Warum das letzte Übernehmen nicht geklappt hat.
     private(set) var problem: String?
+    /// Freigabelinks je Einsatz, wie das CRM sie zuletzt geschickt hat (ADR 0026).
+    private(set) var shares: [String: [ShareSummary]] = [:]
+    /// Warum der letzte Link nicht geklappt hat.
+    private(set) var shareProblem: String?
 
     private let store: (any VideoStore)?
     private let transfer: (any VideoTransferring)?
@@ -235,6 +239,14 @@ final class VideosModel {
 
     func dismissProblem() {
         problem = nil
+    }
+
+    func setShares(_ list: [ShareSummary], for visitId: String) {
+        shares[visitId] = list
+    }
+
+    func setShareProblem(_ message: String?) {
+        shareProblem = message
     }
 
     /// `…/api/media-tickets/<ticket>/content`

@@ -1916,6 +1916,68 @@ struct VideoTests {
         #expect(visits.days.flatMap(\.visits).map(\.id) == [Self.visitId])
     }
 
+    /// Antwort des CRM: ein Freigabelink; Adressen schickt es der App nicht.
+    private static func share(_ status: String, mailed: Bool = true) -> String {
+        let share: [String: Any] = [
+            "id": "00000000-0000-4000-8000-0000000008a1", "visitId": visitId,
+            "url": "https://sos.example.test/kanalmax-freigaben/s/\(String(repeating: "A", count: 43))",
+            "mediaIds": ["00000000-0000-4000-8000-0000000000f9"], "validity": "P6M",
+            "expiresAt": "2027-06-14T22:00:00.000Z", "status": status,
+            "createdAt": "2026-12-15T09:00:00.000Z",
+            "createdBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
+            "mails": mailed ? [["status": "queued", "createdAt": "2026-12-15T09:00:00.000Z"]] : [],
+        ]
+        return String(decoding: try! JSONSerialization.data(withJSONObject: share), as: UTF8.self)
+    }
+
+    @Test func sendsALinkToTheCustomerWithoutSeeingTheAddressAndRevokesIt() async throws {
+        let colleague: [String: Any] = [
+            "id": "00000000-0000-4000-8000-0000000000f9", "visitId": Self.visitId, "kind": "video",
+            "phase": "before", "sha256": String(repeating: "b", count: 64), "contentType": "video/mp4",
+            "sizeBytes": 412_345_678, "capturedAt": "2026-12-15T09:30:00.000Z", "durationSeconds": 754,
+            "capturedBy": ["id": "00000000-0000-4000-8000-0000000000c2", "displayName": "Erika Muster"],
+            "device": "iPhone16,2 · iOS 26.1", "uploaded": true,
+        ]
+        let visit = try await loaded(["videos": [colleague]])
+        let videos = model()
+        let shareable = videos.shareableVideos(for: visit)
+        #expect(shareable.map(\.id) == ["00000000-0000-4000-8000-0000000000f9"])
+        #expect(shareable.first?.title == "Vorher · 12:34 · 412,3 MB")
+
+        let created = Self.share("preparing")
+        let path = "/api/visits/\(Self.visitId)/video-shares"
+        server.on("POST", path) { _ in (201, created) }
+        let done = await videos.shareWithCustomer(
+            ["00000000-0000-4000-8000-0000000000f9"], validity: "P6M", for: visit, using: client)
+        #expect(done)
+        let sent = body(try #require(server.requests("POST", path).first))
+        #expect(sent["mediaIds"] as? [String] == ["00000000-0000-4000-8000-0000000000f9"])
+        #expect(sent["validity"] as? String == "P6M")
+        let recipient = try #require(sent["recipient"] as? [String: Any])
+        #expect(recipient["kind"] as? String == "customer")
+        #expect(recipient["email"] == nil)
+        let summary = try #require(videos.shares[Self.visitId]?.first)
+        #expect(summary.text == "Wird vorbereitet, dann an den Kunden geschickt · 1 Video · gültig bis 14.06.2027")
+
+        let revoked = Self.share("revoked")
+        server.on("POST", "/api/video-shares/00000000-0000-4000-8000-0000000008a1/revoke") { _ in (200, revoked) }
+        await videos.revoke(summary, for: visit, using: client)
+        #expect(videos.shares[Self.visitId]?.first?.text.hasPrefix("Widerrufen · 1 Video · war gültig bis") == true)
+
+        let listed = #"{"items":[\#(Self.share("ready", mailed: false))]}"#
+        server.on("GET", path) { _ in (200, listed) }
+        await videos.loadShares(for: visit, using: client)
+        #expect(videos.shares[Self.visitId]?.map(\.text) == ["Link bereit · 1 Video · gültig bis 14.06.2027"])
+
+        server.on("POST", path) { _ in
+            (409, #"{"type":"about:blank","title":"Keine E-Mail-Adresse","status":409}"#)
+        }
+        let refused = await videos.shareWithCustomer(
+            ["00000000-0000-4000-8000-0000000000f9"], validity: "P30D", for: visit, using: client)
+        #expect(!refused)
+        #expect(videos.shareProblem?.contains("keine E-Mail-Adresse") == true)
+    }
+
     @Test func formatsLengthAndSizeAndHashesLargeFilesInPieces() throws {
         #expect(VideoFormat.duration(754) == "12:34")
         #expect(VideoFormat.duration(3725) == "1:02:05")

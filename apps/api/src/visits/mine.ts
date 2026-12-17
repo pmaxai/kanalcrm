@@ -1,6 +1,7 @@
 import { loadMyLegalTexts, requiredDocuments } from '../legal-texts/routes.js';
 import { invoicedAt } from '../invoices/settle.js';
 import { loadMedia } from '../media/routes.js';
+import { defaultValidity } from '../video-shares/routes.js';
 import { loadCatalog, loadReports } from '../reports/routes.js';
 import { loadRoutes } from '../distances/visits.js';
 import type { FastifyInstance } from 'fastify';
@@ -310,7 +311,10 @@ function legalEntityOf(
   }) as MyVisit['job']['legalEntity'];
 }
 
-export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {
+export function registerMyVisitRoutes(
+  app: FastifyInstance,
+  deps: { db: Kysely<Database>; shareLinks?: boolean },
+): void {
   const { db } = deps;
 
   app.get<{ Reply: MyVisitList | Problem }>(
@@ -327,6 +331,8 @@ export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<D
         reportCatalog: await loadCatalog(db),
         // And the released texts to sign.
         legalTexts: await loadMyLegalTexts(db),
+        // Share links for videos, if the object storage is set up (ADR 0026).
+        videoShareDefault: deps.shareLinks ? await defaultValidity(db) : undefined,
       };
     },
   );

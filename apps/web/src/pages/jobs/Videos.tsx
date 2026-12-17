@@ -4,6 +4,7 @@ import { useMediaViewTicket } from '../../api/queries';
 import { formatDateTime, formatDuration, formatMegabytes } from '../../format';
 import { MEDIA_PHASE_LABELS, type MediaAsset, type MediaPhase } from '../../visits';
 import { RemoveMedia } from './Photos';
+import { VideoShares, type VideoShareAccess } from './VideoShares';
 
 const PHASES = Object.keys(MEDIA_PHASE_LABELS) as MediaPhase[];
 
@@ -62,10 +63,12 @@ export function Videos({
   items,
   visitId,
   canRemove,
+  sharing,
 }: {
   items: MediaAsset[];
   visitId: string;
   canRemove: boolean;
+  sharing: VideoShareAccess;
 }) {
   const headingId = useId();
   if (items.length === 0) return null;
@@ -97,6 +100,7 @@ export function Videos({
           </ul>
         </section>
       ))}
+      <VideoShares visitId={visitId} videos={items} access={sharing} />
     </section>
   );
 }

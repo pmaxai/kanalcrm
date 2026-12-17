@@ -14,6 +14,7 @@ export const MAIL_KINDS = [
   'first_dunning',
   'second_dunning',
   'damage_report',
+  'video_share',
 ] as const;
 export type MailKind = (typeof MAIL_KINDS)[number];
 
@@ -95,10 +96,34 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
       'Bei einem Versicherungsfall ein Absatz mit Versicherer, Polizzen- und Schadennummer, sonst leer',
     fassung: 'Fassung des Schadensberichts, z. B. 2',
   },
+  video_share: {
+    anrede:
+      'Anrede; beim Versicherer und bei einer anderen Adresse „Sehr geehrte Damen und Herren“',
+    auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
+    leistungsdatum: 'Datum des Einsatzes',
+    leistungsort: 'Adresse des Einsatzes',
+    link: 'Adresse der Seite mit den Videos',
+    gueltig_bis: 'Letzter Tag, an dem der Link geht, z. B. 13.01.2027',
+    videos: 'Anzahl, z. B. „2 Videos“',
+  },
 };
 
 /** Short standard texts; the signature of the legal entity follows below the text. */
 export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
+  video_share: {
+    subject: 'Videos zu Auftrag {auftragsnummer}',
+    body: [
+      '{anrede},',
+      '',
+      'unter folgendem Link finden Sie {videos} der Kanalkamera vom Einsatz am {leistungsdatum} in {leistungsort}:',
+      '',
+      '{link}',
+      '',
+      'Der Link gilt bis {gueltig_bis}. Sie können die Videos dort ansehen und herunterladen.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
   damage_report: {
     subject: 'Schadensbericht zu Auftrag {auftragsnummer}{schaden}',
     body: [

@@ -7,9 +7,12 @@ import { osrmRouter, RoutingUnavailable } from './distances/osrm.js';
 import { refreshRoutes } from './distances/visits.js';
 import { createGraphTransport } from './mail/graph.js';
 import { sendDueMails, type WorkerLog } from './mail/worker.js';
+import { s3Storage } from './video-shares/storage.js';
+import { syncVideoShares } from './video-shares/sync.js';
 
 /**
- * Worker: sends the queued mails over Microsoft 365, loads new releases of the BEV address
+ * Worker: sends the queued mails over Microsoft 365, copies videos of share links into the object
+ * storage and deletes them again (ADR 0026), loads new releases of the BEV address
  * register, looks up the coordinates of properties, seats and branch offices (ADR 0020) and
  * calculates the distance of visits with the routing service (ADR 0021). Runs as a container of
  * its own from the API image and only connects outwards (ADR 0015). The healthcheck looks at the
@@ -47,8 +50,14 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   });
 }
 
+const shareStorage = config.shareStorage ? s3Storage(config.shareStorage) : undefined;
+
 log.info(
-  { mailSending: transport ? 'on' : 'off', routing: config.routingUrl ? 'on' : 'off' },
+  {
+    mailSending: transport ? 'on' : 'off',
+    routing: config.routingUrl ? 'on' : 'off',
+    shareLinks: shareStorage ? 'on' : 'off',
+  },
   transport ? 'worker started' : 'worker started, mail sending is not set up (MAIL_SENDER empty)',
 );
 
@@ -104,6 +113,16 @@ while (!stop.signal.aborted) {
     registerCheckedAt = Date.now() - REGISTER_CHECK_MS + 5 * 60 * 1000;
   }
   await maintainRoutes();
+  if (shareStorage) {
+    try {
+      // Before the mails: a link ready now goes out in the same round.
+      await syncVideoShares(db, shareStorage, log, { mediaDir: config.mediaDir });
+    } catch (error) {
+      const { name } = error as Error;
+      const code = (error as { code?: unknown }).code;
+      log.error({ error: { name, code } }, 'share links not processed');
+    }
+  }
   if (transport) {
     try {
       await sendDueMails(db, transport, log, undefined, { mediaDir: config.mediaDir });

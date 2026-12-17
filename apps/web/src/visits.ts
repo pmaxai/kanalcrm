@@ -10,6 +10,27 @@ export type VisitProgress = components['schemas']['VisitProgress'];
 export type VisitProgressStep = components['schemas']['VisitProgressStepName'];
 export type VisitRoute = components['schemas']['VisitRoute'];
 export type MediaAsset = components['schemas']['MediaAsset'];
+export type VideoShare = components['schemas']['VideoShare'];
+export type VideoShareInput = components['schemas']['VideoShareInput'];
+export type VideoShareRecipient = components['schemas']['VideoShareRecipient'];
+export type VideoShareValidity = components['schemas']['VideoShareValidity'];
+
+/** Gültigkeit eines Freigabelinks, wie das Büro sie wählt. */
+export const VIDEO_SHARE_VALIDITIES: Record<VideoShareValidity, string> = {
+  P7D: '7 Tage',
+  P14D: '14 Tage',
+  P30D: '30 Tage',
+  P6M: '6 Monate',
+  P1Y: '1 Jahr',
+};
+
+export const VIDEO_SHARE_STATUS: Record<VideoShare['status'], string> = {
+  preparing: 'Videos werden kopiert',
+  ready: 'Link geht',
+  failed: 'Kopieren fehlgeschlagen',
+  revoked: 'Widerrufen',
+  expired: 'Abgelaufen',
+};
 export type MediaPhase = components['schemas']['MediaPhase'];
 
 export const MEDIA_PHASE_LABELS: Record<MediaPhase, string> = {

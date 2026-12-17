@@ -1,3 +1,4 @@
+import type { ShareBucket } from '../../src/video-shares/bucket.js';
 import type { FastifyInstance } from 'fastify';
 import { expect } from 'vitest';
 import { buildApp } from '../../src/app.js';
@@ -104,7 +105,7 @@ export interface Invoicing {
 /** A database with staff, legal entity, price list and one customer, and an API with a clock. */
 export async function startInvoicing(
   signer: TestSigner,
-  options: { now?: Date; mailSender?: string; mediaDir?: string } = {},
+  options: { now?: Date; mailSender?: string; mediaDir?: string; shareBucket?: ShareBucket } = {},
 ): Promise<Invoicing> {
   let now = options.now ?? new Date('2026-12-14T10:00:00Z');
   const database = await createMigratedDatabase();
@@ -122,6 +123,7 @@ export async function startInvoicing(
     clock: () => now,
     mail: { sender: options.mailSender },
     mediaDir: options.mediaDir,
+    shareBucket: options.shareBucket,
   });
   const as = requestAs(app, signer);
   expect((await as('admin', 'POST', '/legal-entities', entity)).statusCode).toBe(201);

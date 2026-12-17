@@ -388,7 +388,13 @@ function VisitItem({
         </p>
       )}
       {planned && <Report visit={visit} jobId={jobId} canEdit={canEdit} />}
-      {planned && <Photos visit={visit} canRemove={canEdit} />}
+      {planned && (
+        <Photos
+          visit={visit}
+          canRemove={canEdit}
+          sharing={{ canShare: damageReports.canSend, insured: damageReports.insured }}
+        />
+      )}
       {planned && <Billing visit={visit} jobId={jobId} canEdit={canEdit} />}
       {planned && damageReports.visible && (
         <WorkReports visit={visit} jobNumber={damageReports.jobNumber} visible />

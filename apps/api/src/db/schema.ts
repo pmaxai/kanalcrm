@@ -363,6 +363,43 @@ export interface OutgoingMailTable {
   /** Versions of damage reports whose PDF goes along */
   damage_report_ids: ColumnType<string[], string[] | undefined, string[]>;
   document_ids: ColumnType<string[], string[] | undefined, string[]>;
+  /** Share link the mail carries; it waits until the link is ready */
+  video_share_id: ColumnType<string | null, string | null | undefined, never>;
+}
+
+/** Share link for videos in the object storage (ADR 0026). */
+export interface VideoShareTable {
+  id: Generated<string>;
+  visit_id: string;
+  /** 32 random bytes, base64url: the part of the address nobody can guess */
+  token: string;
+  media_ids: string[];
+  /** 'P7D' | 'P14D' | 'P30D' | 'P6M' | 'P1Y' */
+  validity: string;
+  /** End of the last day in Vienna */
+  expires_at: Date;
+  /** What the page shows, copied when the link is made */
+  content: unknown;
+  /** 'preparing' | 'ready' | 'failed' | 'revoked' | 'expired' */
+  status: ColumnType<string, string | undefined, string>;
+  attempts: ColumnType<number, number | undefined, number>;
+  next_attempt_at: ColumnType<Date, Date | undefined, Date>;
+  /** Kind of error only, never addresses */
+  last_error: ColumnType<string | null, string | null | undefined, string | null>;
+  created_by: string;
+  created_at: Date;
+  ready_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  revoked_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  revoked_by: ColumnType<string | null, string | null | undefined, string | null>;
+  /** When the worker deleted the copies */
+  removed_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+}
+
+/** Validity of share links chosen in advance; exactly one row. */
+export interface VideoShareSettingsTable {
+  id: ColumnType<boolean, boolean | undefined, never>;
+  default_validity: string;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
 /** A mail text the admin changed; kinds without a row use the standard text. */
@@ -736,6 +773,8 @@ export interface Database {
   media_asset: MediaAssetTable;
   media_annotation: MediaAnnotationTable;
   media_ticket: MediaTicketTable;
+  video_share: VideoShareTable;
+  video_share_settings: VideoShareSettingsTable;
   signed_document: SignedDocumentTable;
   legal_text: LegalTextTable;
   damage_report: DamageReportTable;
