@@ -212,6 +212,9 @@ describe('Versicherungsfall am Auftrag', () => {
     await userEvent.type(within(form).getByRole('textbox', { name: 'Schadennummer' }), 'S-456');
     await userEvent.type(within(form).getByLabelText('Schadendatum'), '2026-12-10');
     await userEvent.click(
+      within(form).getByRole('checkbox', { name: /Direktabwicklung gewünscht/ }),
+    );
+    await userEvent.click(
       within(form).getByRole('button', { name: 'Versicherungsfall speichern' }),
     );
     await waitFor(() => expect(requests().some((request) => request.method === 'PUT')).toBe(true));
@@ -225,6 +228,7 @@ describe('Versicherungsfall am Auftrag', () => {
       claimNumber: 'S-456',
       damageDate: '2026-12-10',
       policyholderId: client.id,
+      directSettlement: true,
     });
     expect(
       await screen.findByText(`Versicherungsfall bei ${insurer.name} erfasst oder geändert`),

@@ -1,3 +1,4 @@
+import { loadMyLegalTexts, requiredDocuments } from '../legal-texts/routes.js';
 import { loadMedia } from '../media/routes.js';
 import { loadCatalog, loadReports } from '../reports/routes.js';
 import { loadRoutes } from '../distances/visits.js';
@@ -190,6 +191,12 @@ export async function loadMyVisits(
     .select(['id', 'name', 'street', 'postal_code', 'city', 'country', 'phone', 'email'])
     .where('id', 'in', [...new Set(rows.map((row) => row.legal_entity_id))])
     .execute();
+  // What the customer signs at each visit (PO decisions, 17.12.2026).
+  const required = await requiredDocuments(
+    db,
+    rows.map((row) => row.id),
+    new Date(),
+  );
   const customItemsReviewed = (await loadRules(db)).some(
     (rule) => rule.key === 'custom_items' && rule.enabled,
   );
@@ -227,6 +234,7 @@ export async function loadMyVisits(
       route: routes.get(row.id),
       report: reports.get(row.id),
       media: media.get(row.id),
+      requiredDocuments: required.get(row.id),
       customItemsReviewed,
       version: row.version,
       job: present({
@@ -308,6 +316,8 @@ export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<D
         items: await loadMyVisits(db, user.id, { range: query }),
         // The app reports without network too, so it keeps the choices with the visits.
         reportCatalog: await loadCatalog(db),
+        // And the released texts to sign.
+        legalTexts: await loadMyLegalTexts(db),
       };
     },
   );

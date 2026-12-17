@@ -3,6 +3,8 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import type { Customer, CustomerInput } from '../customers';
 import type { Job, JobInput, JobStatus, Urgency } from '../jobs';
 import type {
+  LegalTextInput,
+  LegalTextKind,
   ReportCatalogInput,
   TeamInput,
   VisitBillingInput,
@@ -57,6 +59,7 @@ export const queryKeys = {
   damageReports: (visitId: string) => ['visits', 'damage-reports', visitId] as const,
   documents: (visitId: string) => ['visits', 'documents', visitId] as const,
   reportCatalog: ['report-catalog'] as const,
+  legalTexts: ['legal-texts'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (jobId?: string, status?: string, open?: boolean) =>
     ['invoices', 'list', { jobId, status, open }] as const,
@@ -879,6 +882,39 @@ export function useSaveReportCatalog() {
     mutationFn: async (body: ReportCatalogInput) =>
       unwrap(await api.PUT('/report-catalog', { body })),
     onSuccess: (saved) => queryClient.setQueryData(queryKeys.reportCatalog, saved),
+  });
+}
+
+/** Texte für Auftrag mit Preisinfo und Abtretungserklärung, alle Fassungen. */
+export function useLegalTexts() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.legalTexts,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/legal-texts', { signal })),
+  });
+}
+
+export function useCreateLegalText() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ kind, body }: { kind: LegalTextKind; body: LegalTextInput }) =>
+      unwrap(await api.POST('/legal-texts/{kind}', { params: { path: { kind } }, body })),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.legalTexts }),
+  });
+}
+
+export function useReleaseLegalText() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ kind, version }: { kind: LegalTextKind; version: number }) =>
+      unwrap(
+        await api.POST('/legal-texts/{kind}/{version}/release', {
+          params: { path: { kind, version } },
+        }),
+      ),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.legalTexts }),
   });
 }
 

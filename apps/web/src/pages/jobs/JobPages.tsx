@@ -353,11 +353,20 @@ function historyText(entry: JobHistoryEntry): string {
     return `Abrechnung für Einsatz am ${visitTime(entry)} erfasst`;
   if (entry.action === 'report_recorded')
     return `Bericht für Einsatz am ${visitTime(entry)} erfasst`;
-  if (entry.action === 'work_report_signed') {
+  if (
+    entry.action === 'work_report_signed' ||
+    entry.action === 'order_signed' ||
+    entry.action === 'assignment_signed'
+  ) {
+    const what = {
+      work_report_signed: 'Arbeitsbericht',
+      order_signed: 'Auftrag mit Preisinfo',
+      assignment_signed: 'Abtretungserklärung',
+    }[entry.action];
     const who = entry.customerSigned
       ? 'vom Kunden unterschrieben'
       : `ohne Unterschrift des Kunden (${entry.reason ?? ''})`;
-    return `Arbeitsbericht für Einsatz am ${visitTime(entry)}: Fassung ${entry.documentVersion ?? ''} ${who}`;
+    return `${what} für Einsatz am ${visitTime(entry)}: Fassung ${entry.documentVersion ?? ''} ${who}`;
   }
   if (entry.action === 'damage_report_created') {
     return `Schadensbericht für Einsatz am ${visitTime(entry)}: Fassung ${entry.damageReportVersion ?? ''} erstellt`;

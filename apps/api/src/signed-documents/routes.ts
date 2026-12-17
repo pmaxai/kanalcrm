@@ -12,6 +12,7 @@ import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { parseOrReject } from '../validation.js';
+import { releasedText, requiredDocuments } from '../legal-texts/routes.js';
 import { loadProgress } from '../visits/progress-state.js';
 
 type SignedDocument = components['schemas']['SignedDocument'];
@@ -40,7 +41,7 @@ const signature = z
 const documentInput = z
   .object({
     id: z.uuid('Bitte eine Kennung angeben.'),
-    kind: z.literal('work_report', 'Nur Arbeitsberichte.'),
+    kind: z.enum(['work_report', 'order', 'assignment'], 'Unbekannte Art des Dokuments.'),
     sha256: z.string().regex(/^[0-9a-f]{64}$/, 'Bitte die Prüfsumme (SHA-256) angeben.'),
     sizeBytes: z.number().int().min(1).max(MAX_DOCUMENT_BYTES, 'Höchstens 10 MB.'),
     createdAt: instant('Bitte angeben, wann das PDF entstand.'),
@@ -59,9 +60,29 @@ const documentInput = z
         },
       ),
     grossTotalCents: z.number().int().optional(),
+    legalTextVersion: z.number().int().min(1).optional(),
+    confirmations: z.array(requiredText(500)).max(10).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => (value.kind === 'work_report') === (value.legalTextVersion === undefined), {
+    message:
+      'Auftrag und Abtretungserklärung nennen die Fassung des Textes, der Arbeitsbericht nicht.',
+    path: ['legalTextVersion'],
+  });
 type DocumentInput = z.infer<typeof documentInput>;
+
+/** How the documents are called in mails, files and messages. */
+export const DOCUMENT_LABELS = {
+  work_report: 'Arbeitsbericht',
+  order: 'Auftrag',
+  assignment: 'Abtretungserklärung',
+} as const;
+const FILE_NAMES = {
+  work_report: 'Arbeitsbericht',
+  order: 'Auftrag',
+  assignment: 'Abtretungserklaerung',
+} as const;
+type Kind = keyof typeof DOCUMENT_LABELS;
 
 /** As stored and in the API: times as ISO strings. */
 function storedSignatures(input: DocumentInput['signatures']): Signatures {
@@ -89,6 +110,8 @@ function selectDocuments(db: Db) {
       'd.size_bytes',
       'd.signatures',
       'd.gross_total_cents',
+      'd.legal_text_version',
+      'd.confirmations',
       'd.created_at',
       'd.received_at',
       'u.id as user_id',
@@ -112,36 +135,49 @@ function documentOf(row: DocumentRow, replaced = false): SignedDocument {
     createdBy: technicianRef({ id: row.user_id, name: row.user_name, username: row.user_username }),
     signatures: row.signatures as Signatures,
     grossTotalCents: row.gross_total_cents ?? undefined,
+    legalTextVersion: row.legal_text_version ?? undefined,
+    confirmations: row.kind === 'work_report' ? undefined : (row.confirmations as string[]),
     uploaded: row.received_at !== null,
     receivedAt: row.received_at?.toISOString(),
     replaced: replaced || undefined,
   }) as SignedDocument;
 }
 
-/** Whether the visit has a signed work report in the CRM: needed for completion (PO, 17.12.2026). */
-export async function workReportSigned(db: Db, visitId: string): Promise<boolean> {
-  const row = await db
+/**
+ * What is still missing for completion: each required kind needs a signed document in the CRM
+ * (PO decisions of 17.12.2026). `at` is the time of the completion on the phone.
+ */
+export async function missingDocuments(db: Db, visitId: string, at: Date): Promise<Kind[]> {
+  const required = (await requiredDocuments(db, [visitId], at)).get(visitId) ?? ['work_report'];
+  const present = await db
     .selectFrom('signed_document')
-    .select('id')
+    .select('kind')
+    .distinct()
     .where('visit_id', '=', visitId)
-    .where('kind', '=', 'work_report')
     .where('received_at', 'is not', null)
-    .executeTakeFirst();
-  return row !== undefined;
+    .execute();
+  return required.filter((kind) => !present.some((row) => row.kind === kind));
 }
 
-/** The latest work report in the CRM of each visit, for the invoice mail. */
-export async function latestWorkReports(db: Db, visitIds: readonly string[]): Promise<string[]> {
+/** The latest signed documents in the CRM of each visit, one per kind, for the invoice mail. */
+export async function latestSignedDocuments(
+  db: Db,
+  visitIds: readonly string[],
+): Promise<string[]> {
   if (visitIds.length === 0) return [];
   const rows = await db
     .selectFrom('signed_document')
-    .select(['id', 'visit_id', 'version'])
+    .select(['id', 'visit_id', 'kind', 'version'])
     .where('visit_id', 'in', visitIds)
-    .where('kind', '=', 'work_report')
     .where('received_at', 'is not', null)
     .orderBy('version', 'desc')
     .execute();
-  return visitIds.flatMap((visitId) => rows.find((row) => row.visit_id === visitId)?.id ?? []);
+  const kinds: Kind[] = ['order', 'assignment', 'work_report'];
+  return visitIds.flatMap((visitId) =>
+    kinds.flatMap(
+      (kind) => rows.find((row) => row.visit_id === visitId && row.kind === kind)?.id ?? [],
+    ),
+  );
 }
 
 /** A signed PDF for a mail, with its file name; checked against its checksum. */
@@ -154,7 +190,7 @@ export async function signedPdf(
     .selectFrom('signed_document as d')
     .innerJoin('visit as v', 'v.id', 'd.visit_id')
     .innerJoin('job as j', 'j.id', 'v.job_id')
-    .select(['d.id', 'd.sha256', 'd.created_at', 'j.number'])
+    .select(['d.id', 'd.kind', 'd.sha256', 'd.created_at', 'j.number'])
     .where('d.id', '=', id)
     .executeTakeFirstOrThrow();
   const content = mediaDir && (await readOriginal(documentsDir(mediaDir), row.id));
@@ -165,7 +201,7 @@ export async function signedPdf(
     month: '2-digit',
     year: 'numeric',
   }).format(row.created_at);
-  return { name: `Arbeitsbericht-${row.number}-${day}.pdf`, content };
+  return { name: `${FILE_NAMES[row.kind as Kind]}-${row.number}-${day}.pdf`, content };
 }
 
 export function registerSignedDocumentRoutes(
@@ -264,6 +300,16 @@ export function registerSignedDocumentRoutes(
         if (visit.status !== 'planned' || visit.job_status === 'cancelled') {
           return 'cancelled' as const;
         }
+        // Order and assignment show a released text, with exactly its confirmations ticked.
+        if (input.legalTextVersion !== undefined) {
+          const text = await releasedText(trx, input.kind, input.legalTextVersion);
+          if (!text) return 'unknown-text' as const;
+          const expected = input.signatures.customer ? (text.confirmations as string[]) : [];
+          const ticked = input.confirmations ?? [];
+          if (ticked.length !== expected.length || ticked.some((item, i) => item !== expected[i])) {
+            return 'confirmations' as const;
+          }
+        }
         // Signed before completion, by the time on the phone; offline it may arrive later.
         const completed = (await loadProgress(trx, [visit.id])).get(visit.id)?.completed?.at;
         if (completed && input.createdAt.getTime() > new Date(completed).getTime()) {
@@ -276,6 +322,7 @@ export function registerSignedDocumentRoutes(
           .where('kind', '=', input.kind)
           .executeTakeFirst();
         const version = (latest?.version ?? 0) + 1;
+        const confirmations = input.confirmations ?? [];
         await trx
           .insertInto('signed_document')
           .values({
@@ -287,6 +334,8 @@ export function registerSignedDocumentRoutes(
             size_bytes: input.sizeBytes,
             signatures: JSON.stringify(signatures),
             gross_total_cents: input.grossTotalCents ?? null,
+            legal_text_version: input.legalTextVersion ?? null,
+            confirmations: JSON.stringify(confirmations),
             created_at: input.createdAt,
             created_by: user.id,
             registered_at: clock(),
@@ -294,17 +343,20 @@ export function registerSignedDocumentRoutes(
           .execute();
         await writeAudit(trx, {
           actorSubject: user.subject,
-          action: 'visit.work_report_signed',
+          action: `visit.${input.kind}_signed`,
           entityType: 'visit',
           entityId: visit.id,
           changes: {
             jobId: visit.job_id,
             plannedStart: plannedStart.toISOString(),
             documentId: input.id,
+            kind: input.kind,
             version,
             sha256: input.sha256,
             signatures,
             grossTotalCents: input.grossTotalCents,
+            legalTextVersion: input.legalTextVersion,
+            confirmations: input.legalTextVersion === undefined ? undefined : confirmations,
           },
         });
         return { status: 201 as const };
@@ -324,7 +376,7 @@ export function registerSignedDocumentRoutes(
           reply,
           409,
           'Einsatz abgesagt',
-          'Für einen abgesagten Einsatz oder stornierten Auftrag gibt es keinen Arbeitsbericht.',
+          'Für einen abgesagten Einsatz oder stornierten Auftrag wird nichts unterschrieben.',
         );
       }
       if (result === 'completed') {
@@ -332,7 +384,23 @@ export function registerSignedDocumentRoutes(
           reply,
           409,
           'Einsatz abgeschlossen',
-          'Nach dem Abschluss des Einsatzes lässt sich kein Arbeitsbericht mehr unterschreiben.',
+          'Nach dem Abschluss des Einsatzes lässt sich nichts mehr unterschreiben.',
+        );
+      }
+      if (result === 'unknown-text') {
+        return sendProblem(
+          reply,
+          409,
+          'Text nicht freigegeben',
+          'Diese Fassung des Textes ist nicht freigegeben. Bitte die Einsätze neu laden.',
+        );
+      }
+      if (result === 'confirmations') {
+        return sendProblem(
+          reply,
+          400,
+          'Ungültige Anfrage',
+          'Unterschreibt der Kunde, sind genau die Bestätigungen des Textes angekreuzt; sonst keine.',
         );
       }
       const row = await selectDocuments(db).where('d.id', '=', input.id).executeTakeFirstOrThrow();
@@ -418,7 +486,10 @@ export function registerSignedDocumentRoutes(
       if (!row || !content) return sendProblem(reply, 404, 'Dokument nicht gefunden');
       return reply
         .header('content-type', 'application/pdf')
-        .header('content-disposition', `inline; filename="Arbeitsbericht-${row.version}.pdf"`)
+        .header(
+          'content-disposition',
+          `inline; filename="${FILE_NAMES[row.kind as Kind]}-${row.version}.pdf"`,
+        )
         .header('cache-control', 'no-store')
         .send(content);
     },

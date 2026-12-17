@@ -40,6 +40,7 @@ const claimInput = z
     claimNumber: optionalText(100),
     damageDate: localDate.optional(),
     policyholderId: z.uuid('Bitte den Versicherungsnehmer wählen.'),
+    directSettlement: z.boolean().optional(),
   })
   .strict();
 
@@ -97,6 +98,7 @@ export async function loadInsuranceClaim(
       'ic.policy_number',
       'ic.claim_number',
       'ic.damage_date',
+      'ic.direct_settlement',
       'ic.updated_at',
       'i.id as insurer_id',
       'i.name as insurer_name',
@@ -117,6 +119,7 @@ export async function loadInsuranceClaim(
       number: row.customer_number,
       displayName: row.customer_name,
     },
+    directSettlement: row.direct_settlement || undefined,
     updatedAt: row.updated_at.toISOString(),
   }) as InsuranceClaim;
 }
@@ -299,6 +302,7 @@ export function registerInsurerRoutes(app: FastifyInstance, deps: { db: Kysely<D
           claim_number: input.claimNumber ?? null,
           damage_date: input.damageDate ?? null,
           policyholder_id: input.policyholderId,
+          direct_settlement: input.directSettlement ?? false,
           updated_at: new Date(),
         };
         await trx

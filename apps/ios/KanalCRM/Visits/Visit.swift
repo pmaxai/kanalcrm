@@ -79,6 +79,8 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var customItemsReviewed: Bool?
     /// Für den Kopf des Arbeitsberichts; fehlt bei älteren Servern und Ablagen.
     var legalEntity: LegalEntity?
+    /// Was der Kunde vor dem Abschluss unterschreibt; fehlt bei älteren Servern und Ablagen.
+    var requiredDocuments: [DocumentKind]?
 }
 
 /// Schritte der Statusmeldung, nur vorwärts.
@@ -175,7 +177,8 @@ extension Visit {
                     phone: $0.phone,
                     email: $0.email
                 )
-            }
+            },
+            requiredDocuments: visit.requiredDocuments?.compactMap { DocumentKind(rawValue: $0.rawValue) }
         )
     }
 

@@ -8,6 +8,8 @@ struct VisitSnapshot: Codable, Equatable, Sendable {
     var visits: [Visit]
     /// Auswahl und Textbausteine für den Bericht; ältere Ablagen und Server kennen sie nicht.
     var reportCatalog: ReportCatalog?
+    /// Freigegebene Texte für Auftrag und Abtretung; fehlen bei älteren Ablagen und Servern.
+    var legalTexts: [LegalText]?
 }
 
 /// Ablage des letzten Abrufs, damit die App ohne Netz weiß, wann wer wo sein muss.
@@ -139,7 +141,9 @@ final class VisitsModel {
                     .map { Visit($0) }
                     .sorted { $0.plannedStart < $1.plannedStart }
                 let catalog = body.reportCatalog.map { ReportCatalog($0) } ?? snapshot?.reportCatalog
-                let fresh = VisitSnapshot(fetchedAt: now(), visits: visits, reportCatalog: catalog)
+                let texts = body.legalTexts.map { $0.compactMap { LegalText($0) } } ?? snapshot?.legalTexts
+                let fresh = VisitSnapshot(
+                    fetchedAt: now(), visits: visits, reportCatalog: catalog, legalTexts: texts)
                 snapshot = fresh
                 problem = nil
                 try? cache.save(fresh)
@@ -251,9 +255,60 @@ final class VisitsModel {
         saveOutbox()
     }
 
-    /// Unterschriebene Arbeitsberichte des Einsatzes auf diesem iPhone, der neueste zuerst.
-    func signedDocuments(for visit: Visit) -> [LocalDocument] {
-        documents.filter { $0.visitId == visit.id }.sorted { $0.createdAt > $1.createdAt }
+    /// Unterschriebene Dokumente des Einsatzes auf diesem iPhone, das neueste zuerst.
+    func signedDocuments(for visit: Visit, kind: DocumentKind = .workReport) -> [LocalDocument] {
+        documents.filter { $0.visitId == visit.id && $0.documentKind == kind }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Der freigegebene Text für Auftrag oder Abtretung, wie ihn das CRM zuletzt geschickt hat.
+    func legalText(_ kind: DocumentKind) -> LegalText? {
+        snapshot?.legalTexts?.first { $0.kind == kind }
+    }
+
+    /// Was der Kunde vor der Arbeit unterschreibt (PO, 17.12.2026): bei jedem Einsatz den Auftrag mit
+    /// Preisinfo, bei Direktabwicklung die Abtretungserklärung; jeweils, sobald ein Text freigegeben ist.
+    func beforeWork(for visit: Visit) -> [DocumentKind] {
+        let current = self.visit(withId: visit.id) ?? visit
+        return (current.requiredDocuments ?? []).filter { $0 != .workReport && legalText($0) != nil }
+    }
+
+    /// Was davon noch fehlt; ohne nimmt das CRM keinen Abschluss an.
+    func missingDocuments(for visit: Visit) -> [DocumentKind] {
+        beforeWork(for: visit).filter { kind in
+            !signedDocuments(for: visit, kind: kind).contains { $0.state != .rejected }
+        }
+    }
+
+    /// Auftrag oder Abtretung unterschreiben: Das PDF kommt in die Ablage und geht gleich hinaus,
+    /// spätestens vor dem Abschluss.
+    func sign(_ signed: SignedWorkReport, for visit: Visit, using client: Client?) async {
+        guard signed.kind != .workReport, let document = store(signed, for: visit) else { return }
+        outbox.rejected.removeAll { $0.visitId == visit.id && $0.isDocument == true }
+        outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, document: document.id, at: now()))
+        saveOutbox()
+        await sendPending(using: client)
+    }
+
+    /// Legt das unterschriebene PDF unverändert in die Ablage.
+    private func store(_ signed: SignedWorkReport, for visit: Visit) -> LocalDocument? {
+        guard let documentStore else { return nil }
+        let document = LocalDocument(
+            id: signed.id, visitId: visit.id, kind: signed.kind, createdAt: signed.createdAt,
+            sha256: LocalPhoto.checksum(of: signed.pdf), sizeBytes: signed.pdf.count,
+            technician: signed.technician, customer: signed.customer,
+            customerAbsentReason: signed.customerAbsentReason, grossTotalCents: signed.grossTotalCents,
+            legalTextVersion: signed.legalTextVersion,
+            confirmations: signed.kind == .workReport ? nil : signed.confirmations,
+            state: .waiting)
+        do {
+            try documentStore.writePDF(signed.pdf, id: document.id)
+        } catch {
+            return nil
+        }
+        documents.append(document)
+        saveDocuments()
+        return document
     }
 
     /// Das unterschriebene PDF aus der Ablage, ohne Netz.
@@ -306,21 +361,9 @@ final class VisitsModel {
     func complete(_ facts: BillingFacts, signed: SignedWorkReport, for visit: Visit, using client: Client?) async {
         guard nextSteps(for: visit).contains(.completed), billingConflict(for: visit) == nil,
             reportFacts(for: visit) != nil, reportConflict(for: visit) == nil,
-            let documentStore
+            missingDocuments(for: visit).isEmpty,
+            let document = store(signed, for: visit)
         else { return }
-        let document = LocalDocument(
-            id: signed.id, visitId: visit.id, createdAt: signed.createdAt,
-            sha256: LocalPhoto.checksum(of: signed.pdf), sizeBytes: signed.pdf.count,
-            technician: signed.technician, customer: signed.customer,
-            customerAbsentReason: signed.customerAbsentReason, grossTotalCents: signed.grossTotalCents,
-            state: .waiting)
-        do {
-            try documentStore.writePDF(signed.pdf, id: document.id)
-        } catch {
-            return
-        }
-        documents.append(document)
-        saveDocuments()
         guard enqueueBilling(facts, for: visit) else { return }
         outbox.rejected.removeAll { $0.visitId == visit.id && ($0.step != nil || $0.isDocument == true) }
         outbox.pending.append(PendingReport(id: UUID(), visitId: visit.id, document: document.id, at: now()))
@@ -355,7 +398,10 @@ final class VisitsModel {
         guard outbox.pending.contains(where: { $0.visitId == visitId && $0.step == .completed }) else { return }
         outbox.pending.removeAll { $0.visitId == visitId && $0.step == .completed }
         // Der Arbeitsbericht gehört zu diesem Abschluss; beim nächsten wird neu unterschrieben.
-        let unsent = Set(outbox.pending.filter { $0.visitId == visitId }.compactMap(\.document))
+        // Auftrag und Abtretung bleiben, sie gelten unabhängig davon.
+        let reports = Set(documents.filter { $0.documentKind == .workReport }.map(\.id))
+        let unsent = Set(
+            outbox.pending.filter { $0.visitId == visitId }.compactMap(\.document).filter { reports.contains($0) })
         outbox.pending.removeAll { entry in entry.document.map { unsent.contains($0) } ?? false }
         for id in unsent {
             guard var document = documents.first(where: { $0.id == id }) else { continue }
@@ -786,9 +832,12 @@ final class VisitsModel {
         let signature = { (person: Signer) in
             Components.Schemas.Signature(name: person.name, signedAt: person.signedAt)
         }
+        guard let kind = Components.Schemas.SignedDocumentKind(rawValue: document.documentKind.rawValue) else {
+            return .rejected("Diese Art von Dokument kennt das CRM nicht.")
+        }
         let input = Components.Schemas.SignedDocumentInput(
             id: document.id.uuidString.lowercased(),
-            kind: .workReport,
+            kind: kind,
             sha256: document.sha256,
             sizeBytes: document.sizeBytes,
             createdAt: document.createdAt,
@@ -797,21 +846,23 @@ final class VisitsModel {
                 customer: document.customer.map(signature),
                 customerAbsentReason: document.customerAbsentReason
             ),
-            grossTotalCents: document.grossTotalCents
+            grossTotalCents: document.grossTotalCents,
+            legalTextVersion: document.legalTextVersion,
+            confirmations: document.confirmations
         )
         do {
             switch try await client.registerSignedDocument(path: .init(visitId: document.visitId), body: .json(input)) {
             case .ok, .created:
                 return .done
             case .badRequest:
-                return .rejected("Das CRM nimmt den Arbeitsbericht nicht an. Stimmt die Uhrzeit am iPhone?")
+                return .rejected("Das CRM nimmt \(document.documentKind.accusative) nicht an. Stimmt die Uhrzeit am iPhone?")
             case .forbidden:
                 return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
             case .notFound:
                 return .rejected("Diesen Einsatz gibt es im CRM nicht mehr.")
             case .conflict:
                 return .rejected(
-                    "Das CRM nimmt den Arbeitsbericht nicht an: Der Einsatz ist abgesagt, der Auftrag storniert oder der Einsatz schon abgeschlossen.")
+                    "Das CRM nimmt \(document.documentKind.accusative) nicht an: Der Einsatz ist abgesagt, der Auftrag storniert, schon abgeschlossen, oder der Text ist nicht mehr freigegeben.")
             case .unauthorized, .undocumented:
                 return .later
             }
@@ -902,8 +953,10 @@ final class VisitsModel {
                     holdBackCompletion(of: next.visitId)
                 } else if isReport {
                     holdBackCompletion(of: next.visitId, until: "den Bericht")
-                } else if isDocument {
-                    holdBackCompletion(of: next.visitId, until: "den Arbeitsbericht")
+                } else if let id = next.document {
+                    let kind = documents.first { $0.id == id }?.documentKind ?? .workReport
+                    holdBackCompletion(
+                        of: next.visitId, until: kind == .workReport ? "den Arbeitsbericht" : "die Unterschrift")
                 }
             case .later:
                 return

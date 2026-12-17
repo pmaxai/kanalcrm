@@ -19,6 +19,16 @@ export const MEDIA_PHASE_LABELS: Record<MediaPhase, string> = {
 export type VisitReport = components['schemas']['VisitReport'];
 export type DamageReport = components['schemas']['DamageReport'];
 export type SignedDocument = components['schemas']['SignedDocument'];
+export type LegalText = components['schemas']['LegalText'];
+export type LegalTextKind = components['schemas']['LegalTextKind'];
+export type LegalTextInput = components['schemas']['LegalTextInput'];
+
+/** So heißen die unterschriebenen Dokumente in der Oberfläche. */
+export const DOCUMENT_LABELS: Record<SignedDocument['kind'], string> = {
+  work_report: 'Arbeitsbericht',
+  order: 'Auftrag mit Preisinfo',
+  assignment: 'Abtretungserklärung',
+};
 export type VisitReportInput = components['schemas']['VisitReportInput'];
 export type ReportSide = components['schemas']['ReportSide'];
 export type ReportResult = components['schemas']['ReportResult'];

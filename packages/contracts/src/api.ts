@@ -970,6 +970,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/legal-texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Texte für Auftrag und Abtretung
+         * @description Alle Fassungen je Art, die neueste zuerst, mit Freigabe.
+         */
+        get: operations["listLegalTexts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-texts/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Neue Fassung eines Textes
+         * @description Legt eine neue Fassung an, noch nicht freigegeben; frühere Fassungen bleiben unverändert.
+         *     Die App fragt erst nach der Unterschrift, wenn eine Fassung freigegeben ist.
+         */
+        post: operations["createLegalText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-texts/{kind}/{version}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fassung freigeben
+         * @description Gibt eine Fassung frei; ab dann gilt sie für jeden Einsatz, bei dem der Techniker danach vor
+         *     Ort ankommt. Die neueste freigegebene Fassung gilt. 409, wenn sie schon freigegeben ist.
+         */
+        post: operations["releaseLegalText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}/media": {
         parameters: {
             query?: never;
@@ -2386,10 +2448,53 @@ export interface components {
          */
         MediaContentType: "image/jpeg";
         /**
-         * @description `work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen.
+         * @description `work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen, `order` Auftrag
+         *     mit Preisinfo, `assignment` Abtretungserklärung.
          * @enum {string}
          */
-        SignedDocumentKind: "work_report";
+        SignedDocumentKind: "work_report" | "order" | "assignment";
+        /**
+         * @description `order` Auftrag mit Preisinfo, `assignment` Abtretungserklärung.
+         * @enum {string}
+         */
+        LegalTextKind: "order" | "assignment";
+        LegalTextInput: {
+            title: string;
+            /** @description Der Text; Absätze durch Leerzeilen getrennt. */
+            body: string;
+            /** @description Sätze, die der Kunde ankreuzen muss, bevor er unterschreibt. */
+            confirmations: string[];
+        };
+        LegalText: {
+            kind: components["schemas"]["LegalTextKind"];
+            version: number;
+            title: string;
+            body: string;
+            confirmations: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Name, sonst Benutzername. */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description Freigegeben; fehlt bei Entwürfen.
+             */
+            releasedAt?: string;
+            releasedBy?: string;
+            /** @description Die neueste freigegebene Fassung; sie gilt. */
+            current?: boolean;
+        };
+        LegalTextList: {
+            items: components["schemas"]["LegalText"][];
+        };
+        /** @description Ein freigegebener Text, wie die App ihn ohne Netz zum Unterschreiben zeigt. */
+        MyLegalText: {
+            kind: components["schemas"]["LegalTextKind"];
+            version: number;
+            title: string;
+            body: string;
+            confirmations: string[];
+        };
         /** @description Eine Unterschrift auf dem iPhone mit Name in Druckschrift. */
         Signature: {
             /** @description Name in Druckschrift. */
@@ -2428,6 +2533,13 @@ export interface components {
             signatures: components["schemas"]["SignedDocumentSignatures"];
             /** @description Bruttosumme laut Arbeitsbericht in Cent, wie am iPhone gerechnet. */
             grossTotalCents?: number;
+            /** @description Bei `order` und `assignment` die freigegebene Fassung des Textes, die unterschrieben wurde. */
+            legalTextVersion?: number;
+            /**
+             * @description Bei `order` und `assignment` die angekreuzten Bestätigungen, genau die der Fassung; leer,
+             *     wenn der Kunde nicht unterschreibt.
+             */
+            confirmations?: string[];
         };
         /** @description Ein unterschriebenes Dokument; unveränderlich, eine Korrektur ist eine neue Fassung. */
         SignedDocument: {
@@ -2445,6 +2557,8 @@ export interface components {
             createdBy: components["schemas"]["TechnicianRef"];
             signatures: components["schemas"]["SignedDocumentSignatures"];
             grossTotalCents?: number;
+            legalTextVersion?: number;
+            confirmations?: string[];
             /** @description Das PDF liegt im CRM. */
             uploaded: boolean;
             /**
@@ -2945,7 +3059,7 @@ export interface components {
              *     `reason`).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "damage_report_created" | "work_report_signed" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "damage_report_created" | "work_report_signed" | "order_signed" | "assignment_signed" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -2981,9 +3095,9 @@ export interface components {
             amountCents?: number;
             /** @description Bei `damage_report_created` die Fassung. */
             damageReportVersion?: number;
-            /** @description Bei `work_report_signed` die Fassung. */
+            /** @description Bei `work_report_signed`, `order_signed` und `assignment_signed` die Fassung. */
             documentVersion?: number;
-            /** @description Bei `work_report_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`. */
+            /** @description Bei `work_report_signed`, `order_signed` und `assignment_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`. */
             customerSigned?: boolean;
             dunningLevel?: components["schemas"]["DunningLevel"];
             /**
@@ -3690,6 +3804,8 @@ export interface components {
              * @description Versicherungsnehmer, ein Kunde aus der Kartei.
              */
             policyholderId: string;
+            /** @description Der Kunde wünscht Direktabwicklung; vor Ort unterschreibt er die Abtretungserklärung. */
+            directSettlement?: boolean;
         };
         /** @description Versicherungsfall des Auftrags. */
         InsuranceClaim: {
@@ -3702,6 +3818,8 @@ export interface components {
             claimNumber?: string;
             damageDate?: components["schemas"]["LocalDate"];
             policyholder: components["schemas"]["CustomerRef"];
+            /** @description Direktabwicklung gewünscht; fehlt sonst. */
+            directSettlement?: boolean;
             /** Format: date-time */
             updatedAt: string;
         };
@@ -4092,6 +4210,8 @@ export interface components {
         MyVisitList: {
             items: components["schemas"]["MyVisit"][];
             reportCatalog?: components["schemas"]["ReportCatalog"];
+            /** @description Die geltenden freigegebenen Texte für Auftrag und Abtretung, zum Unterschreiben ohne Netz. */
+            legalTexts?: components["schemas"]["MyLegalText"][];
         };
         /**
          * @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird, einschließlich der
@@ -4125,6 +4245,12 @@ export interface components {
             prices?: components["schemas"]["VisitPrices"];
             billing?: components["schemas"]["MyVisitBilling"];
             report?: components["schemas"]["VisitReport"];
+            /**
+             * @description Was der Kunde für diesen Einsatz unterschreibt, bevor er abschließt: immer `work_report`,
+             *     dazu `order`, wenn ein Text freigegeben war, als der Techniker vor Ort ankam (sonst jetzt),
+             *     und `assignment` ebenso, wenn Direktabwicklung gewünscht ist.
+             */
+            requiredDocuments?: components["schemas"]["SignedDocumentKind"][];
             /** @description Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte. */
             media?: components["schemas"]["MediaAsset"][];
             /**
@@ -4304,6 +4430,10 @@ export interface components {
         TeamId: string;
         /** @description Kennung einer Fassung des Schadensberichts. */
         DamageReportId: string;
+        /** @description Art des Textes. */
+        LegalTextKind: components["schemas"]["LegalTextKind"];
+        /** @description Fassung des Textes. */
+        LegalTextVersion: number;
         /** @description Kennung des unterschriebenen Dokuments, von der App vergeben. */
         DocumentId: string;
         /** @description Kennung des Fotos, von der App vergeben. */
@@ -6052,6 +6182,88 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listLegalTexts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Texte. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalTextList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLegalText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Art des Textes. */
+                kind: components["parameters"]["LegalTextKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalTextInput"];
+            };
+        };
+        responses: {
+            /** @description Angelegt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalText"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    releaseLegalText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Art des Textes. */
+                kind: components["parameters"]["LegalTextKind"];
+                /** @description Fassung des Textes. */
+                version: components["parameters"]["LegalTextVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Freigegeben. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalText"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
         };
     };

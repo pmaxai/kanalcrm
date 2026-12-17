@@ -22,6 +22,23 @@ struct WorkReportContent: Sendable {
     var createdAt: Date
 }
 
+/// Auftrag mit Preisinfo oder Abtretungserklärung: der freigegebene Text, beim Auftrag die Preise des
+/// Einsatzes, die angekreuzten Bestätigungen und die Unterschriften.
+struct LegalTextContent: Sendable {
+    var legalEntity: Visit.LegalEntity?
+    var jobNumber: String
+    var place: String
+    var text: LegalText
+    /// Preise des Einsatzes, nur beim Auftrag.
+    var prices: VisitPrices?
+    var technician: Signer
+    var technicianStrokes: [[Marking.Point]]
+    var customer: Signer?
+    var customerStrokes: [[Marking.Point]]
+    var customerAbsentReason: String?
+    var createdAt: Date
+}
+
 /// Zeichnet den Arbeitsbericht als PDF im Format A4, ohne Netz. Das Ergebnis ist das Dokument, das
 /// unverändert zum CRM geht (ADR 0024).
 @MainActor
@@ -32,22 +49,35 @@ enum WorkReportPDF {
     private static var grey: UIColor { UIColor(white: 0.35, alpha: 1) }
 
     static func render(_ content: WorkReportContent) -> Data {
+        pdf(title: "Arbeitsbericht \(content.jobNumber)", author: content.legalEntity?.name) { writer in
+            draw(content, with: &writer)
+        }
+    }
+
+    /// Auftrag mit Preisinfo oder Abtretungserklärung.
+    static func render(_ content: LegalTextContent) -> Data {
+        pdf(title: "\(content.text.title) \(content.jobNumber)", author: content.legalEntity?.name) { writer in
+            draw(content, with: &writer)
+        }
+    }
+
+    private static func pdf(title: String, author: String?, draw: (inout Writer) -> Void) -> Data {
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
-            kCGPDFContextTitle as String: "Arbeitsbericht \(content.jobNumber)",
-            kCGPDFContextAuthor as String: content.legalEntity?.name ?? "KanalMax",
+            kCGPDFContextTitle as String: title,
+            kCGPDFContextAuthor as String: author ?? "KanalMax",
             kCGPDFContextCreator as String: "KanalMax CRM",
         ]
         let renderer = UIGraphicsPDFRenderer(bounds: page, format: format)
         return renderer.pdfData { context in
             var writer = Writer(context: context)
             writer.newPage()
-            draw(content, with: &writer)
+            draw(&writer)
         }
     }
 
-    private static func draw(_ content: WorkReportContent, with writer: inout Writer) {
-        if let entity = content.legalEntity {
+    private static func head(_ entity: Visit.LegalEntity?, title: String, subtitle: String, with writer: inout Writer) {
+        if let entity {
             writer.text(entity.name, font: .boldSystemFont(ofSize: 13), align: .right)
             let contact = [entity.address.singleLine, entity.phone.map { "Tel. \($0)" }, entity.email]
                 .compactMap { $0 }
@@ -55,10 +85,54 @@ enum WorkReportPDF {
             writer.text(contact, font: .systemFont(ofSize: 8.5), color: grey, align: .right)
         }
         writer.space(18)
-        writer.text("Arbeitsbericht", font: .boldSystemFont(ofSize: 18))
+        writer.text(title, font: .boldSystemFont(ofSize: 18))
+        writer.text(subtitle, font: .systemFont(ofSize: 10), color: grey)
+    }
+
+    private static func draw(_ content: LegalTextContent, with writer: inout Writer) {
+        head(
+            content.legalEntity, title: content.text.title,
+            subtitle:
+                "Auftrag \(content.jobNumber) · \(content.place) · erstellt am \(Vienna.timestamp(content.createdAt))",
+            with: &writer)
+        writer.space(8)
+        for paragraph in content.text.body.components(separatedBy: "\n\n") {
+            let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            writer.text(trimmed, font: .systemFont(ofSize: 10))
+            writer.space(4)
+        }
+        if let prices = content.prices {
+            writer.heading("Preise (\(prices.priceListName))")
+            for row in prices.rows {
+                writer.row(row.title, detail: row.detail ?? "", amount: row.value)
+            }
+            let vat = prices.vatPercent ?? 0
+            writer.text(
+                vat > 0 ? "Preise ohne Umsatzsteuer, zuzüglich \(vat) % Umsatzsteuer." : "Preise ohne Umsatzsteuer.",
+                font: .systemFont(ofSize: 8.5), color: grey)
+        }
+        if !content.text.confirmations.isEmpty {
+            writer.heading("Bestätigungen")
+            let ticked = content.customer != nil
+            for confirmation in content.text.confirmations {
+                writer.text("\(ticked ? "☒" : "☐") \(confirmation)", font: .systemFont(ofSize: 10))
+            }
+        }
+        writer.heading("Unterschriften")
+        writer.signatures(
+            customer: content.customer, customerStrokes: content.customerStrokes,
+            absentReason: content.customerAbsentReason,
+            technician: content.technician, technicianStrokes: content.technicianStrokes)
         writer.text(
-            "Auftrag \(content.jobNumber) · erstellt am \(Vienna.timestamp(content.createdAt))",
-            font: .systemFont(ofSize: 10), color: grey)
+            "Text in der Fassung \(content.text.version).", font: .systemFont(ofSize: 8), color: grey)
+    }
+
+    private static func draw(_ content: WorkReportContent, with writer: inout Writer) {
+        head(
+            content.legalEntity, title: "Arbeitsbericht",
+            subtitle: "Auftrag \(content.jobNumber) · erstellt am \(Vienna.timestamp(content.createdAt))",
+            with: &writer)
 
         writer.heading("Einsatz")
         writer.facts([

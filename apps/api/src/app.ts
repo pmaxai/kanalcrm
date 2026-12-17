@@ -6,6 +6,7 @@ import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js'
 import type { MailSettings } from './config.js';
 import { registerCustomerRoutes } from './customers/routes.js';
 import { registerDamageReportRoutes } from './damage-reports/routes.js';
+import { registerLegalTextRoutes } from './legal-texts/routes.js';
 import { MAX_DOCUMENT_BYTES, registerSignedDocumentRoutes } from './signed-documents/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerDunningRoutes } from './dunning/routes.js';
@@ -199,6 +200,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerDamageReportRoutes(app, { db: deps.db, clock, mail, mediaDir: deps.mediaDir });
   registerSignedDocumentRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
+  registerLegalTextRoutes(app, { db: deps.db, clock });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });

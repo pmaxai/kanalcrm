@@ -27,6 +27,8 @@ struct VisitDetailView: View {
         case billing
         case complete
         case sign
+        case signOrder
+        case signAssignment
 
         var id: String { rawValue }
     }
@@ -43,6 +45,10 @@ struct VisitDetailView: View {
     var body: some View {
         Form {
             statusSection
+                .sheet(item: $previewing) { document in
+                    preview(document)
+                }
+            beforeWorkSection
             reportSection
             PhotosSection(visit: visit, model: model)
             billingSection
@@ -147,6 +153,14 @@ struct VisitDetailView: View {
                     signAfterBilling = true
                 }
                 .environment(session)
+            case .signOrder, .signAssignment:
+                if let text = model.legalText(sheet == .signOrder ? .order : .assignment) {
+                    SignLegalTextView(
+                        visit: visit, model: model, text: text,
+                        technicianName: session.account?.displayName ?? ""
+                    )
+                    .environment(session)
+                }
             case .sign:
                 if let facts = signingFacts {
                     SignWorkReportView(
@@ -264,21 +278,51 @@ struct VisitDetailView: View {
                     }
                 }
             }
-            .sheet(item: $previewing) { document in
-                NavigationStack {
-                    Group {
-                        if let data = model.pdf(of: document) {
-                            PDFPreview(data: data)
-                        } else {
-                            ContentUnavailableView("Das PDF fehlt auf diesem iPhone.", systemImage: "doc")
+        }
+    }
+
+    /// Ein unterschriebenes Dokument als PDF aus der Ablage, auch ohne Netz.
+    private func preview(_ document: LocalDocument) -> some View {
+        NavigationStack {
+            Group {
+                if let data = model.pdf(of: document) {
+                    PDFPreview(data: data)
+                } else {
+                    ContentUnavailableView("Das PDF fehlt auf diesem iPhone.", systemImage: "doc")
+                }
+            }
+            .navigationTitle(document.documentKind.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { previewing = nil }
+                }
+            }
+        }
+    }
+
+    /// Auftrag mit Preisinfo und Abtretungserklärung, sobald der Admin die Texte freigegeben hat.
+    @ViewBuilder private var beforeWorkSection: some View {
+        let kinds = model.beforeWork(for: visit)
+        if !kinds.isEmpty {
+            Section("Vor Arbeitsbeginn") {
+                ForEach(kinds) { kind in
+                    if let signed = model.signedDocuments(for: visit, kind: kind).first(where: { $0.state != .rejected }) {
+                        Button {
+                            previewing = signed
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(kind.label) unterschrieben \(Vienna.timestamp(signed.createdAt))")
+                                Text(documentState(signed))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    .navigationTitle("Arbeitsbericht")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Fertig") { previewing = nil }
+                    } else {
+                        Button("\(kind.label) unterschreiben lassen", systemImage: "signature") {
+                            sheet = kind == .order ? .signOrder : .signAssignment
                         }
+                        .disabled(model.latestProgress(of: visit)?.step == .completed)
                     }
                 }
             }
@@ -341,7 +385,12 @@ struct VisitDetailView: View {
     }
 
     /// Ohne Bericht nimmt das CRM keinen Abschluss an: zuerst der Bericht, dann die Abrechnung.
+    /// Fehlt noch eine Unterschrift vor der Arbeit, kommt sie zuerst; ohne nimmt das CRM keinen Abschluss an.
     private func startCompleting() {
+        if let missing = model.missingDocuments(for: visit).first {
+            sheet = missing == .order ? .signOrder : .signAssignment
+            return
+        }
         sheet = model.reportFacts(for: visit) == nil ? .reportBeforeCompleting : .complete
     }
 

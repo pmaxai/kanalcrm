@@ -122,7 +122,33 @@ describe('Arbeitsbericht am Einsatz', () => {
       'Fassung 1 vom 14.12.2026, 09:05 · Kunde MIA MIETERIN, Techniker Anna Technikerin',
     );
     expect(items[1]?.textContent).toContain('ersetzt');
-    expect(within(reports).queryByRole('button', { name: 'PDF Fassung 2' })).toBeNull();
+    expect(
+      within(reports).queryByRole('button', { name: 'PDF Arbeitsbericht Fassung 2' }),
+    ).toBeNull();
+  });
+
+  it('zeigt Auftrag mit Preisinfo und Abtretungserklärung vor dem Arbeitsbericht', async () => {
+    const order: SignedDocument = {
+      ...first,
+      id: '9c3a0000-0000-4000-8000-0000000007b1',
+      kind: 'order',
+      version: 1,
+      grossTotalCents: undefined,
+      legalTextVersion: 3,
+      confirmations: ['Ich wünsche den sofortigen Beginn der Arbeiten.'],
+      replaced: undefined,
+    };
+    api([second, first, order]);
+    renderApp(`/auftraege/${job.id}`);
+
+    const section = await screen.findByRole('region', { name: 'Auftrag mit Preisinfo' });
+    expect(within(section).getByRole('listitem').textContent).toContain(
+      'Fassung 1 vom 14.12.2026, 09:05 · Kunde MIA MIETERIN, Techniker Anna Technikerin · Text Fassung 3',
+    );
+    expect(
+      within(section).getByRole('button', { name: 'PDF Auftrag mit Preisinfo Fassung 1' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Abtretungserklärung' })).toBeNull();
   });
 
   it('lädt das unterschriebene PDF mit Anmeldung', async () => {
@@ -135,7 +161,9 @@ describe('Arbeitsbericht am Einsatz', () => {
     renderApp(`/auftraege/${job.id}`);
 
     const reports = await section();
-    await userEvent.click(await within(reports).findByRole('button', { name: 'PDF Fassung 1' }));
+    await userEvent.click(
+      await within(reports).findByRole('button', { name: 'PDF Arbeitsbericht Fassung 1' }),
+    );
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
     expect(
       requests().some((request) => request.url.endsWith(`/documents/${first.id}/content`)),

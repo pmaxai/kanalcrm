@@ -85,6 +85,10 @@ Tippt der Techniker auf ein eigenes Foto, öffnet sich `Photos/MarkingEditor.swi
 
 Beim Abschließen folgt auf die Abrechnung „Weiter“ zum Unterschreiben (`WorkReport/SignWorkReportView.swift`): Der Kunde sieht Bericht, Arbeitszeit und Positionen mit Preisen und unterschreibt mit Name in Druckschrift, der Techniker ebenso; unterschreibt der Kunde nicht, braucht es einen Grund. Daraus entsteht das PDF auf dem iPhone (`WorkReport/WorkReportPDF.swift`), mit Prüfsumme in der Ablage (`FileDocumentStore`), sofort ansehbar auf der Einsatzseite, auch ohne Netz ([ADR 0024](../../docs/adr/0024-unterschriebene-dokumente-vom-iphone.md)). Im Ausgang stehen Abrechnung, Arbeitsbericht und Abschluss in dieser Reihenfolge; ohne Arbeitsbericht nimmt das CRM keinen Abschluss an. Wartet der Abschluss, geht der Arbeitsbericht nicht hinaus, und beim nächsten Abschließen wird neu unterschrieben.
 
+## Auftrag und Abtretung
+
+Hat der Admin die Texte freigegeben, schickt `GET /api/my-visits` sie mit (`legalTexts`) und sagt je Einsatz, was der Kunde unterschreibt (`requiredDocuments`). Die Einsatzseite zeigt dann „Vor Arbeitsbeginn“: Auftrag mit Preisinfo und, bei Direktabwicklung, Abtretungserklärung (`WorkReport/SignLegalTextView.swift`), mit Text, beim Auftrag den Preisen des Einsatzes, Bestätigungen zum Ankreuzen und beiden Unterschriften. Das PDF entsteht wie beim Arbeitsbericht auf dem iPhone und geht gleich in den Ausgang. Fehlt beim Abschließen noch eine dieser Unterschriften, öffnet die App sie zuerst.
+
 ## Abrechnung
 
 Im Einsatz erfasst der Techniker unter „Abrechnung“ Ergebnis, Arbeitszeit (vorbelegt aus „Vor Ort“ und „Abschließen“), Kilometer (Vorschlag aus dem letzten abgerechneten Einsatz am selben Objekt) und freie Positionen. `BillingForm` prüft wie das CRM; Positionen und Summe rechnet die App mit den Preisen des Einsatzes, auch ohne Netz. Gespeichert wird in den Ausgang, in derselben Reihe wie die Statusmeldungen, damit eine vorher erfasste Abrechnung vor dem Abschluss ankommt.
