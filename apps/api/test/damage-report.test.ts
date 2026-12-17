@@ -301,6 +301,56 @@ describe('Schadensbericht', () => {
     expect(await textOf((await pdfOf(report?.id ?? '')).rawPayload)).toBe(text);
   });
 
+  it('zeigt ein markiertes Foto als Original und markierte Fassung; markiert wird bis zum Abschluss', async () => {
+    const { visitId } = await reportedVisit();
+    const id = await photo(visitId, await jpeg(400, 300));
+    const onSite = await t.as('technician', 'POST', `/visits/${visitId}/progress`, {
+      step: 'on_site',
+      at: '2026-12-14T07:05:00Z',
+    });
+    expect(onSite.statusCode).toBe(200);
+    const completed = await t.as('technician', 'POST', `/visits/${visitId}/progress`, {
+      step: 'completed',
+      at: '2026-12-14T08:10:00Z',
+    });
+    expect(completed.statusCode).toBe(200);
+    const [first] = await versions(visitId);
+    expect(first).toMatchObject({ version: 1, reason: 'invoice' });
+
+    // Vor dem Abschluss offline markiert, erst danach hochgeladen: kommt an, neue Fassung.
+    const shapes = [
+      {
+        kind: 'arrow',
+        color: 'red',
+        points: [
+          { x: 0.1, y: 0.2 },
+          { x: 0.5, y: 0.55 },
+        ],
+      },
+      { kind: 'text', color: 'yellow', points: [{ x: 0.55, y: 0.1 }], text: 'Fett im Siphon' },
+    ];
+    const marked = await t.as('technician', 'PUT', `/media/${id}/annotation`, {
+      shapes,
+      editedAt: '2026-12-14T08:00:00Z',
+    });
+    expect(marked.statusCode).toBe(200);
+    const late = await t.as('technician', 'PUT', `/media/${id}/annotation`, {
+      shapes: [],
+      editedAt: '2026-12-14T08:30:00Z',
+    });
+    expect(late.statusCode).toBe(409);
+    const [second] = await versions(visitId);
+    expect(second).toMatchObject({ version: 2, reason: 'changed', photoCount: 1 });
+
+    const pdf = (await pdfOf(second?.id ?? '')).rawPayload;
+    // Original und markierte Fassung zeigen dasselbe eingebettete Bild.
+    expect(pdf.toString('latin1').match(/\/Subtype \/Image/g)).toHaveLength(1);
+    const text = await textOf(pdf);
+    expect(text).toContain('1. Vorher, 14.12.2026, 10:05, techniker, Original');
+    expect(text).toContain('1. Vorher, mit Markierungen');
+    expect(text).toContain('Fett im Siphon');
+  });
+
   it('lässt ein Foto weg, dessen Original nicht mehr zur Prüfsumme passt', async () => {
     const data = await jpeg(400, 300);
     const load = previewsFrom(mediaDir);

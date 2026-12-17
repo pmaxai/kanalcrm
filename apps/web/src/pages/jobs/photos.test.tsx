@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '../../jobs';
@@ -135,6 +135,46 @@ describe('Fotos am Einsatz', () => {
     expect(await within(afterSection).findAllByRole('img')).toHaveLength(1);
     expect(within(afterSection).getByText('Wird vom iPhone hochgeladen …')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Foto entfernen' })).toBeNull();
+  });
+
+  it('zeigt neben dem Original die markierte Fassung', async () => {
+    const marked = photo(before.id, {
+      annotation: {
+        shapes: [
+          {
+            kind: 'arrow',
+            color: 'red',
+            points: [
+              { x: 0.1, y: 0.1 },
+              { x: 0.5, y: 0.5 },
+            ],
+          },
+          { kind: 'text', color: 'yellow', points: [{ x: 0.6, y: 0.2 }], text: 'Fett' },
+        ],
+        editedAt: '2026-12-14T07:10:00Z',
+        editedBy: anna,
+      },
+    });
+    api(['dispatcher'], { [`GET /visits/${visit.id}/media`]: () => json({ items: [marked] }) });
+    renderApp(`/auftraege/${job.id}`);
+
+    const section = await screen.findByRole('region', { name: 'Fotos vorher' });
+    const image = await within(section).findByAltText(
+      'Foto vorher, 14.12.2026, 08:05 · Anna Technikerin',
+    );
+    Object.defineProperty(image, 'naturalWidth', { value: 4032 });
+    Object.defineProperty(image, 'naturalHeight', { value: 3024 });
+    fireEvent.load(image);
+
+    const layer = await within(section).findByRole('img', {
+      name: 'Foto vorher, 14.12.2026, 08:05 · Anna Technikerin, mit Markierungen',
+    });
+    expect(layer.getAttribute('viewBox')).toBe('0 0 4032 3024');
+    // Das Original liegt darunter, die Markierungen sind eine eigene Ebene darüber.
+    expect(layer.querySelector('image')?.getAttribute('href')).toBe(image.getAttribute('src'));
+    expect(layer.querySelector('polyline')?.getAttribute('stroke')).toBe('#E53935');
+    expect(layer.querySelector('text')?.textContent).toBe('Fett');
+    expect(within(section).getByText(/· 2 Markierungen$/)).toBeTruthy();
   });
 
   it('entfernt ein Foto im Büro nur mit Grund', async () => {

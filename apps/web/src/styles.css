@@ -808,3 +808,8 @@ h2 {
   object-fit: cover;
   border-radius: 4px;
 }
+
+/* Die markierte Fassung steht unter dem Original. */
+svg.photo {
+  margin-top: 0.5rem;
+}

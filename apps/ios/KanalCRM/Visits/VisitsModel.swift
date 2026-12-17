@@ -463,6 +463,32 @@ final class VisitsModel {
         await uploadPhotos(using: client)
     }
 
+    /// Markieren geht bis zum Abschluss des Einsatzes, auch wenn der noch wartet (PO, 17.12.2026),
+    /// und nur bei eigenen Fotos, die das CRM nicht abgelehnt hat.
+    func canMark(_ photo: LocalPhoto) -> Bool {
+        guard photo.state != .rejected, let visit = visit(withId: photo.visitId) else { return false }
+        return latestProgress(of: visit)?.step != .completed
+    }
+
+    /// Merkt sich die Markierungen mit der Uhrzeit am iPhone und lädt sie hoch, sobald es geht.
+    func setMarkings(_ markings: [Marking], for photo: LocalPhoto, using client: Client?) async {
+        guard canMark(photo), var current = photos.first(where: { $0.id == photo.id }),
+            (current.markings ?? []) != markings
+        else { return }
+        current.markings = markings
+        current.markedAt = now()
+        current.markingsPending = true
+        current.markingsMessage = nil
+        update(current)
+        await uploadPhotos(using: client)
+    }
+
+    func dismissMarkingsRejection(_ photo: LocalPhoto) {
+        guard var current = photos.first(where: { $0.id == photo.id }) else { return }
+        current.markingsMessage = nil
+        update(current)
+    }
+
     func dismissPhotoRejection(_ photo: LocalPhoto) {
         photos.removeAll { $0.id == photo.id && $0.state == .rejected }
         photoStore?.removeOriginal(id: photo.id)
@@ -475,7 +501,7 @@ final class VisitsModel {
         guard let client, let photoStore, !isUploading else { return }
         isUploading = true
         defer { isUploading = false }
-        for photo in photos where photo.isPending {
+        for photo in photos where photo.isPending || photo.hasPendingMarkings {
             var current = photo
             if current.state == .waiting {
                 switch await register(current, using: client) {
@@ -489,24 +515,73 @@ final class VisitsModel {
                 }
                 update(current)
             }
-            guard current.state == .registered else { continue }
-            guard let data = photoStore.original(id: current.id) else {
-                current.state = .rejected
-                current.message = "Das Original fehlt auf diesem iPhone."
+            if current.state == .registered {
+                if let data = photoStore.original(id: current.id) {
+                    switch await upload(current, data: data, using: client) {
+                    case .done:
+                        current.state = .uploaded
+                        current.message = nil
+                    case .rejected(let message):
+                        current.state = .rejected
+                        current.message = message
+                    case .later:
+                        return
+                    }
+                } else {
+                    current.state = .rejected
+                    current.message = "Das Original fehlt auf diesem iPhone."
+                }
                 update(current)
-                continue
             }
-            switch await upload(current, data: data, using: client) {
+            // Markierungen gehen, sobald das CRM das Foto kennt.
+            guard current.hasPendingMarkings, current.state == .registered || current.state == .uploaded
+            else { continue }
+            switch await sendMarkings(current, using: client) {
             case .done:
-                current.state = .uploaded
-                current.message = nil
+                current.markingsPending = false
             case .rejected(let message):
-                current.state = .rejected
-                current.message = message
+                current.markingsPending = false
+                current.markingsMessage = message
             case .later:
                 return
             }
             update(current)
+        }
+    }
+
+    private func sendMarkings(_ photo: LocalPhoto, using client: Client) async -> PhotoDelivery {
+        let shapes = (photo.markings ?? []).compactMap { marking -> Components.Schemas.AnnotationShape? in
+            guard let kind = Components.Schemas.AnnotationKind(rawValue: marking.kind.rawValue),
+                let color = Components.Schemas.AnnotationColor(rawValue: marking.color.rawValue)
+            else { return nil }
+            return Components.Schemas.AnnotationShape(
+                kind: kind,
+                color: color,
+                points: marking.points.map { Components.Schemas.AnnotationPoint(x: $0.x, y: $0.y) },
+                text: marking.text
+            )
+        }
+        let input = Components.Schemas.MediaAnnotationInput(shapes: shapes, editedAt: photo.markedAt ?? now())
+        do {
+            switch try await client.setMediaAnnotation(
+                path: .init(mediaId: photo.id.uuidString.lowercased()), body: .json(input))
+            {
+            case .ok:
+                return .done
+            case .conflict:
+                return .rejected(
+                    "Das CRM nimmt die Markierungen nicht mehr an: Der Einsatz ist abgeschlossen oder abgesagt.")
+            case .forbidden:
+                return .rejected("Du bist nicht in der Besetzung dieses Einsatzes.")
+            case .notFound:
+                return .rejected("Das CRM kennt dieses Foto nicht mehr.")
+            case .badRequest:
+                return .rejected("Das CRM nimmt die Markierungen nicht an. Bitte die Uhrzeit am iPhone prüfen.")
+            case .unauthorized, .undocumented:
+                return .later
+            }
+        } catch {
+            return .later
         }
     }
 
@@ -582,7 +657,7 @@ final class VisitsModel {
     /// noch nicht beim CRM ist.
     private func prunePhotos() {
         let shown = Set(snapshot?.visits.map(\.id) ?? [])
-        let gone = photos.filter { !shown.contains($0.visitId) && !$0.isPending }
+        let gone = photos.filter { !shown.contains($0.visitId) && !$0.isPending && !$0.hasPendingMarkings }
         guard !gone.isEmpty else { return }
         for photo in gone { photoStore?.removeOriginal(id: photo.id) }
         let ids = Set(gone.map(\.id))

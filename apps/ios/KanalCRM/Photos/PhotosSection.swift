@@ -8,6 +8,7 @@ struct PhotosSection: View {
 
     @Environment(Session.self) private var session
     @State private var capturing: PhotoPhase?
+    @State private var marking: LocalPhoto?
 
     var body: some View {
         Section {
@@ -16,9 +17,37 @@ struct PhotosSection: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(mine) { photo in
-                            Thumbnail(photo: photo, data: model.original(of: photo))
+                            Button {
+                                marking = photo
+                            } label: {
+                                Thumbnail(photo: photo, data: model.original(of: photo))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(photo.state == .rejected)
+                            .accessibilityHint(model.canMark(photo) ? "Markieren" : "Markierungen ansehen")
                         }
                     }
+                }
+                .fullScreenCover(item: $marking) { photo in
+                    if let data = model.original(of: photo), let image = UIImage(data: data) {
+                        MarkingEditor(
+                            image: image, markings: photo.markings ?? [], editable: model.canMark(photo)
+                        ) { markings in
+                            Task {
+                                await model.setMarkings(markings, for: photo, using: session.apiClient())
+                            }
+                        }
+                    } else {
+                        ContentUnavailableView("Das Original fehlt auf diesem iPhone.", systemImage: "photo")
+                            .onTapGesture { marking = nil }
+                    }
+                }
+            }
+            ForEach(mine.filter { $0.markingsMessage != nil }) { photo in
+                Label(photo.markingsMessage ?? "", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Button("Verstanden") {
+                    model.dismissMarkingsRejection(photo)
                 }
             }
             ForEach(mine.filter { $0.state == .rejected }) { photo in
@@ -44,7 +73,7 @@ struct PhotosSection: View {
             Text("Fotos")
         } footer: {
             if CameraView.isAvailable {
-                Text("Die App bildet beim Aufnehmen die Prüfsumme des Originals und lädt es hoch, sobald Netz da ist.")
+                Text("Die App bildet beim Aufnehmen die Prüfsumme des Originals und lädt es hoch, sobald Netz da ist. Zum Markieren auf ein Foto tippen; das Original bleibt unverändert.")
             } else {
                 Text("Dieses Gerät hat keine Kamera.")
             }
@@ -80,6 +109,14 @@ private struct Thumbnail: View {
             }
             .frame(width: 88, height: 88)
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(alignment: .topTrailing) {
+                if photo.isMarked {
+                    Image(systemName: "pencil.tip.crop.circle.fill")
+                        .foregroundStyle(.white, .red)
+                        .padding(4)
+                        .accessibilityLabel("markiert")
+                }
+            }
             Text(caption)
                 .font(.caption2)
                 .foregroundStyle(photo.state == .rejected ? .red : .secondary)
@@ -90,6 +127,7 @@ private struct Thumbnail: View {
     private var caption: String {
         switch photo.state {
         case .waiting, .registered: "\(photo.phase.label) · wird hochgeladen"
+        case .uploaded where photo.hasPendingMarkings: "\(photo.phase.label) · Markierungen offen"
         case .uploaded: "\(photo.phase.label) · im CRM"
         case .rejected: "\(photo.phase.label) · abgelehnt"
         }
