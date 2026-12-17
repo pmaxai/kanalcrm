@@ -186,6 +186,11 @@ final class Session {
         isBusy = false
     }
 
+    /// Adresse der API, etwa für Hintergrund-Uploads mit Ticket.
+    var apiURL: URL? {
+        address?.apiURL
+    }
+
     /// Client für die API mit dem Zugriffstoken der Anmeldung.
     func apiClient() -> Client? {
         guard let tokens, let address else { return nil }

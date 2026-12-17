@@ -76,6 +76,7 @@ const second: DamageReport = {
   reason: 'changed',
   createdAt: '2026-12-15T10:30:00Z',
   photoCount: 3,
+  videoCount: 1,
 };
 
 function api(
@@ -119,7 +120,7 @@ describe('Schadensbericht am Einsatz', () => {
     ).toBeTruthy();
     const items = within(reports).getAllByRole('listitem');
     expect(items[0]?.textContent).toContain(
-      'Fassung 2 vom 15.12.2026, 11:30, nach Änderung von Bericht oder Fotos · 3 Fotos · noch nicht gesendet',
+      'Fassung 2 vom 15.12.2026, 11:30, nach Änderung von Bericht, Fotos oder Videos · 3 Fotos · 1 Video · noch nicht gesendet',
     );
     expect(items[1]?.textContent).toContain(
       'Fassung 1 vom 14.12.2026, 10:00, mit der Rechnung · 2 Fotos · gesendet am 14.12.2026, 10:01',

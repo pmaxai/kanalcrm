@@ -201,3 +201,64 @@ describe('Fotos am Einsatz', () => {
     });
   });
 });
+
+describe('Videos der Kanalkamera am Einsatz', () => {
+  const video = (id: string, patch: Partial<MediaAsset> = {}): MediaAsset =>
+    photo(id, {
+      kind: 'video',
+      contentType: 'video/mp4',
+      source: 'sewer_camera',
+      sizeBytes: 412_345_678,
+      capturedAt: '2026-12-14T09:50:00Z',
+      recordedAt: '2026-12-14T07:20:00Z',
+      durationSeconds: 754,
+      ...patch,
+    });
+  const clip = video('9c3a0000-0000-4000-8000-0000000007b1');
+  const pending = video('9c3a0000-0000-4000-8000-0000000007b2', {
+    phase: 'after',
+    uploaded: false,
+    receivedAt: undefined,
+    recordedAt: undefined,
+    durationSeconds: 3725,
+  });
+  const ticket = 'T'.repeat(43);
+
+  it('zeigt Videos getrennt von den Fotos und spielt sie über ein Ticket ab', async () => {
+    const { requests } = api(['dispatcher'], {
+      [`GET /visits/${visit.id}/media`]: () => json({ items: [before, clip, pending] }),
+      [`POST /media/${clip.id}/tickets`]: () =>
+        json({ ticket, purpose: 'view', expiresAt: '2026-12-14T14:00:00Z' }, 201),
+    });
+    renderApp(`/auftraege/${job.id}`);
+
+    const section = await screen.findByRole('region', { name: 'Videos vorher' });
+    expect(
+      within(section).getByText('aufgenommen 14.12.2026, 08:20 · Länge 12:34 · 412,3 MB'),
+    ).toBeTruthy();
+    expect(
+      within(section).getByText(
+        'Quelle Kanalkamera · übernommen 14.12.2026, 10:50 · Anna Technikerin · Prüfsumme geprüft',
+      ),
+    ).toBeTruthy();
+    // Videos are not photos: the photo section shows only the one photo.
+    expect(screen.queryByRole('region', { name: 'Fotos nachher' })).toBeNull();
+    const later = screen.getByRole('region', { name: 'Videos nachher' });
+    expect(within(later).getByText('Wird vom iPhone hochgeladen …')).toBeTruthy();
+    expect(within(later).getByText('Länge 1:02:05 · 412,3 MB')).toBeTruthy();
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Video vorher 1 öffnen' }));
+    const player = await within(section).findByLabelText('Video vorher 1');
+    const base = `${window.location.origin}/api/media-tickets/${ticket}/content`;
+    expect(player.getAttribute('src')).toBe(base);
+    expect(
+      within(section).getByRole('link', { name: 'Original herunterladen' }).getAttribute('href'),
+    ).toBe(`${base}?download=true`);
+    expect(
+      await requests()
+        .find((request) => request.method === 'POST')
+        ?.json(),
+    ).toEqual({ purpose: 'view' });
+    expect(within(section).getByRole('button', { name: 'Video entfernen' })).toBeTruthy();
+  });
+});

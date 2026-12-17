@@ -809,6 +809,22 @@ h2 {
   border-radius: 4px;
 }
 
+/* Videos der Kanalkamera: groß genug, um Details in der Leitung zu sehen. */
+.videos {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  border-radius: 4px;
+  background: #000;
+}
+
 /* Die markierte Fassung steht unter dem Original. */
 svg.photo {
   margin-top: 0.5rem;

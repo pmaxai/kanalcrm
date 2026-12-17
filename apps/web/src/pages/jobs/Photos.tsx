@@ -5,6 +5,7 @@ import { isoToVienna } from '../../viennaTime';
 import { formatDate } from '../../legalEntities';
 import { MarkingShapes } from '../../markings';
 import { MEDIA_PHASE_LABELS, type MediaAsset, type MediaPhase, type Visit } from '../../visits';
+import { Videos } from './Videos';
 
 const PHASES = Object.keys(MEDIA_PHASE_LABELS) as MediaPhase[];
 
@@ -68,16 +69,18 @@ function Original({ media }: { media: MediaAsset }) {
 }
 
 /** Entfernen nur mit Grund; das Original bleibt für den Nachweis erhalten. */
-function Remove({ media, visitId }: { media: MediaAsset; visitId: string }) {
+export function RemoveMedia({ media, visitId }: { media: MediaAsset; visitId: string }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const remove = useRemoveMedia(visitId);
   const reasonId = useId();
 
+  const label = media.kind === 'video' ? 'Video entfernen' : 'Foto entfernen';
+
   if (!open) {
     return (
       <button type="button" className="button-link" onClick={() => setOpen(true)}>
-        Foto entfernen
+        {label}
       </button>
     );
   }
@@ -92,7 +95,7 @@ function Remove({ media, visitId }: { media: MediaAsset; visitId: string }) {
         ? 'Entfernen hat nicht geklappt. Bitte erneut versuchen.'
         : undefined;
   return (
-    <form className="cancel-form" onSubmit={submit} aria-label="Foto entfernen">
+    <form className="cancel-form" onSubmit={submit} aria-label={label}>
       <label htmlFor={reasonId}>Grund</label>
       <input id={reasonId} value={reason} onChange={(event) => setReason(event.target.value)} />
       <button type="submit" disabled={!reason.trim() || remove.isPending}>
@@ -110,40 +113,47 @@ function Remove({ media, visitId }: { media: MediaAsset; visitId: string }) {
   );
 }
 
-/** Fotos eines Einsatzes, vorher und nachher, mit Aufnahmezeit laut iPhone und Prüfsumme. */
+/**
+ * Fotos eines Einsatzes, vorher und nachher, mit Aufnahmezeit laut iPhone und Prüfsumme; darunter
+ * die Videos der Kanalkamera.
+ */
 export function Photos({ visit, canRemove }: { visit: Visit; canRemove: boolean }) {
   const media = useVisitMedia(visit.id);
   const headingId = useId();
 
   if (media.isPending) return <p role="status">Fotos werden geladen …</p>;
   if (media.isError) return <p role="alert">Die Fotos konnten nicht geladen werden.</p>;
-  const items = media.data.items;
+  const items = media.data.items.filter((item) => item.kind !== 'video');
+  const videos = media.data.items.filter((item) => item.kind === 'video');
 
   return (
-    <section className="billing" aria-labelledby={headingId}>
-      <h3 id={headingId}>Fotos</h3>
-      {items.length === 0 && <p>Noch keine Fotos.</p>}
-      {PHASES.filter((phase) => items.some((item) => item.phase === phase)).map((phase) => (
-        <section key={phase} aria-label={`Fotos ${MEDIA_PHASE_LABELS[phase].toLowerCase()}`}>
-          <h4>{MEDIA_PHASE_LABELS[phase]}</h4>
-          <ul className="photos">
-            {items
-              .filter((item) => item.phase === phase)
-              .map((item) => (
-                <li key={item.id}>
-                  <Original media={item} />
-                  <p className="hint">
-                    {caption(item)}
-                    {item.uploaded && ' · Prüfsumme geprüft'}
-                    {item.annotation &&
-                      ` · ${item.annotation.shapes.length} ${item.annotation.shapes.length === 1 ? 'Markierung' : 'Markierungen'}`}
-                  </p>
-                  {canRemove && <Remove media={item} visitId={visit.id} />}
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
-    </section>
+    <>
+      <section className="billing" aria-labelledby={headingId}>
+        <h3 id={headingId}>Fotos</h3>
+        {items.length === 0 && <p>Noch keine Fotos.</p>}
+        {PHASES.filter((phase) => items.some((item) => item.phase === phase)).map((phase) => (
+          <section key={phase} aria-label={`Fotos ${MEDIA_PHASE_LABELS[phase].toLowerCase()}`}>
+            <h4>{MEDIA_PHASE_LABELS[phase]}</h4>
+            <ul className="photos">
+              {items
+                .filter((item) => item.phase === phase)
+                .map((item) => (
+                  <li key={item.id}>
+                    <Original media={item} />
+                    <p className="hint">
+                      {caption(item)}
+                      {item.uploaded && ' · Prüfsumme geprüft'}
+                      {item.annotation &&
+                        ` · ${item.annotation.shapes.length} ${item.annotation.shapes.length === 1 ? 'Markierung' : 'Markierungen'}`}
+                    </p>
+                    {canRemove && <RemoveMedia media={item} visitId={visit.id} />}
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
+      </section>
+      <Videos items={videos} visitId={visit.id} canRemove={canRemove} />
+    </>
   );
 }

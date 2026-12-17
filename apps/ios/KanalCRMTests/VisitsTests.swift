@@ -128,12 +128,12 @@ struct VisitsModelTests {
         VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
     }
 
-    @Test func asksForTodayAndTheNextSevenDaysInVienna() async throws {
+    @Test func asksForTheLastTwoWeeksTodayAndTheNextSevenDaysInVienna() async throws {
         server.on("GET", "/api/my-visits") { _ in (200, VisitFixtures.list([])) }
         await model().refresh(using: client)
 
         let query = try #require(server.requests("GET", "/api/my-visits").first).query
-        #expect(date(query["from"] ?? "") == date("2026-12-14T23:00:00Z"))
+        #expect(date(query["from"] ?? "") == date("2026-11-30T23:00:00Z"))
         #expect(date(query["to"] ?? "") == date("2026-12-22T23:00:00Z"))
     }
 
@@ -1629,3 +1629,303 @@ struct WorkReportPDFTests {
     }
 }
 
+
+/// Hält fest, was die App dem System zum Hochladen übergibt, und liefert Ergebnisse wie das System.
+final class FakeTransfer: VideoTransferring, @unchecked Sendable {
+    struct Start: Equatable {
+        var id: UUID
+        var file: URL
+        var contentType: String
+        var url: URL
+        var overCellular: Bool
+    }
+
+    private let lock = NSLock()
+    private var startedTransfers: [Start] = []
+    private var pendingResults: [VideoTransferResult] = []
+    private var runningTransfers: Set<UUID> = []
+
+    var started: [Start] { lock.withLock { startedTransfers } }
+
+    func setRunning(_ ids: Set<UUID>) {
+        lock.withLock { runningTransfers = ids }
+    }
+
+    /// Das System meldet einen fertigen Upload.
+    func finish(_ id: UUID, status: Int?) {
+        lock.withLock { pendingResults.append(VideoTransferResult(id: id, status: status)) }
+    }
+
+    func start(id: UUID, file: URL, contentType: String, to url: URL, overCellular: Bool) {
+        lock.withLock {
+            startedTransfers.append(
+                Start(id: id, file: file, contentType: contentType, url: url, overCellular: overCellular))
+        }
+    }
+
+    func runningIDs() async -> Set<UUID> {
+        currentlyRunning()
+    }
+
+    private func currentlyRunning() -> Set<UUID> {
+        lock.withLock { runningTransfers }
+    }
+
+    func takeResults() -> [VideoTransferResult] {
+        lock.withLock {
+            let results = pendingResults
+            pendingResults = []
+            return results
+        }
+    }
+
+    func cancelAll() {}
+}
+
+@MainActor
+struct VideoTests {
+    let server = FakeServer()
+    let transfer = FakeTransfer()
+    let directory: URL
+    let store: FileVideoStore
+    /// Dienstag, 15.12.2026, 10:00 in Wien.
+    let now = date("2026-12-15T09:00:00Z")
+    static let visitId = "00000000-0000-4000-8000-000000000001"
+    static let ticket = String(repeating: "T", count: 43)
+    /// Steht für ein MP4 der Kanalkamera; erfunden.
+    let clip = Data("....ftypisom Kanal Testgasse".utf8)
+
+    init() {
+        directory = FileManager.default.temporaryDirectory.appending(path: "VideoTests-\(UUID().uuidString)")
+        store = FileVideoStore(directory: directory.appending(path: "Videos"))
+    }
+
+    private var client: Client {
+        Client(apiURL: Fixtures.address.apiURL, transport: server)
+    }
+
+    private func model(overCellular: Bool = false) -> VideosModel {
+        VideosModel(store: store, transfer: transfer, now: { [now] in now }, overCellular: { overCellular })
+    }
+
+    /// Der Einsatz, wie ihn das CRM schickt, mit Zusätzen wie `invoicedAt` oder `videos`.
+    private func loaded(_ extra: [String: Any] = [:], start: String = "2026-12-15T09:00:00.000Z") async throws
+        -> Visit
+    {
+        let end = start.replacingOccurrences(of: "T09:00", with: "T10:30")
+        let list = VisitFixtures.list([VisitFixtures.visit(id: Self.visitId, start: start, end: end, extra: extra)])
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = VisitsModel(
+            cache: FileVisitCache(url: directory.appending(path: "visits.json")),
+            outbox: FileOutboxStore(url: directory.appending(path: "outbox.json")),
+            now: { [now] in now })
+        await visits.refresh(using: client)
+        return try #require(visits.visit(withId: Self.visitId))
+    }
+
+    /// Eine Datei, wie sie aus der Fotomediathek kommt.
+    private func picked(_ name: String = "clip.mp4") throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "\(UUID().uuidString)-\(name)")
+        try clip.write(to: file)
+        return file
+    }
+
+    /// Antwort des CRM auf die Anmeldung: das Video.
+    private static func asset(_ id: UUID, uploaded: Bool = false) -> String {
+        let asset: [String: Any] = [
+            "id": id.uuidString.lowercased(), "visitId": visitId, "kind": "video", "phase": "before",
+            "sha256": String(repeating: "a", count: 64), "contentType": "video/mp4", "sizeBytes": 28,
+            "capturedAt": "2026-12-15T09:00:00.000Z", "source": "sewer_camera",
+            "capturedBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
+            "device": "iPhone17,1 · iOS 26.2", "uploaded": uploaded,
+        ]
+        return String(decoding: try! JSONSerialization.data(withJSONObject: asset), as: UTF8.self)
+    }
+
+    private static let ticketReply =
+        #"{"ticket":"\#(String(repeating: "T", count: 43))","purpose":"upload","expiresAt":"2026-12-22T09:00:00.000Z"}"#
+
+    private func body(_ request: FakeServer.Request) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(request.body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    /// Übernimmt offline und richtet dann das CRM für dieses Video ein.
+    private func takenOver(_ videos: VideosModel, visit: Visit) async throws -> LocalVideo {
+        server.failAll(with: .notConnectedToInternet)
+        let file = try picked()
+        await videos.importVideo(
+            from: file, phase: .before, for: visit, using: client, apiURL: Fixtures.address.apiURL)
+        let video = try #require(videos.videos.first)
+        server.recover()
+        let registered = Self.asset(video.id)
+        let ticket = Self.ticketReply
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in (201, registered) }
+        server.on("POST", "/api/media/\(video.id.uuidString.lowercased())/tickets") { _ in (201, ticket) }
+        return video
+    }
+
+    @Test func takesOverAVideoWithChecksumAndUploadsItInTheBackground() async throws {
+        let visit = try await loaded()
+        let videos = model()
+        let video = try await takenOver(videos, visit: visit)
+        #expect(video.state == .waiting)
+        #expect(video.sha256 == LocalPhoto.checksum(of: clip))
+        #expect(video.sizeBytes == clip.count)
+        #expect(video.contentType == "video/mp4")
+        #expect(video.capturedAt == now)
+        let copy = store.file(id: video.id, fileExtension: "mp4")
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+
+        await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+
+        let register = body(try #require(server.requests("POST", "/api/visits/\(Self.visitId)/media").first))
+        #expect(register["kind"] as? String == "video")
+        #expect(register["source"] as? String == "sewer_camera")
+        #expect(register["contentType"] as? String == "video/mp4")
+        #expect(register["phase"] as? String == "before")
+        #expect(register["sha256"] as? String == LocalPhoto.checksum(of: clip))
+        let ticketPath = "/api/media/\(video.id.uuidString.lowercased())/tickets"
+        #expect(body(try #require(server.requests("POST", ticketPath).first))["purpose"] as? String == "upload")
+        #expect(
+            transfer.started == [
+                FakeTransfer.Start(
+                    id: video.id, file: copy, contentType: "video/mp4",
+                    url: VideosModel.uploadURL(Fixtures.address.apiURL, ticket: Self.ticket), overCellular: false)
+            ])
+        #expect(transfer.started.first?.url.path.hasSuffix("/api/media-tickets/\(Self.ticket)/content") == true)
+        let registered = try #require(videos.videos.first)
+        #expect(registered.state == .registered)
+        #expect(videos.statusText(registered) == "Wird im WLAN hochgeladen …")
+
+        // Läuft der Upload noch, startet die App ihn nicht noch einmal.
+        transfer.setRunning([video.id])
+        await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+        #expect(transfer.started.count == 1)
+
+        transfer.setRunning([])
+        transfer.finish(video.id, status: 200)
+        videos.applyResults()
+        let done = try #require(videos.videos.first)
+        #expect(done.state == .uploaded)
+        #expect(videos.statusText(done) == "Im CRM, Prüfsumme geprüft")
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+        #expect(videos.pendingCount == 0)
+    }
+
+    @Test func getsANewTicketAndGivesUpAfterThreeWrongChecksums() async throws {
+        let visit = try await loaded()
+        let videos = model(overCellular: true)
+        let video = try await takenOver(videos, visit: visit)
+        await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+        #expect(transfer.started.last?.overCellular == true)
+        #expect(videos.statusText(try #require(videos.videos.first)) == "Wird hochgeladen …")
+
+        // Abgelaufenes Ticket: ein neues, dann noch einmal.
+        transfer.finish(video.id, status: 404)
+        await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+        #expect(server.requests("POST", "/api/media/\(video.id.uuidString.lowercased())/tickets").count == 2)
+        #expect(transfer.started.count == 2)
+
+        // Netz weg: einfach noch einmal.
+        transfer.finish(video.id, status: nil)
+        await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+        #expect(transfer.started.count == 3)
+
+        for _ in 0..<3 {
+            transfer.finish(video.id, status: 422)
+            await videos.send(using: client, apiURL: Fixtures.address.apiURL)
+        }
+        let rejected = try #require(videos.videos.first)
+        #expect(rejected.state == .rejected)
+        #expect(videos.statusText(rejected).contains("Prüfsumme"))
+        #expect(transfer.started.count == 5)
+
+        videos.dismiss(rejected)
+        #expect(videos.videos.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: store.file(id: video.id, fileExtension: "mp4").path))
+    }
+
+    @Test func takesOverOnlyUntilTheInvoiceAndOnlyAsMP4OrMOV() async throws {
+        let invoiced = try await loaded(["invoicedAt": "2026-12-15T12:00:00.000Z"])
+        #expect(!VideosModel.canAdd(to: invoiced))
+        let videos = model()
+        let file = try picked()
+        await videos.importVideo(
+            from: file, phase: .after, for: invoiced, using: client, apiURL: Fixtures.address.apiURL)
+        #expect(videos.videos.isEmpty)
+        #expect(videos.problem?.contains("verrechnet") == true)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        let open = try await loaded()
+        #expect(VideosModel.canAdd(to: open))
+        let avi = try picked("clip.avi")
+        await videos.importVideo(
+            from: avi, phase: .after, for: open, using: client, apiURL: Fixtures.address.apiURL)
+        #expect(videos.videos.isEmpty)
+        #expect(videos.problem == "Das CRM nimmt Videos nur als MP4 oder MOV.")
+        #expect(VideoFormat.contentType(forExtension: "MOV") == "video/quicktime")
+        #expect(VideoFormat.contentType(forExtension: "m4v") == "video/mp4")
+    }
+
+    @Test func showsTheVideosOfColleaguesAndKnowsWhatTheCRMAlreadyHas() async throws {
+        let visits = model()
+        let opened = try await loaded()
+        let first = try await takenOver(visits, visit: opened)
+        await visits.send(using: client, apiURL: Fixtures.address.apiURL)
+        let colleague: [String: Any] = [
+            "id": "00000000-0000-4000-8000-0000000000f9", "visitId": Self.visitId, "kind": "video",
+            "phase": "after", "sha256": String(repeating: "b", count: 64), "contentType": "video/quicktime",
+            "sizeBytes": 412_345_678, "capturedAt": "2026-12-15T09:30:00.000Z", "durationSeconds": 754,
+            "capturedBy": ["id": "00000000-0000-4000-8000-0000000000c2", "displayName": "Erika Muster"],
+            "device": "iPhone16,2 · iOS 26.1", "uploaded": true,
+        ]
+        let decoded = try JSONSerialization.jsonObject(with: Data(Self.asset(first.id, uploaded: true).utf8))
+        let mine = try #require(decoded as? [String: Any])
+        let visit = try await loaded(["videos": [mine, colleague]])
+        #expect(visits.otherVideos(for: visit).map(\.capturedBy) == ["Erika Muster"])
+        #expect(visits.otherVideos(for: visit).first?.durationSeconds == 754)
+
+        // Das CRM hat das Original schon, etwa nach einem Upload, dessen Antwort verloren ging.
+        visits.reconcile(with: [visit])
+        #expect(visits.videos.first?.state == .uploaded)
+        // Erledigte Videos von Einsätzen, die die App nicht mehr zeigt, verschwinden.
+        visits.reconcile(with: [])
+        #expect(visits.videos.isEmpty)
+    }
+
+    @Test func looksBackTwoWeeksForVideosAfterTheVisit() async throws {
+        let range = VisitsModel.range(around: now)
+        #expect(range.from == date("2026-11-30T23:00:00Z"))
+        let yesterday = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000002", start: "2026-12-14T09:00:00.000Z",
+            end: "2026-12-14T10:30:00.000Z")
+        let billed = VisitFixtures.visit(
+            id: "00000000-0000-4000-8000-000000000003", start: "2026-12-11T09:00:00.000Z",
+            end: "2026-12-11T10:30:00.000Z", extra: ["invoicedAt": "2026-12-11T15:00:00.000Z"])
+        let today = VisitFixtures.visit(
+            id: Self.visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z")
+        let list = VisitFixtures.list([billed, yesterday, today])
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = VisitsModel(
+            cache: FileVisitCache(url: directory.appending(path: "visits.json")),
+            outbox: FileOutboxStore(url: directory.appending(path: "outbox.json")),
+            now: { [now] in now })
+        await visits.refresh(using: client)
+        #expect(visits.recentVisits.map(\.id) == ["00000000-0000-4000-8000-000000000002"])
+        #expect(visits.days.flatMap(\.visits).map(\.id) == [Self.visitId])
+    }
+
+    @Test func formatsLengthAndSizeAndHashesLargeFilesInPieces() throws {
+        #expect(VideoFormat.duration(754) == "12:34")
+        #expect(VideoFormat.duration(3725) == "1:02:05")
+        #expect(VideoFormat.size(412_345_678) == "412,3 MB")
+        let large = Data(repeating: 7, count: 9 * 1024 * 1024 + 5)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "large.mp4")
+        try large.write(to: file)
+        let (sha256, size) = try VideoFacts.checksum(of: file)
+        #expect(sha256 == LocalPhoto.checksum(of: large))
+        #expect(size == large.count)
+    }
+}

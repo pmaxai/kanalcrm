@@ -2098,9 +2098,10 @@ paths:
       tags:
         - media
       operationId: listVisitMedia
-      summary: Fotos eines Einsatzes
+      summary: Fotos und Videos eines Einsatzes
       description: |
-        Angemeldete und hochgeladene Fotos, ohne entfernte, in der Reihenfolge der Aufnahme.
+        Angemeldete und hochgeladene Fotos und Videos, ohne entfernte, in der Reihenfolge, in der
+        ihre Prüfsumme entstand.
         Techniker nur für Einsätze, zu deren Besetzung sie gehören.
       x-roles:
         - dispatcher
@@ -2128,12 +2129,15 @@ paths:
       tags:
         - media
       operationId: registerMedia
-      summary: Foto anmelden
+      summary: Foto oder Video anmelden
       description: |
-        Meldet ein Foto mit der Prüfsumme an, die beim Aufnehmen am iPhone entstanden ist; die Datei
-        folgt mit `PUT /media/{mediaId}/content`. Die Kennung vergibt die App, damit sie nach einem
+        Meldet ein Foto oder Video mit der Prüfsumme an, die am iPhone entstanden ist; die Datei
+        folgt beim Foto mit `PUT /media/{mediaId}/content`, beim Video mit einem Ticket über
+        `PUT /media-tickets/{ticket}/content`. Die Kennung vergibt die App, damit sie nach einem
         Funkloch gefahrlos noch einmal anmelden kann: dieselben Angaben ergeben 200, andere 409. 409
-        auch bei abgesagtem Einsatz und storniertem Auftrag. Nur Techniker der Besetzung.
+        auch bei abgesagtem Einsatz und storniertem Auftrag, bei Videos auch, wenn sie nach der
+        Rechnung des Einsatzes übernommen wurden. Videos haben die Quelle `sewer_camera`, Fotos
+        `app_camera` (Vorgabe). Nur Techniker der Besetzung.
       x-roles:
         - technician
       parameters:
@@ -2239,6 +2243,151 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /media/{mediaId}/tickets:
+    post:
+      tags:
+        - media
+      operationId: createMediaTicket
+      summary: Ticket für eine Aufnahme
+      description: |
+        Ein Ticket statt des Zugriffstokens (ADR 0025). `upload`: für den Hintergrund-Upload am
+        iPhone, nur Techniker der Besetzung, solange das Original fehlt (sonst 409), gültig 7 Tage.
+        `view`: zum Abspielen und Herunterladen im Browser, für alle, die die Aufnahme sehen, gültig
+        4 Stunden; 404, solange das Original fehlt.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/MediaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaTicketInput'
+      responses:
+        '201':
+          description: Das Ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /media-tickets/{ticket}/content:
+    put:
+      tags:
+        - media
+      operationId: uploadMediaWithTicket
+      summary: Original mit Ticket hochladen
+      description: |
+        Für den Hintergrund-Upload am iPhone, ohne Zugriffstoken; das Ticket berechtigt (ADR 0025).
+        Die Datei kommt so, wie sie angemeldet wurde, bei Videos bis 2 GB. Der Server prüft Größe
+        und Prüfsumme (SHA-256) beim Empfang, legt das Original unverändert ab und setzt einen
+        eigenen Zeitstempel. Passt etwas nicht, 422 (Prüfsumme) oder 413 (zu groß), und nichts wird
+        abgelegt. Ein unbekanntes oder abgelaufenes Ticket ergibt 404; die App holt ein neues.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/MediaTicketToken'
+      requestBody:
+        required: true
+        content:
+          video/mp4:
+            schema:
+              type: string
+              format: binary
+          video/quicktime:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Abgelegt, oder schon vorher abgelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    get:
+      tags:
+        - media
+      operationId: getMediaWithTicket
+      summary: Original mit Ticket abspielen oder herunterladen
+      description: |
+        Für `<video>` im Browser, das kein Zugriffstoken mitschicken kann; das Ticket berechtigt
+        (ADR 0025). Unterstützt Teilbereiche (`Range`) zum Spulen. Mit `download=true` als Anhang
+        mit Dateinamen. Ein unbekanntes oder abgelaufenes Ticket ergibt 404.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/MediaTicketToken'
+        - name: download
+          in: query
+          required: false
+          description: Als Datei herunterladen statt abspielen.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Die ganze Datei.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            video/quicktime:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Der angefragte Teilbereich.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            video/quicktime:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '416':
+          description: Der angefragte Teilbereich liegt außerhalb der Datei.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /media/{mediaId}/remove:
     post:
       tags:
@@ -3614,10 +3763,18 @@ components:
       name: mediaId
       in: path
       required: true
-      description: Kennung des Fotos, von der App vergeben.
+      description: Kennung des Fotos oder Videos, von der App vergeben.
       schema:
         type: string
         format: uuid
+    MediaTicketToken:
+      name: ticket
+      in: path
+      required: true
+      description: Ticket aus `POST /media/{mediaId}/tickets`.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
     VisitId:
       name: visitId
       in: path
@@ -3716,6 +3873,12 @@ components:
             $ref: '#/components/schemas/Problem'
     Conflict:
       description: Widerspricht dem aktuellen Stand, z. B. einer fachlichen Regel.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooLarge:
+      description: Die Datei ist größer als angemeldet oder erlaubt.
       content:
         application/problem+json:
           schema:
@@ -4794,6 +4957,10 @@ components:
           type: integer
           minimum: 0
           description: Fotos in dieser Fassung.
+        videoCount:
+          type: integer
+          minimum: 1
+          description: Videos in dieser Fassung; fehlt ohne Videos.
         sentAt:
           type: string
           format: date-time
@@ -4827,12 +4994,49 @@ components:
       description: '`before` vor der Arbeit, `after` danach.'
     MediaKind:
       type: string
-      enum: [photo]
-      description: Art der Aufnahme; Videos kommen später dazu.
+      enum: [photo, video]
+      description: '`photo` Foto aus der Kamera der App, `video` Video der Kanalkamera.'
     MediaContentType:
       type: string
-      enum: [image/jpeg]
-      description: Dateiformat des Originals.
+      enum: [image/jpeg, video/mp4, video/quicktime]
+      description: Dateiformat des Originals; Fotos JPEG, Videos MP4 oder MOV.
+    MediaSource:
+      type: string
+      enum: [app_camera, sewer_camera]
+      description: |
+        Woher die Aufnahme kommt: `app_camera` Kamera der App (Primärbeleg), `sewer_camera`
+        Kanalkamera, aus der Fotomediathek übernommen.
+    MediaTicketPurpose:
+      type: string
+      enum: [upload, view]
+      description: '`upload` Original hochladen, `view` Original abspielen oder herunterladen.'
+    MediaTicketInput:
+      type: object
+      additionalProperties: false
+      required:
+        - purpose
+      properties:
+        purpose:
+          $ref: '#/components/schemas/MediaTicketPurpose'
+    MediaTicket:
+      type: object
+      additionalProperties: false
+      description: |
+        Kurzlebiges Ticket für eine Aufnahme statt des Zugriffstokens (ADR 0025). Es steht im Pfad
+        von `/media-tickets/{ticket}/content` und gilt nur für diese Aufnahme und diesen Zweck.
+      required:
+        - ticket
+        - purpose
+        - expiresAt
+      properties:
+        ticket:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        purpose:
+          $ref: '#/components/schemas/MediaTicketPurpose'
+        expiresAt:
+          type: string
+          format: date-time
     SignedDocumentKind:
       type: string
       enum: [work_report, order, assignment]
@@ -5121,20 +5325,34 @@ components:
         sizeBytes:
           type: integer
           minimum: 1
-          maximum: 31457280
+          maximum: 2000000000
+          description: Fotos höchstens 30 MB, Videos höchstens 2 GB.
         capturedAt:
           type: string
           format: date-time
-          description: Aufnahmezeitpunkt laut iPhone.
+          description: |
+            Wann am iPhone die Prüfsumme entstand: beim Foto die Aufnahme, beim Video die Übernahme
+            aus der Fotomediathek. Bei Videos nicht nach der Rechnung des Einsatzes.
         device:
           type: string
           minLength: 1
           maxLength: 100
           description: Gerät, z. B. „iPhone17,1 · iOS 26.2“.
+        source:
+          $ref: '#/components/schemas/MediaSource'
+        recordedAt:
+          type: string
+          format: date-time
+          description: Aufnahmezeit laut Videodatei, sofern sie drinsteht; nur bei Videos.
+        durationSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: Länge des Videos in Sekunden, gerundet; nur bei Videos.
     MediaAsset:
       type: object
       additionalProperties: false
-      description: Ein Foto eines Einsatzes mit Prüfsumme des Originals.
+      description: Ein Foto oder Video eines Einsatzes mit Prüfsumme des Originals.
       required:
         - id
         - visitId
@@ -5167,7 +5385,8 @@ components:
         capturedAt:
           type: string
           format: date-time
-          description: Aufnahmezeitpunkt laut iPhone.
+          description: |
+            Wann am iPhone die Prüfsumme entstand: beim Foto die Aufnahme, beim Video die Übernahme.
         capturedBy:
           $ref: '#/components/schemas/TechnicianRef'
         device:
@@ -5181,6 +5400,15 @@ components:
           description: Zeitstempel des Servers beim Ablegen (UTC); fehlt, solange die Datei fehlt.
         annotation:
           $ref: '#/components/schemas/MediaAnnotation'
+        source:
+          $ref: '#/components/schemas/MediaSource'
+        recordedAt:
+          type: string
+          format: date-time
+          description: Aufnahmezeit laut Videodatei, sofern sie drinsteht.
+        durationSeconds:
+          type: integer
+          description: Länge des Videos in Sekunden.
     MediaAnnotation:
       type: object
       additionalProperties: false
@@ -8267,9 +8495,22 @@ components:
             und `assignment` ebenso, wenn Direktabwicklung gewünscht ist.
           items:
             $ref: '#/components/schemas/SignedDocumentKind'
+        invoicedAt:
+          type: string
+          format: date-time
+          description: |
+            Wann der Einsatz zum ersten Mal verrechnet wurde (Rechnungsnummer vergeben); fehlt,
+            solange nicht. Bis dahin übernimmt die App noch Videos.
         media:
           type: array
           description: Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte.
+          items:
+            $ref: '#/components/schemas/MediaAsset'
+        videos:
+          type: array
+          description: |
+            Videos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte. Eigenes Feld,
+            weil ältere Apps in `media` nur Fotos erwarten.
           items:
             $ref: '#/components/schemas/MediaAsset'
         suggestedDistanceKm:

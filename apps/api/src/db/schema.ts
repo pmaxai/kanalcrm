@@ -596,18 +596,18 @@ export interface DamageReportTable {
   created_at: ColumnType<Date, Date, never>;
 }
 
-/** Photo of a visit: the original lies in the media directory under its id. */
+/** Photo or video of a visit: the original lies in the media directory under its id. */
 export interface MediaAssetTable {
   id: string;
   visit_id: string;
-  /** 'photo' */
+  /** 'photo' | 'video' */
   kind: string;
   /** 'before' | 'after' */
   phase: string;
   sha256: string;
   content_type: string;
   size_bytes: number;
-  /** Time on the phone when the photo was taken */
+  /** Time on the phone when the checksum was made: photo taken, video taken over */
   captured_at: Date;
   captured_by: string;
   device: string;
@@ -616,7 +616,23 @@ export interface MediaAssetTable {
   removed_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   removed_by: ColumnType<string | null, string | null | undefined, string | null>;
   removal_reason: ColumnType<string | null, string | null | undefined, string | null>;
+  /** 'app_camera' | 'sewer_camera' */
+  source: ColumnType<string, string | undefined, never>;
+  /** Recording time from the video file, if it has one */
+  recorded_at: ColumnType<Date | null, Date | null | undefined, never>;
+  duration_seconds: ColumnType<number | null, number | null | undefined, never>;
   created_at: ColumnType<Date, Date | undefined, never>;
+}
+
+/** Ticket for one medium instead of the access token (ADR 0025); only its SHA-256 is kept. */
+export interface MediaTicketTable {
+  token_sha256: string;
+  media_id: string;
+  /** 'upload' | 'view' */
+  purpose: string;
+  created_by: string;
+  created_at: Date;
+  expires_at: Date;
 }
 
 /** A version of the text for order or assignment (issue #109) */
@@ -719,6 +735,7 @@ export interface Database {
   report_catalog: ReportCatalogTable;
   media_asset: MediaAssetTable;
   media_annotation: MediaAnnotationTable;
+  media_ticket: MediaTicketTable;
   signed_document: SignedDocumentTable;
   legal_text: LegalTextTable;
   damage_report: DamageReportTable;

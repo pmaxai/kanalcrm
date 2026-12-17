@@ -56,11 +56,14 @@ export const toDamageReport = (row: DamageReportRow): DamageReport => ({
   reason: row.reason as DamageReport['reason'],
   createdAt: row.created_at.toISOString(),
   photoCount: (row.content as DamageReportContent).photos.length,
+  ...((row.content as DamageReportContent).videos?.length
+    ? { videoCount: (row.content as DamageReportContent).videos?.length }
+    : {}),
 });
 
 /**
  * Keeps the damage report of a visit up to date. With the invoice (`invoice`) the first version
- * comes; afterwards (`changed`) a new version only when one exists and report or photos changed
+ * comes; afterwards (`changed`) a new version only when one exists and report, photos or videos changed
  * (PO decision, 17.12.2026). Without a report there is none. Returns the latest version.
  */
 export async function updateDamageReport(

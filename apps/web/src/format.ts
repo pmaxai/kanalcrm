@@ -18,3 +18,19 @@ export function formatDateTime(iso: string): string {
 export function displayName(person: { name?: string; username: string }): string {
   return person.name?.trim() || person.username;
 }
+
+/** 754 → "12:34", 3725 → "1:02:05" */
+export function formatDuration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** 412345678 → "412,3 MB", decimal megabytes as on the iPhone */
+export function formatMegabytes(bytes: number): string {
+  return `${(bytes / 1_000_000).toLocaleString('de-AT', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })} MB`;
+}

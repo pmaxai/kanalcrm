@@ -81,6 +81,10 @@ struct Visit: Codable, Hashable, Identifiable, Sendable {
     var legalEntity: LegalEntity?
     /// Was der Kunde vor dem Abschluss unterschreibt; fehlt bei älteren Servern und Ablagen.
     var requiredDocuments: [DocumentKind]?
+    /// Wann der Einsatz verrechnet wurde; bis dahin nimmt das CRM Videos (PO, 17.12.2026).
+    var invoicedAt: Date?
+    /// Videos laut CRM, auch die anderer Techniker; fehlt bei älteren Servern und Ablagen.
+    var serverVideos: [ServerVideo]?
 }
 
 /// Schritte der Statusmeldung, nur vorwärts.
@@ -178,7 +182,15 @@ extension Visit {
                     email: $0.email
                 )
             },
-            requiredDocuments: visit.requiredDocuments?.compactMap { DocumentKind(rawValue: $0.rawValue) }
+            requiredDocuments: visit.requiredDocuments?.compactMap { DocumentKind(rawValue: $0.rawValue) },
+            invoicedAt: visit.invoicedAt,
+            serverVideos: visit.videos?.compactMap { media in
+                PhotoPhase(rawValue: media.phase.rawValue).map {
+                    ServerVideo(
+                        id: media.id, phase: $0, uploaded: media.uploaded, durationSeconds: media.durationSeconds,
+                        sizeBytes: media.sizeBytes, capturedBy: media.capturedBy.displayName)
+                }
+            }
         )
     }
 

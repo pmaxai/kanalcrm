@@ -44,6 +44,22 @@ export interface DamageReportPhoto {
   annotation?: AnnotationShape[];
 }
 
+/** A video of the sewer camera, listed with its facts; the original stays in the CRM. */
+export interface DamageReportVideo {
+  id: string;
+  phase: 'before' | 'after';
+  /** From the file, if it has one */
+  recordedAt?: string;
+  /** Taken over on the iPhone, when the checksum was made */
+  capturedAt: string;
+  receivedAt: string;
+  durationSeconds?: number;
+  sizeBytes: number;
+  sha256: string;
+  capturedBy: string;
+  device: string;
+}
+
 /**
  * Everything a damage report prints, copied when the version is made (CLAUDE.md, rule 6). Texts
  * are kept as shown, so the PDF reads the same later, whatever changes in the CRM.
@@ -71,6 +87,8 @@ export interface DamageReportContent {
   result: string;
   resultNote?: string;
   photos: DamageReportPhoto[];
+  /** Only when there are videos, so reports without them read as before */
+  videos?: DamageReportVideo[];
 }
 
 /** The content of a damage report today; `undefined` while the visit has no report. */
@@ -130,9 +148,11 @@ export async function damageReportContent(
     .orderBy('u.username')
     .execute();
   const progress = (await loadProgress(db, [visitId])).get(visitId);
-  const photos = ((await loadMedia(db, [visitId])).get(visitId) ?? []).filter(
-    (photo) => photo.uploaded && photo.receivedAt,
+  const media = ((await loadMedia(db, [visitId])).get(visitId) ?? []).filter(
+    (item) => item.uploaded && item.receivedAt,
   );
+  const photos = media.filter((item) => item.kind === 'photo');
+  const videos = media.filter((item) => item.kind === 'video');
 
   const strip = <T extends object>(value: T) =>
     Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
@@ -176,5 +196,22 @@ export async function damageReportContent(
       device: photo.device,
       ...(photo.annotation ? { annotation: photo.annotation.shapes } : {}),
     })),
+    videos:
+      videos.length > 0
+        ? videos.map((video) =>
+            strip({
+              id: video.id,
+              phase: video.phase,
+              recordedAt: video.recordedAt,
+              capturedAt: video.capturedAt,
+              receivedAt: video.receivedAt as string,
+              durationSeconds: video.durationSeconds,
+              sizeBytes: video.sizeBytes,
+              sha256: video.sha256,
+              capturedBy: video.capturedBy.displayName,
+              device: video.device,
+            }),
+          )
+        : undefined,
   });
 }

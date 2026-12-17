@@ -1,7 +1,8 @@
 import { updateDamageReport } from '../damage-reports/versions.js';
 import type { components } from '@kanalcrm/contracts';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
+import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { writeAudit } from '../audit.js';
 import type { Database } from '../db/schema.js';
@@ -10,12 +11,15 @@ import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { parseOrReject } from '../validation.js';
+import { invoicedAt } from '../invoices/settle.js';
 import { loadProgress } from '../visits/progress-state.js';
 import { keepPreview } from './preview.js';
-import { readOriginal, sha256, storeOriginal } from './store.js';
+import { openOriginal, readOriginal, sha256, storeOriginal, storeOriginalFrom } from './store.js';
+import { createTicket, findTicket, TICKET_PATTERN } from './tickets.js';
 
 type MediaAsset = components['schemas']['MediaAsset'];
 type MediaList = components['schemas']['MediaList'];
+type MediaTicket = components['schemas']['MediaTicket'];
 type AnnotationShape = components['schemas']['AnnotationShape'];
 type Db = Kysely<Database> | Transaction<Database>;
 interface User {
@@ -24,8 +28,17 @@ interface User {
   roles: string[];
 }
 
-/** Largest original the API takes: 30 MB, more than a photo of the iPhone camera. */
+/** Largest photo the API takes: 30 MB, more than a photo of the iPhone camera. */
 export const MAX_MEDIA_BYTES = 30 * 1024 * 1024;
+/** Largest video: 2 GB; a video of the sewer camera is mostly below 1 GB (PO, 17.12.2026). */
+export const MAX_VIDEO_BYTES = 2_000_000_000;
+/** File formats of videos the photo library hands over. */
+export const VIDEO_TYPES = ['video/mp4', 'video/quicktime'] as const;
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+};
 /** How far the clock of a phone may run ahead when it sends markings. */
 const ALLOWED_CLOCK_SKEW_MS = 10 * 60_000;
 const OFFICE = ['dispatcher', 'accounting', 'management'];
@@ -33,21 +46,56 @@ const OFFICE = ['dispatcher', 'accounting', 'management'];
 const mediaInput = z
   .object({
     id: z.uuid('Bitte eine Kennung angeben.'),
-    kind: z.literal('photo', 'Nur Fotos.'),
+    kind: z.enum(['photo', 'video'], 'Nur Fotos und Videos.'),
     phase: z.enum(['before', 'after'], 'Bitte vorher oder nachher wählen.'),
     sha256: z.string().regex(/^[0-9a-f]{64}$/, 'Bitte die Prüfsumme (SHA-256) angeben.'),
-    contentType: z.literal('image/jpeg', 'Nur JPEG.'),
+    contentType: z.enum(['image/jpeg', ...VIDEO_TYPES], 'Nur JPEG, MP4 oder MOV.'),
     sizeBytes: z
       .number()
       .int()
       .min(1, 'Die Datei ist leer.')
-      .max(MAX_MEDIA_BYTES, 'Höchstens 30 MB.'),
+      .max(MAX_VIDEO_BYTES, 'Höchstens 2 GB.'),
     capturedAt: z.iso
       .datetime({ offset: true, error: 'Bitte den Aufnahmezeitpunkt angeben.' })
       .transform((value) => new Date(value)),
     device: requiredText(100),
+    source: z.enum(['app_camera', 'sewer_camera'], 'Unbekannte Quelle.').optional(),
+    recordedAt: z.iso
+      .datetime({ offset: true, error: 'Bitte die Aufnahmezeit als Zeitpunkt angeben.' })
+      .transform((value) => new Date(value))
+      .optional(),
+    durationSeconds: z.number().int().min(0).max(86_400, 'Höchstens 24 Stunden.').optional(),
   })
+  .strict()
+  .superRefine((value, ctx) => {
+    const issue = (path: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message });
+    if (value.kind === 'photo') {
+      if (value.contentType !== 'image/jpeg') issue('contentType', 'Fotos nur als JPEG.');
+      if (value.sizeBytes > MAX_MEDIA_BYTES) issue('sizeBytes', 'Fotos höchstens 30 MB.');
+      if (value.source && value.source !== 'app_camera')
+        issue('source', 'Fotos kommen aus der App.');
+      if (value.recordedAt || value.durationSeconds !== undefined) {
+        issue('durationSeconds', 'Aufnahmezeit und Länge nur bei Videos.');
+      }
+    } else {
+      if (value.contentType === 'image/jpeg') issue('contentType', 'Videos nur als MP4 oder MOV.');
+      if (value.source && value.source !== 'sewer_camera') {
+        issue('source', 'Videos kommen von der Kanalkamera.');
+      }
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    source: value.kind === 'video' ? ('sewer_camera' as const) : ('app_camera' as const),
+  }));
+const ticketInput = z
+  .object({ purpose: z.enum(['upload', 'view'], 'Bitte upload oder view angeben.') })
   .strict();
+const ticketParams = z.object({
+  ticket: z.string().regex(TICKET_PATTERN, 'Unbekanntes Ticket.'),
+});
+const downloadQuery = z.object({ download: z.enum(['true', 'false']).optional() }).strict();
 const removal = z.object({ reason: requiredText(500) }).strict();
 const point = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict();
 /** How many points each kind of marking has (ADR 0023). */
@@ -98,6 +146,9 @@ function selectMedia(db: Db) {
       'm.device',
       'm.received_at',
       'm.removed_at',
+      'm.source',
+      'm.recorded_at',
+      'm.duration_seconds',
       'u.id as user_id',
       'u.name as user_name',
       'u.username as user_username',
@@ -130,8 +181,14 @@ function mediaOf(row: MediaRow): MediaAsset {
     uploaded: row.received_at !== null,
     receivedAt: row.received_at?.toISOString(),
     annotation: annotationOf(row),
+    source: row.source as MediaAsset['source'],
+    recordedAt: row.recorded_at?.toISOString(),
+    durationSeconds: row.duration_seconds ?? undefined,
   });
 }
+
+/** „Foto“ or „Video“, for messages. */
+const labelOf = (kind: string) => (kind === 'video' ? 'Video' : 'Foto');
 
 /** The markings, if there are any; an empty layer counts as none. */
 function annotationOf(row: MediaRow): MediaAsset['annotation'] {
@@ -150,7 +207,7 @@ function annotationOf(row: MediaRow): MediaAsset['annotation'] {
   };
 }
 
-/** Photos of the given visits that are not removed, by visit id, in the order taken. */
+/** Photos and videos of the given visits that are not removed, by visit id, in the order taken. */
 export async function loadMedia(
   db: Db,
   visitIds: readonly string[],
@@ -224,6 +281,47 @@ export function registerMediaRoutes(
     return { row, visit };
   }
 
+  /**
+   * After the original is stored: the server's timestamp, the audit entry and, for a photo, the
+   * preview. Before the report gets its new version, so its PDF finds the preview.
+   */
+  async function received(
+    row: MediaRow,
+    visit: { id: string; job_id: string },
+    actor: string,
+    data: Buffer | undefined,
+    log: FastifyBaseLogger,
+  ) {
+    if (row.kind === 'photo' && data && mediaDir) {
+      await keepPreview(mediaDir, row.id, data).catch((error: Error) => {
+        log.warn({ mediaId: row.id, error: error.name }, 'preview not kept');
+      });
+    }
+    await db.transaction().execute(async (trx) => {
+      const updated = await trx
+        .updateTable('media_asset')
+        .set({ received_at: clock() })
+        .where('id', '=', row.id)
+        .where('received_at', 'is', null)
+        .executeTakeFirst();
+      if (updated.numUpdatedRows === 0n) return;
+      await writeAudit(trx, {
+        actorSubject: actor,
+        action: 'media.uploaded',
+        entityType: 'visit',
+        entityId: visit.id,
+        changes: {
+          jobId: visit.job_id,
+          mediaId: row.id,
+          kind: row.kind,
+          phase: row.phase,
+          sha256: row.sha256,
+        },
+      });
+      await updateDamageReport(trx, visit.id, { reason: 'changed', actor, now: clock() });
+    });
+  }
+
   app.get<{ Reply: MediaList | Problem }>(
     '/visits/:visitId/media',
     { config: { roles: ['dispatcher', 'accounting', 'management', 'technician'] } },
@@ -262,6 +360,7 @@ export function registerMediaRoutes(
         if (existing) {
           const same =
             existing.visit_id === visit.id &&
+            existing.kind === input.kind &&
             existing.phase === input.phase &&
             existing.sha256 === input.sha256 &&
             existing.size_bytes === input.sizeBytes &&
@@ -271,6 +370,13 @@ export function registerMediaRoutes(
         }
         if (visit.status !== 'planned' || visit.job_status === 'cancelled') {
           return 'cancelled' as const;
+        }
+        // Videos until the invoice (PO, 17.12.2026), by the clock of the phone as with markings.
+        if (input.kind === 'video') {
+          const invoiced = (await invoicedAt(trx, [visit.id])).get(visit.id);
+          if (invoiced && input.capturedAt.getTime() > invoiced.getTime()) {
+            return 'invoiced' as const;
+          }
         }
         await trx
           .insertInto('media_asset')
@@ -285,6 +391,9 @@ export function registerMediaRoutes(
             captured_at: input.capturedAt,
             captured_by: user.id,
             device: input.device,
+            source: input.source,
+            recorded_at: input.recordedAt ?? null,
+            duration_seconds: input.durationSeconds ?? null,
           })
           .execute();
         return { status: 201 as const };
@@ -296,7 +405,9 @@ export function registerMediaRoutes(
           reply,
           409,
           'Kennung vergeben',
-          'Unter dieser Kennung ist schon ein anderes Foto angemeldet.',
+          input.kind === 'video'
+            ? 'Unter dieser Kennung ist schon ein anderes Video angemeldet.'
+            : 'Unter dieser Kennung ist schon ein anderes Foto angemeldet.',
         );
       }
       if (result === 'cancelled') {
@@ -304,7 +415,17 @@ export function registerMediaRoutes(
           reply,
           409,
           'Einsatz abgesagt',
-          'Für einen abgesagten Einsatz oder stornierten Auftrag gibt es keine Fotos.',
+          input.kind === 'video'
+            ? 'Für einen abgesagten Einsatz oder stornierten Auftrag gibt es keine Videos.'
+            : 'Für einen abgesagten Einsatz oder stornierten Auftrag gibt es keine Fotos.',
+        );
+      }
+      if (result === 'invoiced') {
+        return sendProblem(
+          reply,
+          409,
+          'Schon verrechnet',
+          'Der Einsatz ist verrechnet; Videos lassen sich nur bis zur Rechnung übernehmen.',
         );
       }
       const row = await selectMedia(db).where('m.id', '=', input.id).executeTakeFirstOrThrow();
@@ -342,6 +463,14 @@ export function registerMediaRoutes(
         return rejectAccess(reply, found, 'Foto');
       }
       const { row, visit } = found;
+      if (row.kind !== 'photo') {
+        return sendProblem(
+          reply,
+          409,
+          'Video mit Ticket',
+          'Videos kommen über ein Ticket (POST /media/{mediaId}/tickets).',
+        );
+      }
       if (body.length !== row.size_bytes || sha256(body) !== row.sha256) {
         return sendProblem(
           reply,
@@ -353,31 +482,7 @@ export function registerMediaRoutes(
       if (row.received_at) return reply.send(mediaOf(row));
 
       await storeOriginal(mediaDir, row.id, body);
-      // Before the report gets its new version, so its PDF finds the preview.
-      await keepPreview(mediaDir, row.id, body).catch((error: Error) => {
-        request.log.warn({ mediaId: row.id, error: error.name }, 'preview not kept');
-      });
-      await db.transaction().execute(async (trx) => {
-        const updated = await trx
-          .updateTable('media_asset')
-          .set({ received_at: clock() })
-          .where('id', '=', row.id)
-          .where('received_at', 'is', null)
-          .executeTakeFirst();
-        if (updated.numUpdatedRows === 0n) return;
-        await writeAudit(trx, {
-          actorSubject: user.subject,
-          action: 'media.uploaded',
-          entityType: 'visit',
-          entityId: visit.id,
-          changes: { jobId: visit.job_id, mediaId: row.id, phase: row.phase, sha256: row.sha256 },
-        });
-        await updateDamageReport(trx, visit.id, {
-          reason: 'changed',
-          actor: user.subject,
-          now: clock(),
-        });
-      });
+      await received(row, visit, user.subject, body, request.log);
       const stored = await selectMedia(db).where('m.id', '=', row.id).executeTakeFirstOrThrow();
       return reply.send(mediaOf(stored));
     },
@@ -507,13 +612,189 @@ export function registerMediaRoutes(
       if (found === 'not-found' || found === 'forbidden') {
         return rejectAccess(reply, found, 'Foto');
       }
-      const data =
-        mediaDir && found.row.received_at ? await readOriginal(mediaDir, found.row.id) : undefined;
-      if (!data) return sendProblem(reply, 404, 'Foto nicht gefunden', 'Die Datei fehlt noch.');
+      const file =
+        mediaDir && found.row.received_at ? await openOriginal(mediaDir, found.row.id) : undefined;
+      if (!file) {
+        return sendProblem(
+          reply,
+          404,
+          `${labelOf(found.row.kind)} nicht gefunden`,
+          'Die Datei fehlt noch.',
+        );
+      }
       return reply
         .header('content-type', found.row.content_type)
+        .header('content-length', file.size)
         .header('cache-control', 'private, max-age=86400, immutable')
-        .send(data);
+        .send(file.read());
+    },
+  );
+
+  app.post<{ Reply: MediaTicket | Problem }>(
+    '/media/:mediaId/tickets',
+    { config: { roles: ['dispatcher', 'accounting', 'management', 'technician'] } },
+    async (request, reply) => {
+      const params = parseOrReject(mediaParams, request.params, reply);
+      if (!params) return reply;
+      const input = parseOrReject(ticketInput, request.body, reply);
+      if (!input) return reply;
+      const user = request.currentUser;
+      if (!user) return sendProblem(reply, 403, 'Keine Berechtigung');
+      // Uploading is for the crew alone, also when the account has office roles too.
+      const who = input.purpose === 'upload' ? { ...user, roles: [] } : user;
+      if (input.purpose === 'upload' && !user.roles.includes('technician')) {
+        return sendProblem(reply, 403, 'Keine Berechtigung', 'Hochladen nur für Techniker.');
+      }
+      const found = await mediaFor(db, params.mediaId, who);
+      if (found === 'not-found' || found === 'forbidden') {
+        return rejectAccess(reply, found, 'Aufnahme');
+      }
+      const { row } = found;
+      if (input.purpose === 'upload' && row.received_at) {
+        return sendProblem(reply, 409, 'Schon hochgeladen', 'Das Original liegt schon im CRM.');
+      }
+      if (input.purpose === 'view' && !row.received_at) {
+        return sendProblem(
+          reply,
+          404,
+          `${labelOf(row.kind)} nicht gefunden`,
+          'Die Datei fehlt noch.',
+        );
+      }
+      const ticket = await createTicket(db, {
+        mediaId: row.id,
+        purpose: input.purpose,
+        userId: user.id,
+        now: clock(),
+      });
+      return reply.code(201).send({
+        ticket: ticket.ticket,
+        purpose: input.purpose,
+        expiresAt: ticket.expiresAt.toISOString(),
+      });
+    },
+  );
+
+  /** The medium of a valid ticket, if it is not removed. */
+  async function mediaOfTicket(ticket: string, purpose: 'upload' | 'view') {
+    const found = await findTicket(db, ticket, purpose, clock());
+    if (!found) return undefined;
+    const row = await selectMedia(db).where('m.id', '=', found.mediaId).executeTakeFirst();
+    if (!row || row.removed_at) return undefined;
+    return { row, subject: found.subject };
+  }
+
+  const unknownTicket = (reply: FastifyReply) =>
+    sendProblem(reply, 404, 'Ticket unbekannt', 'Das Ticket ist unbekannt oder abgelaufen.');
+
+  // Background uploads of the iPhone: the ticket stands in for the access token (ADR 0025).
+  app.put<{ Reply: MediaAsset | Problem }>(
+    '/media-tickets/:ticket/content',
+    { config: { public: true } },
+    async (request, reply) => {
+      const params = parseOrReject(ticketParams, request.params, reply);
+      if (!params) return reply;
+      if (!mediaDir) {
+        return sendProblem(
+          reply,
+          503,
+          'Kein Dateispeicher',
+          'Der Dateispeicher ist nicht eingerichtet.',
+        );
+      }
+      const found = await mediaOfTicket(params.ticket, 'upload');
+      if (!found) return unknownTicket(reply);
+      const { row } = found;
+      const contentType = request.headers['content-type']?.split(';')[0]?.trim();
+      const body = request.body;
+      const source = Buffer.isBuffer(body) ? Readable.from([body]) : body;
+      if (contentType !== row.content_type || !(source instanceof Readable)) {
+        return sendProblem(
+          reply,
+          400,
+          'Ungültige Anfrage',
+          `Bitte die Datei als ${row.content_type} senden.`,
+        );
+      }
+      if (row.received_at) return reply.send(mediaOf(row));
+      const announced = Number(request.headers['content-length']);
+      if (Number.isFinite(announced) && announced > row.size_bytes) {
+        return sendProblem(reply, 413, 'Zu groß', 'Die Datei ist größer als angemeldet.');
+      }
+
+      const result = await storeOriginalFrom(mediaDir, row.id, source, {
+        sizeBytes: row.size_bytes,
+        sha256: row.sha256,
+      });
+      if (result === 'too-large') {
+        return sendProblem(reply, 413, 'Zu groß', 'Die Datei ist größer als angemeldet.');
+      }
+      if (result === 'mismatch') {
+        return sendProblem(
+          reply,
+          422,
+          'Prüfsumme stimmt nicht',
+          'Die Datei ist nicht die, die angemeldet wurde. Bitte noch einmal hochladen.',
+        );
+      }
+      const visit = await db
+        .selectFrom('visit')
+        .select(['id', 'job_id'])
+        .where('id', '=', row.visit_id)
+        .executeTakeFirstOrThrow();
+      const data = row.kind === 'photo' ? await readOriginal(mediaDir, row.id) : undefined;
+      await received(row, visit, found.subject, data, request.log);
+      const stored = await selectMedia(db).where('m.id', '=', row.id).executeTakeFirstOrThrow();
+      return reply.send(mediaOf(stored));
+    },
+  );
+
+  // Playing in the browser: <video> cannot send the access token, so the ticket does (ADR 0025).
+  app.get(
+    '/media-tickets/:ticket/content',
+    { config: { public: true } },
+    async (request, reply) => {
+      const params = parseOrReject(ticketParams, request.params, reply);
+      if (!params) return reply;
+      const query = parseOrReject(downloadQuery, request.query, reply);
+      if (!query) return reply;
+      const found = await mediaOfTicket(params.ticket, 'view');
+      const file =
+        found && mediaDir && found.row.received_at
+          ? await openOriginal(mediaDir, found.row.id)
+          : undefined;
+      if (!found || !file) return unknownTicket(reply);
+      const { row } = found;
+      reply
+        .header('content-type', row.content_type)
+        .header('accept-ranges', 'bytes')
+        .header('cache-control', 'private, max-age=3600');
+      if (query.download === 'true') {
+        const job = await db
+          .selectFrom('visit as v')
+          .innerJoin('job as j', 'j.id', 'v.job_id')
+          .select('j.number')
+          .where('v.id', '=', row.visit_id)
+          .executeTakeFirstOrThrow();
+        const name = `${job.number}_${labelOf(row.kind)}_${row.id.slice(0, 8)}.${EXTENSIONS[row.content_type] ?? 'bin'}`;
+        reply.header(
+          'content-disposition',
+          `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"`,
+        );
+      }
+      const range = parseRange(request.headers.range, file.size);
+      if (range === 'invalid') {
+        reply.header('content-range', `bytes */${file.size}`);
+        return sendProblem(reply, 416, 'Bereich außerhalb der Datei');
+      }
+      if (range) {
+        return reply
+          .code(206)
+          .header('content-range', `bytes ${range.start}-${range.end}/${file.size}`)
+          .header('content-length', range.end - range.start + 1)
+          .send(file.read(range));
+      }
+      return reply.header('content-length', file.size).send(file.read());
     },
   );
 
@@ -559,4 +840,28 @@ export function registerMediaRoutes(
       return reply.code(204).send(null);
     },
   );
+}
+
+/**
+ * One range of bytes as browsers ask for it when seeking: `bytes=start-end`, `bytes=start-` or
+ * `bytes=-suffix`. No header gives the whole file; several ranges are answered whole too.
+ */
+export function parseRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'invalid' | undefined {
+  if (!header) return undefined;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return undefined;
+  const [, from, to] = match;
+  if (from === '' && to === '') return 'invalid';
+  if (from === '') {
+    const suffix = Number(to);
+    if (suffix === 0) return 'invalid';
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(from);
+  const end = to === '' ? size - 1 : Math.min(Number(to), size - 1);
+  if (start >= size || end < start) return 'invalid';
+  return { start, end };
 }

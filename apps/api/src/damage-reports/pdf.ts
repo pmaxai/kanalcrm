@@ -40,6 +40,18 @@ const viennaDay = new Intl.DateTimeFormat('de-AT', {
   year: 'numeric',
 });
 
+/** „12:05“ for 12 minutes 5 seconds, „1:02:05“ from an hour on */
+export function formatDuration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** „412,3 MB“, decimal megabytes as in the Files app */
+export const formatSize = (bytes: number) =>
+  `${(bytes / 1_000_000).toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+
 const oneLine = (address: { street: string; postalCode: string; city: string; country: string }) =>
   `${address.street}, ${address.postalCode} ${address.city}${address.country === 'AT' ? '' : `, ${address.country}`}`;
 
@@ -297,6 +309,48 @@ export async function renderDamageReportPdf(
           { width: WIDTH },
         );
       doc.font('mono').fontSize(7.5).fillColor(GREY).text(photo.sha256, { width: WIDTH });
+      doc.moveDown(0.3);
+    }
+  }
+
+  // Videos of the sewer camera: only listed, the originals are too large for a PDF.
+  const videos = [
+    ...(content.videos ?? []).filter((video) => video.phase === 'before'),
+    ...(content.videos ?? []).filter((video) => video.phase === 'after'),
+  ];
+  if (videos.length > 0) {
+    heading('Videos der Kanalkamera');
+    doc
+      .font('regular')
+      .fontSize(8)
+      .fillColor(GREY)
+      .text(
+        'Aus der Fotomediathek des iPhones übernommen, Eingang laut Server. Die Prüfsumme (SHA-256) gehört zum unveränderten Original, das im CRM liegt; die Videos gibt es auf Anfrage.',
+        LEFT,
+        doc.y,
+        { width: WIDTH },
+      );
+    doc.moveDown(0.4);
+    for (const [index, video] of videos.entries()) {
+      ensureSpace(38);
+      const facts = [
+        `${index + 1}. ${PHASES[video.phase]}`,
+        video.recordedAt && `aufgenommen ${formatInstant(video.recordedAt)}`,
+        video.durationSeconds !== undefined && `Länge ${formatDuration(video.durationSeconds)}`,
+        formatSize(video.sizeBytes),
+      ].filter(Boolean);
+      doc
+        .font('regular')
+        .fontSize(8.5)
+        .fillColor('black')
+        .text(facts.join(' · '), LEFT, doc.y, { width: WIDTH });
+      doc
+        .fillColor(GREY)
+        .text(
+          `Quelle Kanalkamera · übernommen ${formatInstant(video.capturedAt)}, ${video.capturedBy} · Eingang ${formatInstant(video.receivedAt)} · ${video.device}`,
+          { width: WIDTH },
+        );
+      doc.font('mono').fontSize(7.5).text(video.sha256, { width: WIDTH });
       doc.moveDown(0.3);
     }
   }

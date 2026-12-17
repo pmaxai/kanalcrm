@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, type ReadStream } from 'node:fs';
 import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 /** Where the API keeps originals unless MEDIA_DIR says otherwise; a volume of its own. */
 export const DEFAULT_MEDIA_DIR = '/data/media';
@@ -31,6 +34,79 @@ export async function storeOriginal(dir: string, id: string, data: Uint8Array): 
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+class TooLarge extends Error {}
+
+/**
+ * Stores an original as it arrives, for videos of up to 2 GB: written to a temporary file while
+ * the checksum is made, and only moved into place when size and SHA-256 match the registration.
+ * More bytes than registered stop the transfer at once. Nothing is kept otherwise.
+ */
+export async function storeOriginalFrom(
+  dir: string,
+  id: string,
+  source: Readable,
+  expected: { sizeBytes: number; sha256: string },
+): Promise<'stored' | 'exists' | 'too-large' | 'mismatch'> {
+  await mkdir(dir, { recursive: true });
+  const target = fileOf(dir, id);
+  if (await exists(target)) return 'exists';
+  const temporary = join(dir, `.${id}.${randomUUID()}.tmp`);
+  const hash = createHash('sha256');
+  let size = 0;
+  const check = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      size += chunk.length;
+      if (size > expected.sizeBytes) {
+        callback(new TooLarge());
+        return;
+      }
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  try {
+    await pipeline(source, check, createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));
+    if (size !== expected.sizeBytes || hash.digest('hex') !== expected.sha256) {
+      await rm(temporary, { force: true });
+      return 'mismatch';
+    }
+    const handle = await open(temporary, 'r');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (await exists(target)) {
+      await rm(temporary, { force: true });
+      return 'exists';
+    }
+    await chmod(temporary, 0o440);
+    await rename(temporary, target);
+    return 'stored';
+  } catch (error) {
+    await rm(temporary, { force: true });
+    if (error instanceof TooLarge) return 'too-large';
+    throw error;
+  }
+}
+
+/** The original as a stream, whole or a range of bytes; `undefined` if it is not there. */
+export async function openOriginal(
+  dir: string,
+  id: string,
+): Promise<
+  { size: number; read: (range?: { start: number; end: number }) => ReadStream } | undefined
+> {
+  const file = fileOf(dir, id);
+  try {
+    const { size } = await stat(file);
+    return { size, read: (range) => createReadStream(file, range) };
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return undefined;
     throw error;
   }
 }

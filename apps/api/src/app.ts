@@ -15,6 +15,7 @@ import { registerVatRoutes } from './vat/routes.js';
 import { registerInsurerRoutes } from './insurers/routes.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerPaymentRoutes } from './payments/routes.js';
+import { hideTickets } from './media/tickets.js';
 import { MAX_MEDIA_BYTES, registerMediaRoutes } from './media/routes.js';
 import { registerReportRoutes } from './reports/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
@@ -77,11 +78,19 @@ export interface AppDependencies {
   logger?: FastifyServerOptions['logger'];
 }
 
-/** Log options that keep tokens and cookies out of the logs. */
-export const redactedLogging: { redact: { paths: string[]; censor: string } } = {
+/** Log options that keep tokens, cookies and media tickets out of the logs. */
+export const redactedLogging: {
+  redact: { paths: string[]; censor: string };
+  serializers: {
+    req: (request: { method: string; url: string }) => { [key: string]: unknown; url?: string };
+  };
+} = {
   redact: {
     paths: ['req.headers.authorization', 'req.headers.cookie'],
     censor: '[entfernt]',
+  },
+  serializers: {
+    req: (request) => ({ method: request.method, url: hideTickets(request.url) }),
   },
 };
 
@@ -97,6 +106,12 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     'application/octet-stream',
     { parseAs: 'buffer', bodyLimit: MAX_MEDIA_BYTES },
     (_request, body, done) => done(null, body),
+  );
+
+  // Originals with a ticket come as a stream, videos of up to 2 GB: the route checks as they arrive.
+  app.addContentTypeParser(
+    ['video/mp4', 'video/quicktime', 'image/jpeg'],
+    (_request, payload, done) => done(null, payload),
   );
 
   // Signed PDFs from the iPhone, likewise checked by the route.

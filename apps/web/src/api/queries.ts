@@ -794,6 +794,20 @@ export function useMediaContent(mediaId: string, enabled: boolean) {
   });
 }
 
+/** Ein Ticket, um ein Video im Browser abzuspielen und herunterzuladen; gilt 4 Stunden. */
+export function useMediaViewTicket() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: async (mediaId: string) =>
+      unwrap(
+        await api.POST('/media/{mediaId}/tickets', {
+          params: { path: { mediaId } },
+          body: { purpose: 'view' },
+        }),
+      ),
+  });
+}
+
 export function useRemoveMedia(visitId: string) {
   const api = useApi();
   const queryClient = useQueryClient();

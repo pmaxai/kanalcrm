@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct KanalCRMApp: App {
+    /// Weckt das System die App für fertige Hintergrund-Uploads von Videos (ADR 0025).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var settings: ServerSettings
     @State private var session: Session
     @State private var lock = AppLock()

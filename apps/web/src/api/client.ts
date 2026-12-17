@@ -33,3 +33,13 @@ export function createApiClient({
   });
   return client;
 }
+
+/**
+ * Address of an original behind a media ticket (ADR 0025): `<video>` and download links cannot
+ * send the access token, so the ticket in the path does.
+ */
+export function mediaTicketUrl(ticket: string, download = false): string {
+  return `${window.location.origin}/api/media-tickets/${encodeURIComponent(ticket)}/content${
+    download ? '?download=true' : ''
+  }`;
+}
