@@ -1112,101 +1112,6 @@ struct PhotoTests {
         #expect(store.original(id: uploaded.id) == nil)
         #expect(store.original(id: waiting.id) != nil)
     }
-}
-
-struct ReportFormTests {
-    @Test func asksForWhatTheCRMNeeds() {
-        var form = ReportForm(facts: nil)
-        form.result = .notResolved
-        let problems = form.validated().problems
-        #expect(problems[.side] == "Bitte innen, außen oder beides wählen.")
-        #expect(problems[.causes] == "Bitte eine Ursache wählen oder beschreiben.")
-        #expect(problems[.measures] == "Bitte die Maßnahmen angeben: ein Verfahren wählen oder beschreiben.")
-        #expect(problems[.resultNote] == "Bitte beschreiben, was offen ist oder was empfohlen wird.")
-        #expect(form.validated().facts == nil)
-    }
-
-    @Test func cleansUpLikeTheCRM() throws {
-        var form = ReportForm(facts: nil)
-        form.side = .inside
-        form.symptoms = "  "
-        form.causes = ["Fett", " Fett ", "Ablagerungen"]
-        form.measures = "  Spirale eingesetzt.\n"
-        form.result = .resolved
-        form.resultNote = "bleibt nicht"
-        let facts = try #require(form.validated().facts)
-        #expect(facts.symptoms == nil)
-        #expect(facts.causes == ["Fett", "Ablagerungen"])
-        #expect(facts.methods.isEmpty)
-        #expect(facts.measures == "Spirale eingesetzt.")
-        #expect(facts.resultNote == nil)
-        #expect(ReportForm(facts: facts).validated().facts == facts)
-    }
-
-    @Test func appendsSnippets() {
-        #expect(ReportForm.append("Gluckern.", to: "") == "Gluckern.")
-        #expect(ReportForm.append("Gluckern.", to: "Wasser steht. ") == "Wasser steht. Gluckern.")
-    }
-}
-
-struct ViennaTests {
-    @Test func showsTimesInViennaInWinterAndSummer() {
-        #expect(Vienna.time(date("2026-12-15T07:00:00Z")) == "08:00")
-        #expect(Vienna.time(date("2026-07-01T06:00:00Z")) == "08:00")
-        #expect(Vienna.timeRange(from: date("2026-12-15T07:00:00Z"), to: date("2026-12-15T08:30:00Z")) == "08:00–09:30")
-        #expect(Vienna.timestamp(date("2026-12-15T07:15:00Z")) == "15.12.2026, 08:15")
-    }
-
-    @Test func dayStartsAtMidnightInVienna() {
-        #expect(Vienna.startOfDay(date("2026-12-14T23:30:00Z")) == date("2026-12-14T23:00:00Z"))
-        #expect(Vienna.startOfDay(date("2026-07-01T21:30:00Z")) == date("2026-06-30T22:00:00Z"))
-    }
-
-    @Test func namesTheDaysTheAustrianWay() {
-        let today = date("2026-12-15T09:00:00Z")
-        #expect(Vienna.dayTitle(date("2026-12-14T23:00:00Z"), today: today) == "Heute")
-        #expect(Vienna.dayTitle(date("2026-12-15T23:00:00Z"), today: today) == "Morgen")
-        #expect(Vienna.dayTitle(date("2026-12-16T23:00:00Z"), today: today) == "Donnerstag, 17. Dezember")
-        #expect(Vienna.dayTitle(date("2027-01-06T23:00:00Z"), today: today) == "Donnerstag, 7. Jänner")
-    }
-}
-
-struct VisitLinksTests {
-    private let address = Visit.Address(street: "Probeweg 7", postalCode: "2485", city: "Testdorf", country: "AT")
-
-    @Test func directionsOpenAppleMapsWithTheAddress() throws {
-        let url = try #require(VisitLinks.directions(to: address))
-        #expect(url.host() == "maps.apple.com")
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-        #expect(items?.first { $0.name == "daddr" }?.value == "Probeweg 7, 2485 Testdorf")
-    }
-
-    @Test func addressesAbroadKeepTheirCountry() {
-        var abroad = address
-        abroad.country = "DE"
-        #expect(abroad.singleLine == "Probeweg 7, 2485 Testdorf, DE")
-    }
-
-    @Test func callUsesTheNumber() {
-        #expect(VisitLinks.call("+436641234567")?.absoluteString == "tel:+436641234567")
-        #expect(VisitLinks.call("") == nil)
-    }
-}
-
-struct FileVisitCacheTests {
-    @Test func savesAndLoads() throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "FileVisitCacheTests-\(UUID().uuidString)")
-        let cache = FileVisitCache(url: directory.appending(path: "Visits/visits.json"))
-        #expect(cache.load() == nil)
-
-        let snapshot = VisitSnapshot(fetchedAt: date("2026-12-15T09:00:00Z"), visits: [])
-        try cache.save(snapshot)
-        #expect(cache.load() == snapshot)
-
-        try Data("kaputt".utf8).write(to: cache.url)
-        #expect(cache.load() == nil)
-        try FileManager.default.removeItem(at: directory)
-    }
 
     // MARK: Markierungen
 
@@ -1312,6 +1217,101 @@ struct FileVisitCacheTests {
 
         visits.dismissMarkingsRejection(refused)
         #expect(visits.photos(for: visit).first?.markingsMessage == nil)
+    }
+}
+
+struct ReportFormTests {
+    @Test func asksForWhatTheCRMNeeds() {
+        var form = ReportForm(facts: nil)
+        form.result = .notResolved
+        let problems = form.validated().problems
+        #expect(problems[.side] == "Bitte innen, außen oder beides wählen.")
+        #expect(problems[.causes] == "Bitte eine Ursache wählen oder beschreiben.")
+        #expect(problems[.measures] == "Bitte die Maßnahmen angeben: ein Verfahren wählen oder beschreiben.")
+        #expect(problems[.resultNote] == "Bitte beschreiben, was offen ist oder was empfohlen wird.")
+        #expect(form.validated().facts == nil)
+    }
+
+    @Test func cleansUpLikeTheCRM() throws {
+        var form = ReportForm(facts: nil)
+        form.side = .inside
+        form.symptoms = "  "
+        form.causes = ["Fett", " Fett ", "Ablagerungen"]
+        form.measures = "  Spirale eingesetzt.\n"
+        form.result = .resolved
+        form.resultNote = "bleibt nicht"
+        let facts = try #require(form.validated().facts)
+        #expect(facts.symptoms == nil)
+        #expect(facts.causes == ["Fett", "Ablagerungen"])
+        #expect(facts.methods.isEmpty)
+        #expect(facts.measures == "Spirale eingesetzt.")
+        #expect(facts.resultNote == nil)
+        #expect(ReportForm(facts: facts).validated().facts == facts)
+    }
+
+    @Test func appendsSnippets() {
+        #expect(ReportForm.append("Gluckern.", to: "") == "Gluckern.")
+        #expect(ReportForm.append("Gluckern.", to: "Wasser steht. ") == "Wasser steht. Gluckern.")
+    }
+}
+
+struct ViennaTests {
+    @Test func showsTimesInViennaInWinterAndSummer() {
+        #expect(Vienna.time(date("2026-12-15T07:00:00Z")) == "08:00")
+        #expect(Vienna.time(date("2026-07-01T06:00:00Z")) == "08:00")
+        #expect(Vienna.timeRange(from: date("2026-12-15T07:00:00Z"), to: date("2026-12-15T08:30:00Z")) == "08:00–09:30")
+        #expect(Vienna.timestamp(date("2026-12-15T07:15:00Z")) == "15.12.2026, 08:15")
+    }
+
+    @Test func dayStartsAtMidnightInVienna() {
+        #expect(Vienna.startOfDay(date("2026-12-14T23:30:00Z")) == date("2026-12-14T23:00:00Z"))
+        #expect(Vienna.startOfDay(date("2026-07-01T21:30:00Z")) == date("2026-06-30T22:00:00Z"))
+    }
+
+    @Test func namesTheDaysTheAustrianWay() {
+        let today = date("2026-12-15T09:00:00Z")
+        #expect(Vienna.dayTitle(date("2026-12-14T23:00:00Z"), today: today) == "Heute")
+        #expect(Vienna.dayTitle(date("2026-12-15T23:00:00Z"), today: today) == "Morgen")
+        #expect(Vienna.dayTitle(date("2026-12-16T23:00:00Z"), today: today) == "Donnerstag, 17. Dezember")
+        #expect(Vienna.dayTitle(date("2027-01-06T23:00:00Z"), today: today) == "Donnerstag, 7. Jänner")
+    }
+}
+
+struct VisitLinksTests {
+    private let address = Visit.Address(street: "Probeweg 7", postalCode: "2485", city: "Testdorf", country: "AT")
+
+    @Test func directionsOpenAppleMapsWithTheAddress() throws {
+        let url = try #require(VisitLinks.directions(to: address))
+        #expect(url.host() == "maps.apple.com")
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(items?.first { $0.name == "daddr" }?.value == "Probeweg 7, 2485 Testdorf")
+    }
+
+    @Test func addressesAbroadKeepTheirCountry() {
+        var abroad = address
+        abroad.country = "DE"
+        #expect(abroad.singleLine == "Probeweg 7, 2485 Testdorf, DE")
+    }
+
+    @Test func callUsesTheNumber() {
+        #expect(VisitLinks.call("+436641234567")?.absoluteString == "tel:+436641234567")
+        #expect(VisitLinks.call("") == nil)
+    }
+}
+
+struct FileVisitCacheTests {
+    @Test func savesAndLoads() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "FileVisitCacheTests-\(UUID().uuidString)")
+        let cache = FileVisitCache(url: directory.appending(path: "Visits/visits.json"))
+        #expect(cache.load() == nil)
+
+        let snapshot = VisitSnapshot(fetchedAt: date("2026-12-15T09:00:00Z"), visits: [])
+        try cache.save(snapshot)
+        #expect(cache.load() == snapshot)
+
+        try Data("kaputt".utf8).write(to: cache.url)
+        #expect(cache.load() == nil)
+        try FileManager.default.removeItem(at: directory)
     }
 }
 
