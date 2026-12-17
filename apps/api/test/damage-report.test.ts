@@ -1,3 +1,4 @@
+import { signedWorkReport } from './helpers/documents.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -309,6 +310,7 @@ describe('Schadensbericht', () => {
       at: '2026-12-14T07:05:00Z',
     });
     expect(onSite.statusCode).toBe(200);
+    await signedWorkReport(t.database.db, visitId);
     const completed = await t.as('technician', 'POST', `/visits/${visitId}/progress`, {
       step: 'completed',
       at: '2026-12-14T08:10:00Z',

@@ -12,6 +12,9 @@ struct PendingReport: Codable, Equatable, Identifiable, Sendable {
     var billing: PendingBilling?
     /// Bericht; sonst `nil`. Ältere Ausgänge kennen ihn nicht.
     var visitReport: PendingVisitReport?
+    /// Unterschriebener Arbeitsbericht aus der Ablage; sonst `nil`. Er geht vor dem Abschluss hinaus,
+    /// denn ohne ihn nimmt das CRM keinen Abschluss an.
+    var document: UUID?
     var at: Date
 }
 
@@ -31,6 +34,8 @@ struct Rejection: Codable, Equatable, Sendable {
     var message: String
     /// Ein abgelehnter Bericht; `nil` bei Statusmeldung und Abrechnung.
     var isReport: Bool?
+    /// Ein abgelehnter Arbeitsbericht; sonst `nil`.
+    var isDocument: Bool?
 }
 
 /// Das Büro hat die Abrechnung geändert, bevor die aus der App angekommen ist.

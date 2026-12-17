@@ -18,6 +18,7 @@ export const MEDIA_PHASE_LABELS: Record<MediaPhase, string> = {
 };
 export type VisitReport = components['schemas']['VisitReport'];
 export type DamageReport = components['schemas']['DamageReport'];
+export type SignedDocument = components['schemas']['SignedDocument'];
 export type VisitReportInput = components['schemas']['VisitReportInput'];
 export type ReportSide = components['schemas']['ReportSide'];
 export type ReportResult = components['schemas']['ReportResult'];

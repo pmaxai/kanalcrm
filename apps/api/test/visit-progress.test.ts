@@ -1,3 +1,4 @@
+import { signedWorkReport } from './helpers/documents.js';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -118,6 +119,7 @@ describe('Statusmeldungen der Techniker', () => {
    * price list here).
    */
   const recordBilling = async (visitId: string, start: string, end: string) => {
+    await signedWorkReport(database.db, visitId);
     await database.db
       .insertInto('visit_report')
       .values({

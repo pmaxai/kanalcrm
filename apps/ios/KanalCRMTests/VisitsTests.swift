@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import KanalAPI
+import PDFKit
 import Testing
 
 @testable import KanalCRM
@@ -513,14 +514,41 @@ struct BillingOutboxTests {
         let directory = FileManager.default.temporaryDirectory.appending(path: "BillingOutboxTests-\(UUID().uuidString)")
         cache = FileVisitCache(url: directory.appending(path: "visits.json"))
         outbox = FileOutboxStore(url: directory.appending(path: "outbox.json"))
+        documents = FileDocumentStore(directory: directory.appending(path: "Documents"))
     }
+
+    let documents: FileDocumentStore
 
     private var client: Client {
         Client(apiURL: Fixtures.address.apiURL, transport: server)
     }
 
     private func model() -> VisitsModel {
-        VisitsModel(cache: cache, outbox: outbox, now: { [now] in now })
+        VisitsModel(cache: cache, outbox: outbox, documents: documents, now: { [now] in now })
+    }
+
+    /// Steht für das PDF vom iPhone.
+    private let pdf = Data("%PDF-1.7 Arbeitsbericht".utf8)
+
+    private func signed(customer: Bool = true) -> SignedWorkReport {
+        SignedWorkReport(
+            id: UUID(), pdf: pdf, createdAt: now,
+            technician: Signer(name: "ANNA TECHNIKERIN", signedAt: now),
+            customer: customer ? Signer(name: "MIA MIETERIN", signedAt: now) : nil,
+            customerAbsentReason: customer ? nil : "Kunde nicht anwesend",
+            grossTotalCents: 18500)
+    }
+
+    /// Antwort des CRM auf Anmelden und Hochladen des Arbeitsberichts.
+    private static func signedDocument(_ id: UUID, uploaded: Bool) -> String {
+        json([
+            "id": id.uuidString.lowercased(), "visitId": visitId, "kind": "work_report", "version": 1,
+            "sha256": String(repeating: "a", count: 64), "sizeBytes": 23,
+            "createdAt": "2026-12-15T09:00:00.000Z",
+            "createdBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
+            "signatures": ["technician": ["name": "ANNA TECHNIKERIN", "signedAt": "2026-12-15T09:00:00.000Z"]],
+            "uploaded": uploaded,
+        ])
     }
 
     private static func json(_ object: Any) -> String {
@@ -732,15 +760,38 @@ struct BillingOutboxTests {
         let notYet = Self.visitBilling(nil, version: 3)
         let answer = Self.visitBilling(Self.officeFacts, version: 4)
         let completed = Self.completedVisit()
+        let work = signed()
+        let documentsPath = "/api/visits/\(Self.visitId)/documents"
+        let contentPath = "/api/documents/\(work.id.uuidString.lowercased())/content"
+        let registered = Self.signedDocument(work.id, uploaded: false)
+        let stored = Self.signedDocument(work.id, uploaded: true)
         server.on("GET", Self.billingPath) { _ in (200, notYet) }
         server.on("PUT", Self.billingPath) { _ in (200, answer) }
+        server.on("POST", documentsPath) { _ in (201, registered) }
+        server.on("PUT", contentPath) { _ in (200, stored) }
         server.on("POST", Self.progressPath) { _ in (200, completed) }
         let before = server.requests.count
 
-        await visits.complete(mine, for: visit, using: client)
+        await visits.complete(mine, signed: work, for: visit, using: client)
 
+        // Abrechnung, dann der Arbeitsbericht, dann der Abschluss: ohne Arbeitsbericht kein Abschluss.
         let calls = server.requests.dropFirst(before).map { "\($0.method) \($0.path)" }
-        #expect(calls == ["GET \(Self.billingPath)", "PUT \(Self.billingPath)", "POST \(Self.progressPath)"])
+        #expect(
+            calls == [
+                "GET \(Self.billingPath)", "PUT \(Self.billingPath)", "POST \(documentsPath)", "PUT \(contentPath)",
+                "POST \(Self.progressPath)",
+            ])
+        let register = body(try #require(server.requests("POST", documentsPath).first))
+        #expect(register["kind"] as? String == "work_report")
+        #expect(register["sha256"] as? String == LocalPhoto.checksum(of: pdf))
+        #expect(register["sizeBytes"] as? Int == pdf.count)
+        let signatures = try #require(register["signatures"] as? [String: Any])
+        #expect((signatures["customer"] as? [String: Any])?["name"] as? String == "MIA MIETERIN")
+        #expect((signatures["technician"] as? [String: Any])?["name"] as? String == "ANNA TECHNIKERIN")
+        #expect(try #require(server.requests("PUT", contentPath).first).body == String(decoding: pdf, as: UTF8.self))
+        let document = try #require(visits.signedDocuments(for: visit).first)
+        #expect(document.state == .uploaded)
+        #expect(visits.pdf(of: document) == pdf)
         let post = try #require(server.requests("POST", Self.progressPath).first)
         #expect(body(post)["step"] as? String == "completed")
         #expect(date(body(post)["at"] as? String ?? "") == now)
@@ -755,10 +806,13 @@ struct BillingOutboxTests {
         let office = Self.visitBilling(Self.officeFacts, version: 5)
         server.on("GET", Self.billingPath) { _ in (200, office) }
 
-        await visits.complete(mine, for: visit, using: client)
+        await visits.complete(mine, signed: signed(), for: visit, using: client)
 
         #expect(server.requests("PUT", Self.billingPath).isEmpty)
         #expect(server.requests("POST", Self.progressPath).isEmpty)
+        // Der Arbeitsbericht gehört zu diesem Abschluss; er geht nicht allein hinaus.
+        #expect(server.requests("POST", "/api/visits/\(Self.visitId)/documents").isEmpty)
+        #expect(visits.signedDocuments(for: visit).first?.state == .rejected)
         #expect(visits.outbox.pending.isEmpty)
         #expect(visits.billingConflict(for: visit) != nil)
         let held = try #require(visits.rejection(for: visit))
@@ -766,6 +820,30 @@ struct BillingOutboxTests {
         #expect(held.message.hasPrefix("Der Abschluss wartet"))
         #expect(!visits.canComplete(visit))
         #expect(visits.nextSteps(for: visit) == [.completed])
+    }
+
+    @Test func aRefusedWorkReportHoldsBackTheCompletion() async throws {
+        let (visits, visit) = try await loaded()
+        let notYet = Self.visitBilling(nil, version: 3)
+        let answer = Self.visitBilling(Self.officeFacts, version: 4)
+        server.on("GET", Self.billingPath) { _ in (200, notYet) }
+        server.on("PUT", Self.billingPath) { _ in (200, answer) }
+        server.on("POST", "/api/visits/\(Self.visitId)/documents") { _ in
+            (409, #"{"type":"about:blank","title":"Einsatz abgeschlossen","status":409}"#)
+        }
+
+        await visits.complete(mine, signed: signed(customer: false), for: visit, using: client)
+
+        #expect(server.requests("POST", Self.progressPath).isEmpty)
+        let refused = try #require(visits.documentRejection(for: visit))
+        #expect(refused.message.hasPrefix("Das CRM nimmt den Arbeitsbericht nicht an"))
+        let held = try #require(visits.rejection(for: visit))
+        #expect(held.message == "Der Abschluss wartet: Erst den Arbeitsbericht klären, dann noch einmal abschließen.")
+        // Kein Fehler der Abrechnung.
+        #expect(visits.billingRejection(for: visit) == nil)
+        #expect(visits.signedDocuments(for: visit).first?.state == .rejected)
+        visits.dismissDocumentRejection(for: visit)
+        #expect(visits.documentRejection(for: visit) == nil)
     }
 
     @Test func readsTheOutboxOfAnOlderVersion() throws {
@@ -930,7 +1008,11 @@ struct ReportOutboxTests {
         let billing = BillingFacts(
             workStartedAt: date("2026-12-15T09:00:00Z"), workEndedAt: date("2026-12-15T09:45:00Z"),
             outcome: .success, distanceKm: 12, customItems: [])
-        await visits.complete(billing, for: visit, using: client)
+        let work = SignedWorkReport(
+            id: UUID(), pdf: Data("%PDF".utf8), createdAt: now,
+            technician: Signer(name: "ANNA", signedAt: now), customer: nil,
+            customerAbsentReason: "Kunde nicht anwesend", grossTotalCents: nil)
+        await visits.complete(billing, signed: work, for: visit, using: client)
         #expect(visits.outbox.pending.isEmpty)
         #expect(server.requests("POST", Self.progressPath).isEmpty)
     }
@@ -1369,6 +1451,106 @@ struct MarkingTests {
         let photos = try JSONDecoder().decode([LocalPhoto].self, from: Data(json.utf8))
         #expect(photos.first?.markings == nil)
         #expect(photos.first?.hasPendingMarkings == false)
+    }
+}
+
+struct SignatureFormTests {
+    let now = date("2026-12-15T09:00:00Z")
+    let line: [[Marking.Point]] = [[.init(x: 0.1, y: 0.5), .init(x: 0.9, y: 0.5)]]
+
+    @Test func needsNameAndSignatureOfBoth() throws {
+        var form = SignatureForm(technicianName: " Anna Technikerin ")
+        let empty = form.validated(now: now)
+        #expect(empty == nil)
+        #expect(form.problem == "Bitte den Kunden mit Namen in Druckschrift unterschreiben lassen.")
+
+        form.customerName = "MIA MIETERIN"
+        form.customerStrokes = [[.init(x: 0.5, y: 0.5)]]
+        let dot = form.validated(now: now)
+        #expect(dot == nil)
+        form.customerStrokes = line
+        let withoutTechnician = form.validated(now: now)
+        #expect(withoutTechnician == nil)
+        #expect(form.problem == "Bitte als Techniker mit Namen unterschreiben.")
+
+        form.technicianStrokes = line
+        let result = form.validated(now: now)
+        let signed = try #require(result)
+        #expect(signed.customer == Signer(name: "MIA MIETERIN", signedAt: now))
+        #expect(signed.technician == Signer(name: "Anna Technikerin", signedAt: now))
+        #expect(signed.customerAbsentReason == nil)
+        #expect(form.problem == nil)
+    }
+
+    @Test func withoutTheCustomerOnlyWithAReason() throws {
+        var form = SignatureForm(technicianName: "Anna Technikerin")
+        form.technicianStrokes = line
+        form.customerAbsent = true
+        let missing = form.validated(now: now)
+        #expect(missing == nil)
+        #expect(form.problem == "Bitte angeben, warum der Kunde nicht unterschreibt.")
+        form.absentReason = "Kunde nicht anwesend"
+        let result = form.validated(now: now)
+        let signed = try #require(result)
+        #expect(signed.customer == nil)
+        #expect(signed.customerAbsentReason == "Kunde nicht anwesend")
+    }
+}
+
+@MainActor
+struct WorkReportPDFTests {
+    let now = date("2026-12-15T09:00:00Z")
+
+    private func content(customer: Bool) -> WorkReportContent {
+        let facts = BillingFacts(
+            workStartedAt: date("2026-12-15T07:00:00Z"), workEndedAt: date("2026-12-15T07:45:00Z"),
+            outcome: .success, distanceKm: 12, customItems: [])
+        let period = PricePeriod(
+            validFrom: "2026-01-01", flatRateCents: 18500, includedMinutes: 30, includedKilometers: 20,
+            noSuccessCents: 7500, extraQuarterHourCents: 3450, perKilometerCents: 280, surchargePercent: 70,
+            nightStart: "18:00", nightEnd: "07:00")
+        return WorkReportContent(
+            legalEntity: Visit.LegalEntity(
+                name: "Beispiel Kanalservice e.U.",
+                address: Visit.Address(street: "Testgasse 1", postalCode: "2485", city: "Testdorf", country: "AT"),
+                phone: "+436641234567", email: "office@example.test"),
+            jobNumber: "A-2026-0042",
+            propertyName: "Probeweg 7, 2485 Testdorf",
+            address: "Probeweg 7, 2485 Testdorf",
+            unit: "Stiege 2, Top 5",
+            problem: "Abfluss verstopft",
+            report: ReportFacts(
+                side: .inside, symptoms: "Wasser steht", causes: ["Fett"], causeNote: nil, methods: ["Spirale"],
+                measures: "Leitung gespült", result: .resolved, resultNote: nil),
+            facts: facts,
+            calculation: PriceCalculator.calculate(period, facts, vatPercent: 20),
+            vatPercent: 20,
+            technician: Signer(name: "ANNA TECHNIKERIN", signedAt: now),
+            technicianStrokes: [[.init(x: 0.1, y: 0.5), .init(x: 0.9, y: 0.4)]],
+            customer: customer ? Signer(name: "MIA MIETERIN", signedAt: now) : nil,
+            customerStrokes: customer ? [[.init(x: 0.2, y: 0.6), .init(x: 0.8, y: 0.3)]] : [],
+            customerAbsentReason: customer ? nil : "Kunde nicht anwesend",
+            createdAt: now)
+    }
+
+    @Test func showsReportTimesPricesAndSignatures() throws {
+        let data = WorkReportPDF.render(content(customer: true))
+        #expect(data.prefix(4) == Data("%PDF".utf8))
+        let text = try #require(PDFDocument(data: data)?.string)
+        for expected in [
+            "Arbeitsbericht", "A-2026-0042", "Beispiel Kanalservice e.U.", "Stiege 2, Top 5", "Fett",
+            "Leitung gespült", "Behoben", "08:00–08:45", "Summe brutto", "263,40 €", "MIA MIETERIN",
+            "ANNA TECHNIKERIN", "15.12.2026, 10:00",
+        ] {
+            #expect(text.contains(expected), "\(expected) fehlt")
+        }
+    }
+
+    @Test func namesTheReasonWithoutTheCustomer() throws {
+        let data = WorkReportPDF.render(content(customer: false))
+        let text = try #require(PDFDocument(data: data)?.string)
+        #expect(text.contains("Kunde hat nicht unterschrieben"))
+        #expect(text.contains("Kunde nicht anwesend"))
     }
 }
 

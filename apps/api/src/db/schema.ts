@@ -361,6 +361,7 @@ export interface OutgoingMailTable {
   sent_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   /** Versions of damage reports whose PDF goes along */
   damage_report_ids: ColumnType<string[], string[] | undefined, string[]>;
+  document_ids: ColumnType<string[], string[] | undefined, string[]>;
 }
 
 /** A mail text the admin changed; kinds without a row use the standard text. */
@@ -617,6 +618,24 @@ export interface MediaAssetTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+/** A signed document as the iPhone made it, unchanged (issue #101) */
+export interface SignedDocumentTable {
+  id: string;
+  visit_id: string;
+  kind: string;
+  version: number;
+  sha256: string;
+  size_bytes: number;
+  /** SignedDocumentSignatures from the contract */
+  signatures: ColumnType<unknown, string, never>;
+  gross_total_cents: number | null;
+  /** On the phone */
+  created_at: ColumnType<Date, Date, never>;
+  created_by: string;
+  registered_at: ColumnType<Date, Date | undefined, never>;
+  received_at: Date | null;
+}
+
 /** Markings over a photo, a layer of its own (issue #100) */
 export interface MediaAnnotationTable {
   media_id: string;
@@ -682,6 +701,7 @@ export interface Database {
   report_catalog: ReportCatalogTable;
   media_asset: MediaAssetTable;
   media_annotation: MediaAnnotationTable;
+  signed_document: SignedDocumentTable;
   damage_report: DamageReportTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;

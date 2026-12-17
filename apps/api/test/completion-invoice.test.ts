@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { signedWorkReport } from './helpers/documents.js';
 import { expectMatchesContract } from './helpers/contract.js';
 import { createMigratedDatabase, type TestDatabase } from './helpers/database.js';
 import { addStaff, requestAs } from './helpers/people.js';
@@ -155,6 +156,8 @@ describe('Rechnung beim Abschluss des Einsatzes', () => {
       version: 1,
     });
     expect(reported.statusCode).toBe(200);
+    // Ebenso ohne unterschriebenen Arbeitsbericht.
+    await signedWorkReport(database.db, visit.id);
     return { jobId: job.id, visitId: visit.id };
   }
 

@@ -16,6 +16,7 @@ import { Photos } from './Photos';
 import { Report } from './Report';
 import { Billing } from './Billing';
 import { DamageReports, type DamageReportAccess } from './DamageReports';
+import { WorkReports } from './WorkReports';
 import { progressText, routeText, type Visit, type VisitInput } from '../../visits';
 import {
   QUARTER_TIMES,
@@ -389,6 +390,9 @@ function VisitItem({
       {planned && <Report visit={visit} jobId={jobId} canEdit={canEdit} />}
       {planned && <Photos visit={visit} canRemove={canEdit} />}
       {planned && <Billing visit={visit} jobId={jobId} canEdit={canEdit} />}
+      {planned && damageReports.visible && (
+        <WorkReports visit={visit} jobNumber={damageReports.jobNumber} visible />
+      )}
       {planned && damageReports.visible && (
         <DamageReports visit={visit} jobId={jobId} access={damageReports} />
       )}

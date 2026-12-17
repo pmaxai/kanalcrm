@@ -1047,6 +1047,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unterschriebene Dokumente eines Einsatzes
+         * @description Alle Fassungen, die neueste zuerst; ältere bleiben sichtbar.
+         */
+        get: operations["listVisitDocuments"];
+        put?: never;
+        /**
+         * Unterschriebenes Dokument anmelden
+         * @description Meldet ein auf dem iPhone unterschriebenes PDF mit Prüfsumme und Unterschriften an; die Datei
+         *     folgt mit `PUT /documents/{documentId}/content`. Jede Anmeldung ist eine neue Fassung, die
+         *     Nummer vergibt das CRM. Dieselben Angaben noch einmal ergeben 200, andere 409. 409 auch bei
+         *     abgesagtem Einsatz, storniertem Auftrag und wenn das Dokument nach dem Abschluss entstand.
+         *     Nur Techniker der Besetzung.
+         */
+        post: operations["registerSignedDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{documentId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unterschriebenes PDF
+         * @description Das unveränderte PDF. 404, solange es nicht hochgeladen ist.
+         */
+        get: operations["getSignedDocumentContent"];
+        /**
+         * Unterschriebenes PDF hochladen
+         * @description Das PDF, wie es auf dem iPhone entstand, höchstens 10 MB. Der Server prüft Größe und
+         *     Prüfsumme (SHA-256) gegen die Anmeldung, legt es unverändert ab und setzt einen eigenen
+         *     Zeitstempel. Passt etwas nicht, 422 und nichts wird abgelegt. Ein zweites Hochladen derselben
+         *     Datei ergibt 200 ohne Änderung. Nur Techniker der Besetzung.
+         */
+        put: operations["uploadSignedDocument"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{mediaId}/annotation": {
         parameters: {
             query?: never;
@@ -2330,6 +2385,79 @@ export interface components {
          * @enum {string}
          */
         MediaContentType: "image/jpeg";
+        /**
+         * @description `work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen.
+         * @enum {string}
+         */
+        SignedDocumentKind: "work_report";
+        /** @description Eine Unterschrift auf dem iPhone mit Name in Druckschrift. */
+        Signature: {
+            /** @description Name in Druckschrift. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description Zeitpunkt der Unterschrift laut iPhone.
+             */
+            signedAt: string;
+        };
+        /**
+         * @description Wer unterschrieben hat. Der Techniker immer; der Kunde, sonst steht der Grund in
+         *     `customerAbsentReason`, z. B. „Kunde nicht anwesend“. Genau eines von beiden.
+         */
+        SignedDocumentSignatures: {
+            technician: components["schemas"]["Signature"];
+            customer?: components["schemas"]["Signature"];
+            /** @description Warum der Kunde nicht unterschrieben hat; steht auch im PDF. */
+            customerAbsentReason?: string;
+        };
+        SignedDocumentInput: {
+            /**
+             * Format: uuid
+             * @description Von der App vergeben.
+             */
+            id: string;
+            kind: components["schemas"]["SignedDocumentKind"];
+            /** @description Prüfsumme des PDF, beim Erzeugen am iPhone gebildet, kleingeschrieben. */
+            sha256: string;
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description Wann das PDF entstand, laut iPhone.
+             */
+            createdAt: string;
+            signatures: components["schemas"]["SignedDocumentSignatures"];
+            /** @description Bruttosumme laut Arbeitsbericht in Cent, wie am iPhone gerechnet. */
+            grossTotalCents?: number;
+        };
+        /** @description Ein unterschriebenes Dokument; unveränderlich, eine Korrektur ist eine neue Fassung. */
+        SignedDocument: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            kind: components["schemas"]["SignedDocumentKind"];
+            /** @description Fassung je Einsatz und Art, vom CRM vergeben. */
+            version: number;
+            sha256: string;
+            sizeBytes: number;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: components["schemas"]["TechnicianRef"];
+            signatures: components["schemas"]["SignedDocumentSignatures"];
+            grossTotalCents?: number;
+            /** @description Das PDF liegt im CRM. */
+            uploaded: boolean;
+            /**
+             * Format: date-time
+             * @description Zeitstempel des Servers beim Ablegen (UTC).
+             */
+            receivedAt?: string;
+            /** @description Eine neuere Fassung ersetzt diese. */
+            replaced?: boolean;
+        };
+        SignedDocumentList: {
+            items: components["schemas"]["SignedDocument"][];
+        };
         MediaInput: {
             /**
              * Format: uuid
@@ -2817,7 +2945,7 @@ export interface components {
              *     `reason`).
              * @enum {string}
              */
-            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "damage_report_created" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
+            action: "created" | "updated" | "status_changed" | "visit_planned" | "visit_changed" | "visit_cancelled" | "billing_recorded" | "report_recorded" | "damage_report_created" | "work_report_signed" | "invoice_issued" | "invoice_cancelled" | "invoice_held" | "invoice_discarded" | "invoice_not_issued" | "mail_queued" | "payment_recorded" | "payment_removed" | "dunning_issued" | "dunning_hold_set" | "dunning_hold_lifted" | "insurance_claim_set" | "insurance_claim_removed" | "visit_progress";
             /** @description Bei `updated` die geänderten Felder, z. B. `urgency`. */
             fields?: string[];
             fromStatus?: components["schemas"]["JobStatus"];
@@ -2853,6 +2981,10 @@ export interface components {
             amountCents?: number;
             /** @description Bei `damage_report_created` die Fassung. */
             damageReportVersion?: number;
+            /** @description Bei `work_report_signed` die Fassung. */
+            documentVersion?: number;
+            /** @description Bei `work_report_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`. */
+            customerSigned?: boolean;
             dunningLevel?: components["schemas"]["DunningLevel"];
             /**
              * Format: date
@@ -3130,6 +3262,8 @@ export interface components {
             dunningNoticeId?: string;
             /** @description Fassungen des Schadensberichts, deren PDF angehängt wird. */
             damageReportIds?: string[];
+            /** @description Unterschriebene Dokumente wie der Arbeitsbericht, deren PDF angehängt wird. */
+            documentIds?: string[];
             /** @description Bisherige Versuche. */
             attempts: number;
             /**
@@ -4050,8 +4184,17 @@ export interface components {
             discountPercent?: number;
             vat?: components["schemas"]["InvoiceVat"];
         };
+        /** @description Rechtsträger des Auftrags, für den Kopf des Arbeitsberichts. */
+        MyVisitLegalEntity: {
+            name: string;
+            address: components["schemas"]["Address"];
+            /** @description Telefon (E.164). */
+            phone?: string;
+            email?: string;
+        };
         /** @description Auftrag zum Einsatz, ohne Kunden- und Rechnungsdaten. */
         MyVisitJob: {
+            legalEntity?: components["schemas"]["MyVisitLegalEntity"];
             /**
              * Format: uuid
              * @description Kennung des Auftrags.
@@ -4161,6 +4304,8 @@ export interface components {
         TeamId: string;
         /** @description Kennung einer Fassung des Schadensberichts. */
         DamageReportId: string;
+        /** @description Kennung des unterschriebenen Dokuments, von der App vergeben. */
+        DocumentId: string;
         /** @description Kennung des Fotos, von der App vergeben. */
         MediaId: string;
         /** @description Kennung des Einsatzes. */
@@ -6065,6 +6210,133 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listVisitDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Dokumente. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedDocumentList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    registerSignedDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedDocumentInput"];
+            };
+        };
+        responses: {
+            /** @description Schon mit denselben Angaben angemeldet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedDocument"];
+                };
+            };
+            /** @description Angemeldet; die Datei fehlt noch. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedDocument"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getSignedDocumentContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des unterschriebenen Dokuments, von der App vergeben. */
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadSignedDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des unterschriebenen Dokuments, von der App vergeben. */
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description Abgelegt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedDocument"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     setMediaAnnotation: {

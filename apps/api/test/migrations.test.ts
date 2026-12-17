@@ -47,6 +47,7 @@ describe('database migrations', () => {
       '0030_media_assets',
       '0031_damage_reports',
       '0032_media_annotations',
+      '0033_signed_documents',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

@@ -28,6 +28,8 @@ export interface NewMail {
   dunningNoticeId?: string;
   /** Versions of damage reports whose PDF goes along */
   damageReportIds?: string[];
+  /** Signed documents whose PDF goes along, e.g. the work report */
+  documentIds?: string[];
   appointment?: Appointment;
   /** Not sent from then on, e.g. once the appointment has begun */
   expiresAt?: Date;
@@ -56,6 +58,7 @@ export function toMail(row: Selectable<OutgoingMailTable>): Mail {
     visitId: row.visit_id,
     dunningNoticeId: row.dunning_notice_id,
     damageReportIds: row.damage_report_ids.length > 0 ? row.damage_report_ids : undefined,
+    documentIds: row.document_ids.length > 0 ? row.document_ids : undefined,
     attempts: row.attempts,
     nextAttemptAt: row.status === 'queued' ? row.next_attempt_at.toISOString() : undefined,
     lastError: row.last_error,
@@ -88,6 +91,7 @@ export async function queueMail(
       visit_id: mail.visitId ?? null,
       dunning_notice_id: mail.dunningNoticeId ?? null,
       damage_report_ids: mail.damageReportIds ?? [],
+      document_ids: mail.documentIds ?? [],
       appointment: mail.appointment ? JSON.stringify(mail.appointment) : null,
       expires_at: mail.expiresAt ?? null,
       next_attempt_at: mail.notBefore ?? now,

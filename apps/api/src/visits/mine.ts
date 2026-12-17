@@ -184,6 +184,12 @@ export async function loadMyVisits(
     db,
     rows.map((row) => row.id),
   );
+  // For the head of the work report the app makes on the iPhone.
+  const entities = await db
+    .selectFrom('legal_entity')
+    .select(['id', 'name', 'street', 'postal_code', 'city', 'country', 'phone', 'email'])
+    .where('id', 'in', [...new Set(rows.map((row) => row.legal_entity_id))])
+    .execute();
   const customItemsReviewed = (await loadRules(db)).some(
     (rule) => rule.key === 'custom_items' && rule.enabled,
   );
@@ -254,9 +260,37 @@ export async function loadMyVisits(
         siteContact: row.site_contact_name
           ? present({ name: row.site_contact_name, phone: row.site_contact_phone })
           : undefined,
+        legalEntity: legalEntityOf(entities.find((entity) => entity.id === row.legal_entity_id)),
       }),
     }) as MyVisit;
   });
+}
+
+function legalEntityOf(
+  entity:
+    | {
+        name: string;
+        street: string;
+        postal_code: string;
+        city: string;
+        country: string;
+        phone: string | null;
+        email: string | null;
+      }
+    | undefined,
+): MyVisit['job']['legalEntity'] {
+  if (!entity) return undefined;
+  return present({
+    name: entity.name,
+    address: {
+      street: entity.street,
+      postalCode: entity.postal_code,
+      city: entity.city,
+      country: entity.country,
+    },
+    phone: entity.phone,
+    email: entity.email,
+  }) as MyVisit['job']['legalEntity'];
 }
 
 export function registerMyVisitRoutes(app: FastifyInstance, deps: { db: Kysely<Database> }): void {

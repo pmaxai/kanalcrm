@@ -691,6 +691,20 @@ export function registerJobRoutes(
             visitStart: changes.plannedStart as string,
           };
         }
+        if (row.action === 'visit.work_report_signed') {
+          const signatures = changes.signatures as {
+            customer?: unknown;
+            customerAbsentReason?: string;
+          };
+          return {
+            ...base,
+            action: 'work_report_signed' as const,
+            visitStart: changes.plannedStart as string,
+            documentVersion: changes.version as number,
+            customerSigned: signatures.customer !== undefined,
+            reason: signatures.customerAbsentReason,
+          };
+        }
         if (row.action === 'visit.damage_report_created') {
           return {
             ...base,
