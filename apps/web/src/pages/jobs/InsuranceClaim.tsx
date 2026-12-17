@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { ApiError } from '../../api/errors';
 import { useInsuranceClaim, useInsurers, useMe } from '../../api/queries';
 import { CustomerPicker } from '../../components/CustomerPicker';
-import { TextField } from '../../components/fields';
+import { CheckboxField, TextField } from '../../components/fields';
 import type { InsuranceClaim } from '../../insurers';
 import type { Job } from '../../jobs';
 import { formatDate } from '../../legalEntities';
@@ -24,6 +24,7 @@ function ClaimForm({ job, onDone }: { job: Job; onDone: () => void }) {
   const [policyholder, setPolicyholder] = useState<CustomerRef | undefined>(
     claim?.policyholder ?? job.client,
   );
+  const [directSettlement, setDirectSettlement] = useState(claim?.directSettlement ?? false);
   const set = (key: keyof typeof values) => (value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   const errors =
@@ -50,8 +51,9 @@ function ClaimForm({ job, onDone }: { job: Job; onDone: () => void }) {
           claimNumber: text(values.claimNumber),
           damageDate: text(values.damageDate),
           policyholderId: policyholder?.id ?? '',
+          directSettlement,
         }).filter(([, value]) => value !== undefined),
-      ) as { insurerId: string; policyholderId: string },
+      ) as { insurerId: string; policyholderId: string; directSettlement: boolean },
       { onSuccess: onDone },
     );
   }
@@ -111,6 +113,11 @@ function ClaimForm({ job, onDone }: { job: Job; onDone: () => void }) {
         onChange={setPolicyholder}
         error={errors['/policyholderId']}
       />
+      <CheckboxField
+        label="Direktabwicklung gewünscht: Der Kunde unterschreibt vor Ort die Abtretungserklärung"
+        checked={directSettlement}
+        onChange={setDirectSettlement}
+      />
       <div className="form-actions">
         <button type="submit" className="button-primary" disabled={save.isPending}>
           Versicherungsfall speichern
@@ -138,6 +145,8 @@ function ClaimDetails({ claim }: { claim: InsuranceClaim }) {
       <dd>
         <Link to={`/kunden/${claim.policyholder.id}`}>{formatCustomerRef(claim.policyholder)}</Link>
       </dd>
+      <dt>Direktabwicklung</dt>
+      <dd>{claim.directSettlement ? 'gewünscht, mit Abtretungserklärung' : 'nein'}</dd>
     </dl>
   );
 }

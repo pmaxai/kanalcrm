@@ -813,3 +813,8 @@ h2 {
 svg.photo {
   margin-top: 0.5rem;
 }
+
+/* Texte mit Absätzen, wie eingegeben. */
+.pre-wrap {
+  white-space: pre-wrap;
+}

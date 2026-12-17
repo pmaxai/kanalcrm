@@ -48,9 +48,12 @@ private enum VisitFixtures {
         return fields
     }
 
-    static func list(_ visits: [[String: Any]], catalog: [String: Any]? = nil) -> String {
+    static func list(
+        _ visits: [[String: Any]], catalog: [String: Any]? = nil, legalTexts: [[String: Any]]? = nil
+    ) -> String {
         var body: [String: Any] = ["items": visits]
         if let catalog { body["reportCatalog"] = catalog }
+        if let legalTexts { body["legalTexts"] = legalTexts }
         let data = try! JSONSerialization.data(withJSONObject: body)
         return String(decoding: data, as: UTF8.self)
     }
@@ -540,9 +543,9 @@ struct BillingOutboxTests {
     }
 
     /// Antwort des CRM auf Anmelden und Hochladen des Arbeitsberichts.
-    private static func signedDocument(_ id: UUID, uploaded: Bool) -> String {
+    private static func signedDocument(_ id: UUID, uploaded: Bool, kind: String = "work_report") -> String {
         json([
-            "id": id.uuidString.lowercased(), "visitId": visitId, "kind": "work_report", "version": 1,
+            "id": id.uuidString.lowercased(), "visitId": visitId, "kind": kind, "version": 1,
             "sha256": String(repeating: "a", count: 64), "sizeBytes": 23,
             "createdAt": "2026-12-15T09:00:00.000Z",
             "createdBy": ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"],
@@ -557,7 +560,15 @@ struct BillingOutboxTests {
 
     /// Ein Einsatz mit Preisen, vor Ort seit 10:00; auf Wunsch mit Abrechnung im CRM.
     /// Mit Bericht im CRM: Abschließen geht nur mit Bericht; hier geht es um die Abrechnung.
-    private static func myVisit(billing: [String: Any]? = nil) -> String {
+    /// Ein freigegebener Auftrag mit Preisinfo, erfunden.
+    static var orderText: [String: Any] {
+        [
+            "kind": "order", "version": 2, "title": "Auftrag mit Preisinfo", "body": "Beispieltext.",
+            "confirmations": ["Ich wünsche den sofortigen Beginn der Arbeiten."],
+        ]
+    }
+
+    private static func myVisit(billing: [String: Any]? = nil, order: Bool = false) -> String {
         var extra: [String: Any] = [
             "report": VisitFixtures.report(),
             "prices": ["priceListName": "Website", "period": period, "vat": ["status": "small_business", "ratePercent": 0]],
@@ -571,10 +582,13 @@ struct BillingOutboxTests {
             "customItemsReviewed": true,
         ]
         if let billing { extra["billing"] = billing }
-        return VisitFixtures.list([
-            VisitFixtures.visit(
-                id: visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z", extra: extra)
-        ])
+        if order { extra["requiredDocuments"] = ["work_report", "order"] }
+        return VisitFixtures.list(
+            [
+                VisitFixtures.visit(
+                    id: visitId, start: "2026-12-15T09:00:00.000Z", end: "2026-12-15T10:30:00.000Z", extra: extra)
+            ], legalTexts: order ? [orderText] : nil
+        )
     }
 
     /// `GET`/`PUT /api/visits/{id}/billing`: nichts erfasst oder die erfassten Fakten.
@@ -597,8 +611,8 @@ struct BillingOutboxTests {
         return json(billing)
     }
 
-    private func loaded(billing: [String: Any]? = nil) async throws -> (VisitsModel, Visit) {
-        let list = Self.myVisit(billing: billing)
+    private func loaded(billing: [String: Any]? = nil, order: Bool = false) async throws -> (VisitsModel, Visit) {
+        let list = Self.myVisit(billing: billing, order: order)
         server.on("GET", "/api/my-visits") { _ in (200, list) }
         let visits = model()
         await visits.refresh(using: client)
@@ -820,6 +834,42 @@ struct BillingOutboxTests {
         #expect(held.message.hasPrefix("Der Abschluss wartet"))
         #expect(!visits.canComplete(visit))
         #expect(visits.nextSteps(for: visit) == [.completed])
+    }
+
+    @Test func theOrderComesBeforeTheCompletion() async throws {
+        let (visits, visit) = try await loaded(order: true)
+        #expect(visits.beforeWork(for: visit) == [.order])
+        #expect(visits.missingDocuments(for: visit) == [.order])
+        #expect(visits.legalText(.order)?.version == 2)
+
+        // Ohne Auftrag geht kein Abschluss hinaus.
+        await visits.complete(mine, signed: signed(), for: visit, using: client)
+        #expect(server.requests("POST", Self.progressPath).isEmpty)
+        #expect(visits.outbox.pending.isEmpty)
+
+        let documentsPath = "/api/visits/\(Self.visitId)/documents"
+        var order = signed()
+        order.kind = .order
+        order.legalTextVersion = 2
+        order.confirmations = ["Ich wünsche den sofortigen Beginn der Arbeiten."]
+        order.grossTotalCents = nil
+        let contentPath = "/api/documents/\(order.id.uuidString.lowercased())/content"
+        let registered = Self.signedDocument(order.id, uploaded: false, kind: "order")
+        let stored = Self.signedDocument(order.id, uploaded: true, kind: "order")
+        server.on("POST", documentsPath) { _ in (201, registered) }
+        server.on("PUT", contentPath) { _ in (200, stored) }
+
+        await visits.sign(order, for: visit, using: client)
+
+        let register = body(try #require(server.requests("POST", documentsPath).first))
+        #expect(register["kind"] as? String == "order")
+        #expect(register["legalTextVersion"] as? Int == 2)
+        #expect(register["confirmations"] as? [String] == ["Ich wünsche den sofortigen Beginn der Arbeiten."])
+        #expect(!register.keys.contains("grossTotalCents"))
+        #expect(visits.missingDocuments(for: visit).isEmpty)
+        #expect(visits.signedDocuments(for: visit, kind: .order).first?.state == .uploaded)
+        // Der Arbeitsbericht ist davon getrennt.
+        #expect(visits.signedDocuments(for: visit).isEmpty)
     }
 
     @Test func aRefusedWorkReportHoldsBackTheCompletion() async throws {
@@ -1541,6 +1591,31 @@ struct WorkReportPDFTests {
             "Arbeitsbericht", "A-2026-0042", "Beispiel Kanalservice e.U.", "Stiege 2, Top 5", "Fett",
             "Leitung gespült", "Behoben", "08:00–08:45", "Summe brutto", "263,40 €", "MIA MIETERIN",
             "ANNA TECHNIKERIN", "15.12.2026, 10:00",
+        ] {
+            #expect(text.contains(expected), "\(expected) fehlt")
+        }
+    }
+
+    @Test func showsTheTextPricesConfirmationsAndSignatures() throws {
+        let period = PricePeriod(
+            validFrom: "2026-01-01", flatRateCents: 18500, includedMinutes: 30, includedKilometers: 20,
+            noSuccessCents: 7500, extraQuarterHourCents: 3450, perKilometerCents: 280, surchargePercent: 70,
+            nightStart: "18:00", nightEnd: "07:00")
+        let content = LegalTextContent(
+            legalEntity: nil, jobNumber: "A-2026-0042", place: "Probeweg 7, 2485 Testdorf",
+            text: LegalText(
+                kind: .order, version: 3, title: "Auftrag mit Preisinfo", body: "Erster Absatz.\n\nZweiter Absatz.",
+                confirmations: ["Sofortiger Beginn gewünscht."]),
+            prices: VisitPrices(priceListName: "Website", period: period, discountPercent: nil, vatPercent: 20),
+            technician: Signer(name: "ANNA TECHNIKERIN", signedAt: now), technicianStrokes: [],
+            customer: Signer(name: "MIA MIETERIN", signedAt: now), customerStrokes: [],
+            customerAbsentReason: nil, createdAt: now)
+        let data = WorkReportPDF.render(content)
+        let text = try #require(PDFDocument(data: data)?.string)
+        for expected in [
+            "Auftrag mit Preisinfo", "A-2026-0042", "Erster Absatz.", "Zweiter Absatz.", "Preise (Website)",
+            "185,00 €", "zuzüglich 20 % Umsatzsteuer", "Sofortiger Beginn gewünscht.", "MIA MIETERIN",
+            "Text in der Fassung 3.",
         ] {
             #expect(text.contains(expected), "\(expected) fehlt")
         }

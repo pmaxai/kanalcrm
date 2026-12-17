@@ -33,6 +33,7 @@ import * as m0030 from './migrations/0030_media_assets.js';
 import * as m0031 from './migrations/0031_damage_reports.js';
 import * as m0032 from './migrations/0032_media_annotations.js';
 import * as m0033 from './migrations/0033_signed_documents.js';
+import * as m0034 from './migrations/0034_legal_texts.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -72,6 +73,7 @@ const migrations: Record<string, Migration> = {
   '0031_damage_reports': m0031,
   '0032_media_annotations': m0032,
   '0033_signed_documents': m0033,
+  '0034_legal_texts': m0034,
 };
 
 const provider: MigrationProvider = {

@@ -691,14 +691,19 @@ export function registerJobRoutes(
             visitStart: changes.plannedStart as string,
           };
         }
-        if (row.action === 'visit.work_report_signed') {
+        const signedKinds = {
+          'visit.work_report_signed': 'work_report_signed',
+          'visit.order_signed': 'order_signed',
+          'visit.assignment_signed': 'assignment_signed',
+        } as const;
+        if (row.action in signedKinds) {
           const signatures = changes.signatures as {
             customer?: unknown;
             customerAbsentReason?: string;
           };
           return {
             ...base,
-            action: 'work_report_signed' as const,
+            action: signedKinds[row.action as keyof typeof signedKinds],
             visitStart: changes.plannedStart as string,
             documentVersion: changes.version as number,
             customerSigned: signatures.customer !== undefined,

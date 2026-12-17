@@ -291,6 +291,7 @@ export interface InsuranceClaimTable {
   /** "YYYY-MM-DD" */
   damage_date: string | null;
   policyholder_id: string;
+  direct_settlement: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -618,6 +619,19 @@ export interface MediaAssetTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+/** A version of the text for order or assignment (issue #109) */
+export interface LegalTextTable {
+  kind: string;
+  version: number;
+  title: string;
+  body: string;
+  confirmations: ColumnType<unknown, string, never>;
+  created_at: ColumnType<Date, Date | undefined, never>;
+  created_by: string;
+  released_at: Date | null;
+  released_by: string | null;
+}
+
 /** A signed document as the iPhone made it, unchanged (issue #101) */
 export interface SignedDocumentTable {
   id: string;
@@ -629,6 +643,10 @@ export interface SignedDocumentTable {
   /** SignedDocumentSignatures from the contract */
   signatures: ColumnType<unknown, string, never>;
   gross_total_cents: number | null;
+  /** For order and assignment: the released text version signed */
+  legal_text_version: number | null;
+  /** Confirmations ticked, as text */
+  confirmations: ColumnType<unknown, string | undefined, never>;
   /** On the phone */
   created_at: ColumnType<Date, Date, never>;
   created_by: string;
@@ -702,6 +720,7 @@ export interface Database {
   media_asset: MediaAssetTable;
   media_annotation: MediaAnnotationTable;
   signed_document: SignedDocumentTable;
+  legal_text: LegalTextTable;
   damage_report: DamageReportTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;

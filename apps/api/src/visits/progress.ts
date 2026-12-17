@@ -1,4 +1,4 @@
-import { workReportSigned } from '../signed-documents/routes.js';
+import { DOCUMENT_LABELS, missingDocuments } from '../signed-documents/routes.js';
 import { reportRecorded } from '../reports/routes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
@@ -152,13 +152,16 @@ export function registerVisitProgressRoutes(
               'Vor dem Abschluss bitte die Abrechnung erfassen: Ergebnis, Arbeitszeit und Kilometer.',
           };
         }
-        // And the signed work report, with the customer's signature or a reason (PO, 17.12.2026).
-        if (input.step === 'completed' && !(await workReportSigned(trx, visit.id))) {
+        // And what the customer signs, or a reason why not (PO decisions, 17.12.2026).
+        const missing =
+          input.step === 'completed' ? await missingDocuments(trx, visit.id, input.at) : [];
+        if (missing.length > 0) {
+          const [first] = missing;
+          const names = missing.map((kind) => DOCUMENT_LABELS[kind]);
           return {
             kind: 'conflict',
-            title: 'Arbeitsbericht fehlt',
-            detail:
-              'Vor dem Abschluss bitte den Arbeitsbericht unterschreiben lassen, oder den Grund angeben, warum der Kunde nicht unterschreibt.',
+            title: first === 'work_report' ? 'Arbeitsbericht fehlt' : `${names[0]} fehlt`,
+            detail: `Vor dem Abschluss bitte unterschreiben lassen: ${names.join(', ')}. Unterschreibt der Kunde nicht, braucht es einen Grund.`,
           };
         }
 

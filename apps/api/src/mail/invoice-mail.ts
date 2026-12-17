@@ -1,5 +1,5 @@
 import { latestDamageReport, visitsOfInvoice } from '../damage-reports/versions.js';
-import { latestWorkReports } from '../signed-documents/routes.js';
+import { latestSignedDocuments } from '../signed-documents/routes.js';
 import { sql, type Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import type { MailSettings } from '../config.js';
@@ -116,8 +116,8 @@ export async function queueInvoiceMail(
       const report = await latestDamageReport(trx, visitId);
       if (report) damageReportIds.push(report.id);
     }
-    // And the signed work report of each visit (PO decision, 17.12.2026).
-    documentIds = await latestWorkReports(trx, visitIds);
+    // And the signed documents of each visit: order, assignment, work report (PO, 17.12.2026).
+    documentIds = await latestSignedDocuments(trx, visitIds);
   }
   return queueMail(
     trx,

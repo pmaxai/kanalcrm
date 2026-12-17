@@ -1,5 +1,53 @@
 import Foundation
 
+import KanalAPI
+
+/// Was der Kunde unterschreibt: den Arbeitsbericht, den Auftrag mit Preisinfo und bei
+/// Direktabwicklung die Abtretungserklärung.
+enum DocumentKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case workReport = "work_report"
+    case order
+    case assignment
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .workReport: "Arbeitsbericht"
+        case .order: "Auftrag mit Preisinfo"
+        case .assignment: "Abtretungserklärung"
+        }
+    }
+
+    /// „den Arbeitsbericht“, „den Auftrag“, „die Abtretungserklärung“
+    var accusative: String {
+        switch self {
+        case .workReport: "den Arbeitsbericht"
+        case .order: "den Auftrag"
+        case .assignment: "die Abtretungserklärung"
+        }
+    }
+}
+
+/// Ein vom Admin freigegebener Text für Auftrag oder Abtretung, wie ihn die App ohne Netz zeigt.
+struct LegalText: Codable, Hashable, Sendable {
+    var kind: DocumentKind
+    var version: Int
+    var title: String
+    var body: String
+    /// Sätze, die der Kunde ankreuzen muss, bevor er unterschreibt.
+    var confirmations: [String]
+}
+
+extension LegalText {
+    init?(_ text: Components.Schemas.MyLegalText) {
+        guard let kind = DocumentKind(rawValue: text.kind.rawValue) else { return nil }
+        self.init(
+            kind: kind, version: text.version, title: text.title, body: text.body,
+            confirmations: text.confirmations)
+    }
+}
+
 /// Wer unterschrieben hat: Name in Druckschrift und Zeitpunkt laut iPhone.
 struct Signer: Codable, Hashable, Sendable {
     var name: String
@@ -22,6 +70,8 @@ struct LocalDocument: Codable, Hashable, Identifiable, Sendable {
 
     var id: UUID
     var visitId: String
+    /// Ältere Ablagen kennen nur den Arbeitsbericht.
+    var kind: DocumentKind?
     var createdAt: Date
     /// SHA-256 des PDF, kleingeschrieben, beim Erzeugen gebildet.
     var sha256: String
@@ -32,11 +82,18 @@ struct LocalDocument: Codable, Hashable, Identifiable, Sendable {
     var customerAbsentReason: String?
     /// Bruttosumme laut Arbeitsbericht in Cent; fehlt ohne Preise.
     var grossTotalCents: Int?
+    /// Bei Auftrag und Abtretung die Fassung des Textes und die angekreuzten Bestätigungen.
+    var legalTextVersion: Int?
+    var confirmations: [String]?
     var state: State
     var message: String?
+
+    var documentKind: DocumentKind {
+        kind ?? .workReport
+    }
 }
 
-/// Ein frisch unterschriebener Arbeitsbericht, bevor er in die Ablage kommt.
+/// Ein frisch unterschriebenes Dokument, bevor es in die Ablage kommt.
 struct SignedWorkReport: Sendable {
     var id: UUID
     var pdf: Data
@@ -45,6 +102,9 @@ struct SignedWorkReport: Sendable {
     var customer: Signer?
     var customerAbsentReason: String?
     var grossTotalCents: Int?
+    var kind: DocumentKind = .workReport
+    var legalTextVersion: Int? = nil
+    var confirmations: [String] = []
 }
 
 /// Wo die App unterschriebene Dokumente und ihre PDFs ablegt.

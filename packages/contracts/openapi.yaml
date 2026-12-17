@@ -53,6 +53,8 @@ tags:
     description: Schadensberichte mit ihren Fassungen
   - name: documents
     description: Unterschriebene Dokumente wie der Arbeitsbericht, unveränderlich in Fassungen
+  - name: legal-texts
+    description: Texte für Auftrag mit Preisinfo und Abtretungserklärung, vom Admin gepflegt und freigegeben
   - name: teams
     description: Techniker und Teams als Vorlage für die Besetzung
 paths:
@@ -2008,6 +2010,89 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+  /legal-texts:
+    get:
+      tags:
+        - legal-texts
+      operationId: listLegalTexts
+      summary: Texte für Auftrag und Abtretung
+      description: Alle Fassungen je Art, die neueste zuerst, mit Freigabe.
+      x-roles:
+        - admin
+      responses:
+        '200':
+          description: Die Texte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalTextList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /legal-texts/{kind}:
+    post:
+      tags:
+        - legal-texts
+      operationId: createLegalText
+      summary: Neue Fassung eines Textes
+      description: |
+        Legt eine neue Fassung an, noch nicht freigegeben; frühere Fassungen bleiben unverändert.
+        Die App fragt erst nach der Unterschrift, wenn eine Fassung freigegeben ist.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalTextKind'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalTextInput'
+      responses:
+        '201':
+          description: Angelegt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalText'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /legal-texts/{kind}/{version}/release:
+    post:
+      tags:
+        - legal-texts
+      operationId: releaseLegalText
+      summary: Fassung freigeben
+      description: |
+        Gibt eine Fassung frei; ab dann gilt sie für jeden Einsatz, bei dem der Techniker danach vor
+        Ort ankommt. Die neueste freigegebene Fassung gilt. 409, wenn sie schon freigegeben ist.
+      x-roles:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/LegalTextKind'
+        - $ref: '#/components/parameters/LegalTextVersion'
+      responses:
+        '200':
+          description: Freigegeben.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalText'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /visits/{visitId}/media:
     get:
       tags:
@@ -3502,6 +3587,21 @@ components:
       schema:
         type: string
         format: uuid
+    LegalTextKind:
+      name: kind
+      in: path
+      required: true
+      description: Art des Textes.
+      schema:
+        $ref: '#/components/schemas/LegalTextKind'
+    LegalTextVersion:
+      name: version
+      in: path
+      required: true
+      description: Fassung des Textes.
+      schema:
+        type: integer
+        minimum: 1
     DocumentId:
       name: documentId
       in: path
@@ -4735,8 +4835,113 @@ components:
       description: Dateiformat des Originals.
     SignedDocumentKind:
       type: string
-      enum: [work_report]
-      description: '`work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen.'
+      enum: [work_report, order, assignment]
+      description: |
+        `work_report` Arbeitsbericht mit Bericht, Zeiten und Positionen mit Preisen, `order` Auftrag
+        mit Preisinfo, `assignment` Abtretungserklärung.
+    LegalTextKind:
+      type: string
+      enum: [order, assignment]
+      description: '`order` Auftrag mit Preisinfo, `assignment` Abtretungserklärung.'
+    LegalTextInput:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - body
+        - confirmations
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: Der Text; Absätze durch Leerzeilen getrennt.
+        confirmations:
+          type: array
+          maxItems: 10
+          description: Sätze, die der Kunde ankreuzen muss, bevor er unterschreibt.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+    LegalText:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - version
+        - title
+        - body
+        - confirmations
+        - createdAt
+        - createdBy
+      properties:
+        kind:
+          $ref: '#/components/schemas/LegalTextKind'
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        body:
+          type: string
+        confirmations:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: Name, sonst Benutzername.
+        releasedAt:
+          type: string
+          format: date-time
+          description: Freigegeben; fehlt bei Entwürfen.
+        releasedBy:
+          type: string
+        current:
+          type: boolean
+          description: Die neueste freigegebene Fassung; sie gilt.
+    LegalTextList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LegalText'
+    MyLegalText:
+      type: object
+      additionalProperties: false
+      description: Ein freigegebener Text, wie die App ihn ohne Netz zum Unterschreiben zeigt.
+      required:
+        - kind
+        - version
+        - title
+        - body
+        - confirmations
+      properties:
+        kind:
+          $ref: '#/components/schemas/LegalTextKind'
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        body:
+          type: string
+        confirmations:
+          type: array
+          items:
+            type: string
     Signature:
       type: object
       additionalProperties: false
@@ -4806,6 +5011,19 @@ components:
         grossTotalCents:
           type: integer
           description: Bruttosumme laut Arbeitsbericht in Cent, wie am iPhone gerechnet.
+        legalTextVersion:
+          type: integer
+          minimum: 1
+          description: Bei `order` und `assignment` die freigegebene Fassung des Textes, die unterschrieben wurde.
+        confirmations:
+          type: array
+          maxItems: 10
+          description: |
+            Bei `order` und `assignment` die angekreuzten Bestätigungen, genau die der Fassung; leer,
+            wenn der Kunde nicht unterschreibt.
+          items:
+            type: string
+            maxLength: 500
     SignedDocument:
       type: object
       additionalProperties: false
@@ -4847,6 +5065,12 @@ components:
           $ref: '#/components/schemas/SignedDocumentSignatures'
         grossTotalCents:
           type: integer
+        legalTextVersion:
+          type: integer
+        confirmations:
+          type: array
+          items:
+            type: string
         uploaded:
           type: boolean
           description: Das PDF liegt im CRM.
@@ -5787,6 +6011,8 @@ components:
             - report_recorded
             - damage_report_created
             - work_report_signed
+            - order_signed
+            - assignment_signed
             - invoice_issued
             - invoice_cancelled
             - invoice_held
@@ -5852,10 +6078,10 @@ components:
         documentVersion:
           type: integer
           minimum: 1
-          description: Bei `work_report_signed` die Fassung.
+          description: Bei `work_report_signed`, `order_signed` und `assignment_signed` die Fassung.
         customerSigned:
           type: boolean
-          description: Bei `work_report_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`.
+          description: Bei `work_report_signed`, `order_signed` und `assignment_signed`, ob der Kunde unterschrieben hat; sonst steht der Grund in `reason`.
         dunningLevel:
           $ref: '#/components/schemas/DunningLevel'
         holdUntil:
@@ -7258,6 +7484,9 @@ components:
           type: string
           format: uuid
           description: Versicherungsnehmer, ein Kunde aus der Kartei.
+        directSettlement:
+          type: boolean
+          description: Der Kunde wünscht Direktabwicklung; vor Ort unterschreibt er die Abtretungserklärung.
     InsuranceClaim:
       type: object
       additionalProperties: false
@@ -7287,6 +7516,9 @@ components:
           $ref: '#/components/schemas/LocalDate'
         policyholder:
           $ref: '#/components/schemas/CustomerRef'
+        directSettlement:
+          type: boolean
+          description: Direktabwicklung gewünscht; fehlt sonst.
         updatedAt:
           type: string
           format: date-time
@@ -7971,6 +8203,11 @@ components:
             $ref: '#/components/schemas/MyVisit'
         reportCatalog:
           $ref: '#/components/schemas/ReportCatalog'
+        legalTexts:
+          type: array
+          description: Die geltenden freigegebenen Texte für Auftrag und Abtretung, zum Unterschreiben ohne Netz.
+          items:
+            $ref: '#/components/schemas/MyLegalText'
     MyVisit:
       type: object
       description: |
@@ -8022,6 +8259,14 @@ components:
           $ref: '#/components/schemas/MyVisitBilling'
         report:
           $ref: '#/components/schemas/VisitReport'
+        requiredDocuments:
+          type: array
+          description: |
+            Was der Kunde für diesen Einsatz unterschreibt, bevor er abschließt: immer `work_report`,
+            dazu `order`, wenn ein Text freigegeben war, als der Techniker vor Ort ankam (sonst jetzt),
+            und `assignment` ebenso, wenn Direktabwicklung gewünscht ist.
+          items:
+            $ref: '#/components/schemas/SignedDocumentKind'
         media:
           type: array
           description: Fotos des Einsatzes laut CRM, auch die anderer Techniker; ohne entfernte.
