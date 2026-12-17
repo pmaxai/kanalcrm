@@ -59,6 +59,19 @@ async function claim(db: Kysely<Database>, now: Date): Promise<Row | undefined> 
             w.and([w('status', '=', 'sending'), w('locked_until', '<=', now)]),
           ]),
         )
+        // A mail with a share link waits until the worker has copied the videos (ADR 0026).
+        .where((w) =>
+          w.or([
+            w('video_share_id', 'is', null),
+            w.exists(
+              w
+                .selectFrom('video_share as s')
+                .select('s.id')
+                .whereRef('s.id', '=', 'outgoing_mail.video_share_id')
+                .where('s.status', '=', 'ready'),
+            ),
+          ]),
+        )
         .orderBy('next_attempt_at')
         .orderBy('created_at')
         .limit(1)

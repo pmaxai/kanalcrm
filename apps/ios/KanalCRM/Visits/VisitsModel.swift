@@ -10,6 +10,8 @@ struct VisitSnapshot: Codable, Equatable, Sendable {
     var reportCatalog: ReportCatalog?
     /// Freigegebene Texte für Auftrag und Abtretung; fehlen bei älteren Ablagen und Servern.
     var legalTexts: [LegalText]?
+    /// Vorausgewählte Gültigkeit von Freigabelinks, etwa „P30D“; fehlt ohne Objektspeicher.
+    var videoShareDefault: String?
 }
 
 /// Ablage des letzten Abrufs, damit die App ohne Netz weiß, wann wer wo sein muss.
@@ -156,7 +158,8 @@ final class VisitsModel {
                 let catalog = body.reportCatalog.map { ReportCatalog($0) } ?? snapshot?.reportCatalog
                 let texts = body.legalTexts.map { $0.compactMap { LegalText($0) } } ?? snapshot?.legalTexts
                 let fresh = VisitSnapshot(
-                    fetchedAt: now(), visits: visits, reportCatalog: catalog, legalTexts: texts)
+                    fetchedAt: now(), visits: visits, reportCatalog: catalog, legalTexts: texts,
+                    videoShareDefault: body.videoShareDefault?.rawValue)
                 snapshot = fresh
                 problem = nil
                 try? cache.save(fresh)

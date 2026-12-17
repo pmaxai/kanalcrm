@@ -5,6 +5,7 @@ import { isoToVienna } from '../../viennaTime';
 import { formatDate } from '../../legalEntities';
 import { MarkingShapes } from '../../markings';
 import { MEDIA_PHASE_LABELS, type MediaAsset, type MediaPhase, type Visit } from '../../visits';
+import type { VideoShareAccess } from './VideoShares';
 import { Videos } from './Videos';
 
 const PHASES = Object.keys(MEDIA_PHASE_LABELS) as MediaPhase[];
@@ -117,7 +118,15 @@ export function RemoveMedia({ media, visitId }: { media: MediaAsset; visitId: st
  * Fotos eines Einsatzes, vorher und nachher, mit Aufnahmezeit laut iPhone und Prüfsumme; darunter
  * die Videos der Kanalkamera.
  */
-export function Photos({ visit, canRemove }: { visit: Visit; canRemove: boolean }) {
+export function Photos({
+  visit,
+  canRemove,
+  sharing,
+}: {
+  visit: Visit;
+  canRemove: boolean;
+  sharing: VideoShareAccess;
+}) {
   const media = useVisitMedia(visit.id);
   const headingId = useId();
 
@@ -153,7 +162,7 @@ export function Photos({ visit, canRemove }: { visit: Visit; canRemove: boolean 
           </section>
         ))}
       </section>
-      <Videos items={videos} visitId={visit.id} canRemove={canRemove} />
+      <Videos items={videos} visitId={visit.id} canRemove={canRemove} sharing={sharing} />
     </>
   );
 }

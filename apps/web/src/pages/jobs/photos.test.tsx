@@ -262,3 +262,111 @@ describe('Videos der Kanalkamera am Einsatz', () => {
     expect(within(section).getByRole('button', { name: 'Video entfernen' })).toBeTruthy();
   });
 });
+
+describe('Freigabelinks für Videos', () => {
+  const clip = photo('9c3a0000-0000-4000-8000-0000000007c1', {
+    kind: 'video',
+    contentType: 'video/mp4',
+    source: 'sewer_camera',
+    sizeBytes: 412_345_678,
+    capturedAt: '2026-12-14T09:50:00Z',
+    recordedAt: '2026-12-14T07:20:00Z',
+    durationSeconds: 754,
+  });
+  const share = {
+    id: '9c3a0000-0000-4000-8000-0000000008a1',
+    visitId: visit.id,
+    url: `https://sos.example.test/kanalmax-freigaben/s/${'A'.repeat(43)}`,
+    mediaIds: [clip.id],
+    validity: 'P30D' as const,
+    expiresAt: '2027-01-13T23:00:00Z',
+    status: 'ready' as const,
+    createdAt: '2026-12-14T10:00:00Z',
+    createdBy: anna,
+    mails: [
+      {
+        recipient: 'mia@example.test',
+        status: 'sent' as const,
+        createdAt: '2026-12-14T10:00:00Z',
+        sentAt: '2026-12-14T10:02:00Z',
+      },
+    ],
+  };
+  const routes = {
+    [`GET /visits/${visit.id}/media`]: () => json({ items: [clip] }),
+    'GET /video-share-settings': () => json({ defaultValidity: 'P30D', enabled: true }),
+    [`GET /visits/${visit.id}/video-shares`]: () => json({ items: [share] }),
+  };
+
+  it('zeigt Links mit Gültigkeit und Mails, kopiert und widerruft sie', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { requests } = api(['dispatcher'], {
+      ...routes,
+      [`POST /video-shares/${share.id}/revoke`]: () => json({ ...share, status: 'revoked' }),
+    });
+    renderApp(`/auftraege/${job.id}`);
+
+    const section = await screen.findByRole('region', { name: 'Freigabelinks' });
+    expect(await within(section).findByText('Link geht')).toBeTruthy();
+    expect(within(section).getByText(/1 Video · gültig bis 13\.01\.2027 · erzeugt/)).toBeTruthy();
+    expect(
+      within(section).getByText('mia@example.test: Gesendet am 14.12.2026, 11:02'),
+    ).toBeTruthy();
+    await userEvent.click(within(section).getByRole('button', { name: 'Link kopieren' }));
+    expect(writeText).toHaveBeenCalledWith(share.url);
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Widerrufen' }));
+    await waitFor(() =>
+      expect(
+        requests().some(
+          (request) =>
+            request.method === 'POST' && request.url.endsWith(`/video-shares/${share.id}/revoke`),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('erzeugt einen Link für ausgewählte Videos mit Gültigkeit und Empfänger', async () => {
+    const { requests } = api(['accounting'], {
+      ...routes,
+      [`GET /visits/${visit.id}/video-shares`]: () => json({ items: [] }),
+      [`POST /visits/${visit.id}/video-shares`]: () => json({ ...share, status: 'preparing' }, 201),
+    });
+    renderApp(`/auftraege/${job.id}`);
+
+    const section = await screen.findByRole('region', { name: 'Freigabelinks' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Freigabelink erzeugen' }));
+    const form = within(section).getByRole('form', { name: 'Freigabelink erzeugen' });
+    const submit = within(form).getByRole('button', { name: 'Link erzeugen' });
+    expect(submit).toHaveProperty('disabled', true);
+    expect(within(form).getByLabelText('Gültig für')).toHaveProperty('value', 'P30D');
+    await userEvent.click(
+      within(form).getByLabelText('Vorher 1 · 12:34 · aufgenommen 14.12.2026, 08:20'),
+    );
+    await userEvent.selectOptions(within(form).getByLabelText('Gültig für'), '6 Monate');
+    await userEvent.click(within(form).getByLabelText('An eine andere Adresse'));
+    await userEvent.type(within(form).getByLabelText(/E-Mail-Adresse/), 'gutachter@example.test');
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(requests().some((r) => r.method === 'POST')).toBe(true));
+    expect(
+      await requests()
+        .find((r) => r.method === 'POST')
+        ?.json(),
+    ).toEqual({
+      mediaIds: [clip.id],
+      validity: 'P6M',
+      recipient: { kind: 'other', email: 'gutachter@example.test' },
+    });
+  });
+
+  it('zeigt der Geschäftsführung Links ohne Knöpfe und ohne Objektspeicher gar nichts', async () => {
+    api(['management'], routes);
+    renderApp(`/auftraege/${job.id}`);
+    const section = await screen.findByRole('region', { name: 'Freigabelinks' });
+    expect(await within(section).findByText(/Link geht/)).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: 'Widerrufen' })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Freigabelink erzeugen' })).toBeNull();
+  });
+});

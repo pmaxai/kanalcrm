@@ -10,6 +10,9 @@ import type {
   VisitBillingInput,
   VisitInput,
   VisitReportInput,
+  VideoShareInput,
+  VideoShareRecipient,
+  VideoShareValidity,
 } from '../visits';
 import type { ExportSettings } from '../accountingExport';
 import type { SmallBusinessLimit } from '../smallBusinessLimit';
@@ -55,6 +58,8 @@ export const queryKeys = {
   visitBilling: (id: string) => ['visits', 'billing', id] as const,
   visitReport: (id: string) => ['visits', 'report', id] as const,
   visitMedia: (id: string) => ['visits', 'media', id] as const,
+  videoShares: (id: string) => ['visits', 'video-shares', id] as const,
+  videoShareSettings: ['video-share-settings'] as const,
   mediaContent: (id: string) => ['media', 'content', id] as const,
   damageReports: (visitId: string) => ['visits', 'damage-reports', visitId] as const,
   documents: (visitId: string) => ['visits', 'documents', visitId] as const,
@@ -791,6 +796,83 @@ export function useMediaContent(mediaId: string, enabled: boolean) {
           signal,
         }),
       ) as Blob,
+  });
+}
+
+/** Freigabelinks eines Einsatzes, der neueste zuerst. */
+export function useVideoShares(visitId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.videoShares(visitId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/visits/{visitId}/video-shares', { params: { path: { visitId } }, signal }),
+      ),
+  });
+}
+
+export function useCreateVideoShare(visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: VideoShareInput) =>
+      unwrap(
+        await api.POST('/visits/{visitId}/video-shares', { params: { path: { visitId } }, body }),
+      ),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.videoShares(visitId) }),
+  });
+}
+
+export function useMailVideoShare(visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      shareId,
+      recipient,
+    }: {
+      shareId: string;
+      recipient: VideoShareRecipient;
+    }) =>
+      unwrap(
+        await api.POST('/video-shares/{shareId}/mails', {
+          params: { path: { shareId } },
+          body: recipient,
+        }),
+      ),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.videoShares(visitId) }),
+  });
+}
+
+export function useRevokeVideoShare(visitId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (shareId: string) =>
+      unwrap(await api.POST('/video-shares/{shareId}/revoke', { params: { path: { shareId } } })),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.videoShares(visitId) }),
+  });
+}
+
+/** Vorausgewählte Gültigkeit und ob der Objektspeicher eingerichtet ist. */
+export function useVideoShareSettings() {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.videoShareSettings,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/video-share-settings', { signal })),
+  });
+}
+
+export function useUpdateVideoShareSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { defaultValidity: VideoShareValidity }) =>
+      unwrap(await api.PUT('/video-share-settings', { body })),
+    onSuccess: (settings) => queryClient.setQueryData(queryKeys.videoShareSettings, settings),
   });
 }
 

@@ -14,6 +14,7 @@ import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportP
 import { CollectiveInvoicePage } from './pages/collective/CollectiveInvoicePage';
 import { EditInsurerPage, InsurerListPage, NewInsurerPage } from './pages/insurers/InsurerPages';
 import { LegalTextsPage } from './pages/LegalTextsPage';
+import { VideoShareSettingsPage } from './pages/VideoShareSettingsPage';
 import { ReportCatalogPage } from './pages/ReportCatalogPage';
 import { ReviewRulesPage } from './pages/ReviewRulesPage';
 import { EditJobPage, JobListPage, JobPage, NewJobPage } from './pages/jobs/JobPages';
@@ -87,6 +88,7 @@ export function App() {
               <NavLink to="/admin/berichtsvorlagen">Berichtsvorlagen</NavLink>
             )}
             {hasRole(roles, 'admin') && <NavLink to="/admin/rechtstexte">Rechtstexte</NavLink>}
+            {hasRole(roles, 'admin') && <NavLink to="/admin/freigabelinks">Freigabelinks</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mailvorlagen">E-Mail-Vorlagen</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/mahnwesen">Mahnwesen</NavLink>}
             {hasRole(roles, 'admin') && <NavLink to="/admin/export">Export-Konten</NavLink>}
@@ -135,6 +137,14 @@ export function App() {
               element={
                 <RequireRole roles={roles} allowed={['admin']}>
                   <ReviewRulesPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/freigabelinks"
+              element={
+                <RequireRole roles={roles} allowed={['admin']}>
+                  <VideoShareSettingsPage />
                 </RequireRole>
               }
             />

@@ -26,6 +26,7 @@ const app = buildApp({
   // Short timeout: planning a visit waits for it; the worker catches up otherwise.
   router: config.routingUrl ? osrmRouter(config.routingUrl, 1500) : undefined,
   mediaDir: config.mediaDir,
+  shareBucket: config.shareBucket,
   logger: { level: config.logLevel, ...redactedLogging },
 });
 

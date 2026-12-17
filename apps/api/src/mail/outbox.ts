@@ -35,6 +35,8 @@ export interface NewMail {
   expiresAt?: Date;
   /** Not sent before, e.g. to let a quick correction replace it */
   notBefore?: Date;
+  /** Share link the mail carries; it waits until the link is ready */
+  videoShareId?: string;
 }
 
 /** Where the audit entry goes: the invoice or the visit the mail belongs to. */
@@ -59,6 +61,7 @@ export function toMail(row: Selectable<OutgoingMailTable>): Mail {
     dunningNoticeId: row.dunning_notice_id,
     damageReportIds: row.damage_report_ids.length > 0 ? row.damage_report_ids : undefined,
     documentIds: row.document_ids.length > 0 ? row.document_ids : undefined,
+    videoShareId: row.video_share_id,
     attempts: row.attempts,
     nextAttemptAt: row.status === 'queued' ? row.next_attempt_at.toISOString() : undefined,
     lastError: row.last_error,
@@ -92,6 +95,7 @@ export async function queueMail(
       dunning_notice_id: mail.dunningNoticeId ?? null,
       damage_report_ids: mail.damageReportIds ?? [],
       document_ids: mail.documentIds ?? [],
+      video_share_id: mail.videoShareId ?? null,
       appointment: mail.appointment ? JSON.stringify(mail.appointment) : null,
       expires_at: mail.expiresAt ?? null,
       next_attempt_at: mail.notBefore ?? now,

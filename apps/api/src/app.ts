@@ -16,6 +16,8 @@ import { registerInsurerRoutes } from './insurers/routes.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { registerPaymentRoutes } from './payments/routes.js';
 import { hideTickets } from './media/tickets.js';
+import type { ShareBucket } from './video-shares/bucket.js';
+import { registerVideoShareRoutes } from './video-shares/routes.js';
 import { MAX_MEDIA_BYTES, registerMediaRoutes } from './media/routes.js';
 import { registerReportRoutes } from './reports/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
@@ -75,6 +77,8 @@ export interface AppDependencies {
   router?: Router;
   /** Directory for the originals of photos; without it uploads answer 503 */
   mediaDir?: string;
+  /** Object storage for share links (ADR 0026); without it there are none */
+  shareBucket?: ShareBucket;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -208,11 +212,12 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerTeamRoutes(app, { db: deps.db });
   const mail = deps.mail ?? { sender: undefined };
   registerVisitRoutes(app, { db: deps.db, clock, mail, router: deps.router });
-  registerMyVisitRoutes(app, { db: deps.db });
+  registerMyVisitRoutes(app, { db: deps.db, shareLinks: deps.shareBucket !== undefined });
   registerVisitProgressRoutes(app, { db: deps.db, clock, mail });
   registerBillingRoutes(app, { db: deps.db });
   registerReportRoutes(app, { db: deps.db, clock });
   registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
+  registerVideoShareRoutes(app, { db: deps.db, clock, mail, shareBucket: deps.shareBucket });
   registerDamageReportRoutes(app, { db: deps.db, clock, mail, mediaDir: deps.mediaDir });
   registerSignedDocumentRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerLegalTextRoutes(app, { db: deps.db, clock });

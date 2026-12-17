@@ -1145,6 +1145,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/{visitId}/video-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Freigabelinks eines Einsatzes
+         * @description Alle Links des Einsatzes, auch widerrufene und abgelaufene. Techniker nur für Einsätze ihrer
+         *     Besetzung und ohne Adressen der Empfänger.
+         */
+        get: operations["listVideoShares"];
+        put?: never;
+        /**
+         * Freigabelink erzeugen
+         * @description Für ausgewählte, hochgeladene Videos des Einsatzes. Der Worker kopiert sie unverändert in den
+         *     Objektspeicher, mit einer Seite dazu; erst dann geht eine Mail hinaus. Ohne `validity` gilt
+         *     die Vorgabe des Admins. Mit `recipient` geht der Link gleich per Mail hinaus; Techniker der
+         *     Besetzung nur an den Kunden. 409 ohne Adresse, ohne Versicherungsfall oder ohne Mailversand;
+         *     503, solange der Objektspeicher nicht eingerichtet ist.
+         */
+        post: operations["createVideoShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/video-shares/{shareId}/mails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freigabelink per Mail schicken
+         * @description Schickt einen gültigen Link an Kunde, Versicherung oder eine andere Adresse; Techniker der
+         *     Besetzung nur an den Kunden. 409 bei widerrufenem oder abgelaufenem Link, ohne Adresse, ohne
+         *     Versicherungsfall oder ohne Mailversand.
+         */
+        post: operations["mailVideoShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/video-shares/{shareId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freigabelink widerrufen
+         * @description Der Link geht ab sofort nicht mehr; der Worker löscht die Kopien, wartende Mails gehen nicht
+         *     mehr hinaus. Ein zweiter Widerruf ändert nichts.
+         */
+        post: operations["revokeVideoShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/video-share-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vorgabe für Freigabelinks */
+        get: operations["getVideoShareSettings"];
+        /**
+         * Vorgabe für Freigabelinks ändern
+         * @description Gilt für Links, die danach entstehen.
+         */
+        put: operations["updateVideoShareSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{mediaId}/remove": {
         parameters: {
             query?: never;
@@ -2492,6 +2585,92 @@ export interface components {
             recipient: "customer" | "insurer";
         };
         /**
+         * @description Wie lange ein Freigabelink gilt: 7 Tage, 14 Tage, 30 Tage, 6 Monate oder 1 Jahr, jeweils bis
+         *     zum Ende des letzten Tages in Wien.
+         * @enum {string}
+         */
+        VideoShareValidity: "P7D" | "P14D" | "P30D" | "P6M" | "P1Y";
+        /**
+         * @description `preparing` (Videos werden in den Objektspeicher kopiert), `ready` (Link geht), `failed`
+         *     (Kopieren mehrfach gescheitert), `revoked` (widerrufen), `expired` (abgelaufen). Nach Widerruf
+         *     und Ablauf löscht das CRM die Kopien.
+         * @enum {string}
+         */
+        VideoShareStatus: "preparing" | "ready" | "failed" | "revoked" | "expired";
+        VideoShareRecipient: {
+            /**
+             * @description `customer` der Rechnungsempfänger, `insurer` das Schadenpostfach des Versicherers, `other`
+             *     die Adresse in `email`. Techniker nur `customer`.
+             * @enum {string}
+             */
+            kind: "customer" | "insurer" | "other";
+            /**
+             * Format: email
+             * @description Nur bei `other`.
+             */
+            email?: string;
+        };
+        VideoShareInput: {
+            /** @description Hochgeladene Videos dieses Einsatzes. */
+            mediaIds: string[];
+            validity?: components["schemas"]["VideoShareValidity"];
+            recipient?: components["schemas"]["VideoShareRecipient"];
+        };
+        VideoShareMail: {
+            /**
+             * Format: email
+             * @description Fehlt für Techniker; die App sieht keine Adressen von Kunden.
+             */
+            recipient?: string;
+            status: components["schemas"]["MailStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            sentAt?: string;
+        };
+        /** @description Ein Freigabelink auf ausgewählte Videos eines Einsatzes (ADR 0026). */
+        VideoShare: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            /**
+             * Format: uri
+             * @description Adresse der Seite mit den Videos, ohne Anmeldung erreichbar.
+             */
+            url: string;
+            mediaIds: string[];
+            validity: components["schemas"]["VideoShareValidity"];
+            /**
+             * Format: date-time
+             * @description Ab hier geht der Link nicht mehr (UTC).
+             */
+            expiresAt: string;
+            status: components["schemas"]["VideoShareStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: components["schemas"]["TechnicianRef"];
+            /** Format: date-time */
+            readyAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revokedBy?: components["schemas"]["TechnicianRef"];
+            /** @description Mails mit diesem Link, die älteste zuerst. */
+            mails: components["schemas"]["VideoShareMail"][];
+        };
+        VideoShareList: {
+            /** @description Die Links des Einsatzes, der neueste zuerst. */
+            items: components["schemas"]["VideoShare"][];
+        };
+        VideoShareSettings: {
+            defaultValidity: components["schemas"]["VideoShareValidity"];
+            /** @description Ob der Objektspeicher eingerichtet ist; sonst gibt es keine Links. */
+            enabled: boolean;
+        };
+        VideoShareSettingsInput: {
+            defaultValidity: components["schemas"]["VideoShareValidity"];
+        };
+        /**
          * @description `before` vor der Arbeit, `after` danach.
          * @enum {string}
          */
@@ -3431,10 +3610,10 @@ export interface components {
          * @description `invoice` (Rechnung), `collective_invoice` (Sammelrechnung), `cancellation_invoice`
          *     (Stornorechnung), `visit_planned` (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
          *     `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung),
-         *     `damage_report` (Schadensbericht).
+         *     `damage_report` (Schadensbericht), `video_share` (Freigabelink auf Videos).
          * @enum {string}
          */
-        MailKind: "invoice" | "collective_invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning" | "damage_report";
+        MailKind: "invoice" | "collective_invoice" | "cancellation_invoice" | "visit_planned" | "visit_changed" | "visit_cancelled" | "reminder" | "first_dunning" | "second_dunning" | "damage_report" | "video_share";
         /**
          * @description `queued` (wartet auf Versand), `sending` (wird gesendet), `sent` (an Microsoft 365 übergeben),
          *     `failed` (fehlgeschlagen, wird nicht mehr versucht), `expired` (Termin hatte schon begonnen,
@@ -3475,6 +3654,11 @@ export interface components {
              * @description Bei Mahnungen die Erinnerung oder Mahnung, deren PDF angehängt wird.
              */
             dunningNoticeId?: string;
+            /**
+             * Format: uuid
+             * @description Beim Freigabelink der Link; die Mail wartet, bis er bereit ist.
+             */
+            videoShareId?: string;
             /** @description Fassungen des Schadensberichts, deren PDF angehängt wird. */
             damageReportIds?: string[];
             /** @description Unterschriebene Dokumente wie der Arbeitsbericht, deren PDF angehängt wird. */
@@ -4313,6 +4497,11 @@ export interface components {
             reportCatalog?: components["schemas"]["ReportCatalog"];
             /** @description Die geltenden freigegebenen Texte für Auftrag und Abtretung, zum Unterschreiben ohne Netz. */
             legalTexts?: components["schemas"]["MyLegalText"][];
+            /**
+             * @description Vorausgewählte Gültigkeit für Freigabelinks; fehlt, solange der Objektspeicher nicht
+             *     eingerichtet ist. Dann zeigt die App keine Links.
+             */
+            videoShareDefault?: components["schemas"]["VideoShareValidity"];
         };
         /**
          * @description Ein Einsatz aus Sicht des Technikers, mit allem, was vor Ort gebraucht wird, einschließlich der
@@ -4527,6 +4716,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Eine Voraussetzung fehlt, z. B. ein nicht eingerichteter Dienst. */
+        Unavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Die Datei ist größer als angemeldet oder erlaubt. */
         TooLarge: {
             headers: {
@@ -4559,6 +4757,8 @@ export interface components {
         DocumentId: string;
         /** @description Kennung des Fotos oder Videos, von der App vergeben. */
         MediaId: string;
+        /** @description Kennung des Freigabelinks. */
+        VideoShareId: string;
         /** @description Ticket aus `POST /media/{mediaId}/tickets`. */
         MediaTicketToken: string;
         /** @description Kennung des Einsatzes. */
@@ -6631,6 +6831,174 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    listVideoShares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Links. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShareList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createVideoShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Einsatzes. */
+                visitId: components["parameters"]["VisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoShareInput"];
+            };
+        };
+        responses: {
+            /** @description Der Link; die Videos werden kopiert. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShare"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    mailVideoShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Freigabelinks. */
+                shareId: components["parameters"]["VideoShareId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoShareRecipient"];
+            };
+        };
+        responses: {
+            /** @description Die Mail wartet auf den Versand; der Link mit allen Mails. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShare"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeVideoShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Freigabelinks. */
+                shareId: components["parameters"]["VideoShareId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der widerrufene Link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShare"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getVideoShareSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vorausgewählte Gültigkeit und ob der Objektspeicher eingerichtet ist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShareSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateVideoShareSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoShareSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoShareSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     removeMedia: {

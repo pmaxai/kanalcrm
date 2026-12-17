@@ -87,6 +87,8 @@ services:
       # Nur das Postfach: Ob der Versand eingerichtet ist. Die Zugangsdaten bekommt nur der Worker.
       MAIL_SENDER: ${MAIL_SENDER:-}
       ROUTING_URL: http://routing:5000
+      # Nur die Adresse des Buckets für Freigabelinks (ADR 0026); die Schlüssel bekommt nur der Worker.
+      SHARE_BUCKET_URL: ${SHARE_BUCKET_URL:-}
     volumes:
       # Originale der Fotos, unverändert und nur von der API beschrieben.
       - media:/data/media
@@ -152,6 +154,11 @@ services:
       MAIL_CLIENT_ID: ${MAIL_CLIENT_ID:-}
       MAIL_CLIENT_SECRET: ${MAIL_CLIENT_SECRET:-}
       ROUTING_URL: http://routing:5000
+      # Objektspeicher für Freigabelinks (ADR 0026); leer = keine Links.
+      SHARE_BUCKET_URL: ${SHARE_BUCKET_URL:-}
+      SHARE_REGION: ${SHARE_REGION:-at-vie-1}
+      SHARE_ACCESS_KEY: ${SHARE_ACCESS_KEY:-}
+      SHARE_SECRET_KEY: ${SHARE_SECRET_KEY:-}
     volumes:
       - address-register:/data/address-register:ro
       # Fotos für die Schadensberichte im Anhang; ändern darf sie nur die API.

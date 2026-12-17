@@ -19,6 +19,9 @@ filter:
     - registerMedia
     - uploadMediaContent
     - createMediaTicket
+    - listVideoShares
+    - createVideoShare
+    - revokeVideoShare
     - setMediaAnnotation
     - registerSignedDocument
     - uploadSignedDocument

@@ -57,6 +57,21 @@ Zum Schluss in `.env` `MAIL_SENDER` auf das Büro-Postfach setzen und `./neustar
 
 Ausgehend braucht der Worker nur `login.microsoftonline.com` und `graph.microsoft.com` über HTTPS. Eingehend braucht der Mailversand nichts.
 
+## Freigabelinks einrichten
+
+Mit einem Freigabelink sehen Kunde oder Versicherung ausgewählte Videos eines Einsatzes, ohne Zugang zum CRM ([ADR 0026](../docs/adr/0026-freigabelinks-im-objektspeicher.md)). Der Worker kopiert die Videos dafür in einen Bucket im Objektspeicher von Exoscale (SOS) und löscht sie nach Ablauf oder Widerruf. Solange `SHARE_BUCKET_URL` leer ist, gibt es keine Freigabelinks; alles andere läuft weiter.
+
+Im [Exoscale-Portal](https://portal.exoscale.com):
+
+1. „Storage“ → neuen Bucket in der Zone `at-vie-1` anlegen, z. B. `kanalmax-freigaben`. Der Bucket bleibt privat; nur die einzelnen Objekte eines Links sind öffentlich lesbar. ACLs auf Objekten müssen erlaubt bleiben (Objekt-Eigentümerschaft nicht „Bucket owner enforced“).
+2. „IAM“ → „Roles“ → neue Rolle `kanalmax-freigaben` mit Standard „deny“ und für den Dienst `sos` einer Regel „allow“ mit dem Ausdruck `parameters.bucket == 'kanalmax-freigaben' && operation in ['put-object', 'delete-object']`. Sonst darf die Rolle nichts.
+3. „IAM“ → „Keys“ → neuen Schlüssel mit dieser Rolle anlegen. Key nach `SHARE_ACCESS_KEY`, Secret nach `SHARE_SECRET_KEY` in `.env`; das Secret wird nur einmal angezeigt.
+4. In `.env` `SHARE_BUCKET_URL=https://sos-at-vie-1.exo.io/kanalmax-freigaben` setzen und `./neustart.sh` ausführen.
+
+Ausgehend braucht der Worker `sos-at-vie-1.exo.io` über HTTPS; das Gateway muss das durchlassen. Eingehend braucht es nichts: Das CRM bleibt nur über das VPN erreichbar.
+
+Zum Prüfen an einem Einsatz mit Video einen Link erzeugen. Nach höchstens einer Runde des Workers steht „Link geht“ an der Auftragskarte, und die Seite öffnet sich auch ohne VPN. Steht dort „Kopieren fehlgeschlagen“, nennt das Log des Workers (`docker compose logs worker`) den Fehler, z. B. `AccessDenied`; dann zuerst Rolle und Bucket prüfen. Nach „Widerrufen“ geht der Link nach einer Runde nicht mehr.
+
 ## Neustart und Update
 
 ```sh

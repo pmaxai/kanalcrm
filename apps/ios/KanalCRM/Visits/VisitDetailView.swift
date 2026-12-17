@@ -51,7 +51,7 @@ struct VisitDetailView: View {
             beforeWorkSection
             reportSection
             PhotosSection(visit: visit, model: model)
-            VideosSection(visit: visit)
+            VideosSection(visit: visit, shareDefault: model.snapshot?.videoShareDefault)
             billingSection
             workReportSection
 
