@@ -15,6 +15,7 @@ import { formatAddress } from '../../customers';
 import { Photos } from './Photos';
 import { Report } from './Report';
 import { Billing } from './Billing';
+import { DamageReports, type DamageReportAccess } from './DamageReports';
 import { progressText, routeText, type Visit, type VisitInput } from '../../visits';
 import {
   QUARTER_TIMES,
@@ -285,11 +286,13 @@ function VisitItem({
   jobId,
   legalEntityId,
   canEdit,
+  damageReports,
 }: {
   visit: Visit;
   jobId: string;
   legalEntityId: string;
   canEdit: boolean;
+  damageReports: DamageReportAccess;
 }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'cancel'>('view');
   const [reason, setReason] = useState('');
@@ -386,6 +389,9 @@ function VisitItem({
       {planned && <Report visit={visit} jobId={jobId} canEdit={canEdit} />}
       {planned && <Photos visit={visit} canRemove={canEdit} />}
       {planned && <Billing visit={visit} jobId={jobId} canEdit={canEdit} />}
+      {planned && damageReports.visible && (
+        <DamageReports visit={visit} jobId={jobId} access={damageReports} />
+      )}
     </li>
   );
 }
@@ -396,11 +402,13 @@ export function Visits({
   legalEntityId,
   canEdit,
   canPlan,
+  damageReports,
 }: {
   jobId: string;
   legalEntityId: string;
   canEdit: boolean;
   canPlan: boolean;
+  damageReports: DamageReportAccess;
 }) {
   const visits = useJobVisits(jobId);
   const plan = usePlanVisit(jobId);
@@ -422,6 +430,7 @@ export function Visits({
               jobId={jobId}
               legalEntityId={legalEntityId}
               canEdit={canEdit}
+              damageReports={damageReports}
             />
           ))}
         </ul>

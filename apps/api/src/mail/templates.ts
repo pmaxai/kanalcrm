@@ -13,6 +13,7 @@ export const MAIL_KINDS = [
   'reminder',
   'first_dunning',
   'second_dunning',
+  'damage_report',
 ] as const;
 export type MailKind = (typeof MAIL_KINDS)[number];
 
@@ -84,10 +85,32 @@ export const PLACEHOLDERS: Record<MailKind, Record<string, string>> = {
   reminder: DUNNING,
   first_dunning: DUNNING,
   second_dunning: DUNNING,
+  damage_report: {
+    anrede: 'Anrede; beim Versicherer „Sehr geehrte Damen und Herren“',
+    auftragsnummer: 'Auftragsnummer, z. B. A-2026-0001',
+    leistungsdatum: 'Datum des Einsatzes',
+    leistungsort: 'Adresse des Einsatzes',
+    schaden: 'Bei einem Versicherungsfall „ – Schadennummer …“ für den Betreff, sonst leer',
+    versicherung:
+      'Bei einem Versicherungsfall ein Absatz mit Versicherer, Polizzen- und Schadennummer, sonst leer',
+    fassung: 'Fassung des Schadensberichts, z. B. 2',
+  },
 };
 
 /** Short standard texts; the signature of the legal entity follows below the text. */
 export const DEFAULT_TEMPLATES: Record<MailKind, MailTemplate> = {
+  damage_report: {
+    subject: 'Schadensbericht zu Auftrag {auftragsnummer}{schaden}',
+    body: [
+      '{anrede},',
+      '',
+      'anbei erhalten Sie den Schadensbericht zum Einsatz am {leistungsdatum} in {leistungsort} (Fassung {fassung}).{versicherung}',
+      '',
+      'Die Fotos im Bericht sind verkleinert. Die Originale mit Prüfsumme bewahren wir auf und senden sie Ihnen auf Anfrage.',
+      '',
+      'Mit freundlichen Grüßen',
+    ].join('\n'),
+  },
   invoice: {
     subject: 'Rechnung {rechnungsnummer}',
     body: [

@@ -54,6 +54,7 @@ export const queryKeys = {
   visitReport: (id: string) => ['visits', 'report', id] as const,
   visitMedia: (id: string) => ['visits', 'media', id] as const,
   mediaContent: (id: string) => ['media', 'content', id] as const,
+  damageReports: (visitId: string) => ['visits', 'damage-reports', visitId] as const,
   reportCatalog: ['report-catalog'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (jobId?: string, status?: string, open?: boolean) =>
@@ -802,6 +803,47 @@ export function useRemoveMedia(visitId: string) {
     },
     onSuccess: () =>
       void queryClient.invalidateQueries({ queryKey: queryKeys.visitMedia(visitId) }),
+  });
+}
+
+/** Fassungen des Schadensberichts; neue entstehen mit der Rechnung und nach Änderungen. */
+export function useDamageReports(visitId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.damageReports(visitId),
+    enabled,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/visits/{visitId}/damage-reports', {
+          params: { path: { visitId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Eine Fassung per E-Mail an den Rechnungsempfänger oder die Versicherung. */
+export function useSendDamageReport(jobId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      damageReportId,
+      recipient,
+    }: {
+      damageReportId: string;
+      recipient: 'customer' | 'insurer';
+    }) =>
+      unwrap(
+        await api.POST('/damage-reports/{damageReportId}/mails', {
+          params: { path: { damageReportId } },
+          body: { recipient },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mails });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobHistory(jobId) });
+    },
   });
 }
 

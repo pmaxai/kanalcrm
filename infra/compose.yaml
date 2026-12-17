@@ -154,6 +154,8 @@ services:
       ROUTING_URL: http://routing:5000
     volumes:
       - address-register:/data/address-register:ro
+      # Fotos für die Schadensberichte im Anhang; ändern darf sie nur die API.
+      - media:/data/media:ro
     depends_on:
       # Die API migriert die Datenbank beim Start.
       api:

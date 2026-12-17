@@ -17,8 +17,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "dejavu-fonts-ttf": "2.37.3",
     "fastify": "5.12.9",
     "fflate": "0.8.4",
+    "jimp": "2.3.1",
     "jose": "6.3.1",
     "kysely": "0.29.9",
     "libphonenumber-js": "1.13.18",

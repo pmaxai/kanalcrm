@@ -1,6 +1,6 @@
 # 0003: Betrieb auf Exoscale mit Docker Compose
 
-- **Status:** Angenommen
+- **Status:** Angenommen; der PDF-Dienst entfällt laut [0022](0022-schadensbericht-pdf-a.md)
 - **Datum:** 13.12.2026
 
 ## Kontext

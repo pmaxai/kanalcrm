@@ -5,6 +5,7 @@ import type { components } from '@kanalcrm/contracts';
 import { InvalidTokenError, type Identity, type TokenVerifier } from './auth.js';
 import type { MailSettings } from './config.js';
 import { registerCustomerRoutes } from './customers/routes.js';
+import { registerDamageReportRoutes } from './damage-reports/routes.js';
 import { isDatabaseReachable } from './db/database.js';
 import { registerDunningRoutes } from './dunning/routes.js';
 import { registerExportRoutes } from './export/routes.js';
@@ -186,8 +187,9 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerMyVisitRoutes(app, { db: deps.db });
   registerVisitProgressRoutes(app, { db: deps.db, clock, mail });
   registerBillingRoutes(app, { db: deps.db });
-  registerReportRoutes(app, { db: deps.db });
+  registerReportRoutes(app, { db: deps.db, clock });
   registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
+  registerDamageReportRoutes(app, { db: deps.db, clock, mail, mediaDir: deps.mediaDir });
   registerInvoiceRoutes(app, { db: deps.db, clock, mail });
   registerMailRoutes(app, { db: deps.db, clock, mail });
   registerPaymentRoutes(app, { db: deps.db, clock });

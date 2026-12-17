@@ -3,6 +3,7 @@ import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
+import { updateDamageReportsOfJob } from '../damage-reports/versions.js';
 import type { Database, InsurerTable } from '../db/schema.js';
 import { address, email, localDate, optionalPhone, optionalText, requiredText } from '../fields.js';
 import { sendProblem, type Problem } from '../problem.js';
@@ -315,6 +316,8 @@ export function registerInsurerRoutes(app: FastifyInstance, deps: { db: Kysely<D
           entityId: job.id,
           changes: before ? differences(was, now) : now,
         });
+        // Insurer and claim number are part of the damage report.
+        await updateDamageReportsOfJob(trx, job.id, { actor, now: new Date() });
         return after;
       });
       if (result === 'not-found') return sendProblem(reply, 404, 'Auftrag nicht gefunden');
@@ -359,6 +362,7 @@ export function registerInsurerRoutes(app: FastifyInstance, deps: { db: Kysely<D
           entityId: job.id,
           changes: removed,
         });
+        await updateDamageReportsOfJob(trx, job.id, { actor, now: new Date() });
         return 'removed' as const;
       });
       if (result === 'not-found') return sendProblem(reply, 404, 'Auftrag nicht gefunden');

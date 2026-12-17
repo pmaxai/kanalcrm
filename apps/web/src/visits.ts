@@ -17,6 +17,7 @@ export const MEDIA_PHASE_LABELS: Record<MediaPhase, string> = {
   after: 'Nachher',
 };
 export type VisitReport = components['schemas']['VisitReport'];
+export type DamageReport = components['schemas']['DamageReport'];
 export type VisitReportInput = components['schemas']['VisitReportInput'];
 export type ReportSide = components['schemas']['ReportSide'];
 export type ReportResult = components['schemas']['ReportResult'];

@@ -49,6 +49,8 @@ tags:
     description: Einsätze mit Termin und Besetzung
   - name: media
     description: Fotos der Einsätze mit Prüfsumme des Originals
+  - name: damage-reports
+    description: Schadensberichte mit ihren Fassungen
   - name: teams
     description: Techniker und Teams als Vorlage für die Besetzung
 paths:
@@ -2546,6 +2548,106 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /visits/{visitId}/damage-reports:
+    get:
+      tags:
+        - damage-reports
+      operationId: listDamageReports
+      summary: Fassungen des Schadensberichts eines Einsatzes
+      description: |
+        Die erste Fassung entsteht, wenn die Rechnung des Einsatzes ausgestellt wird; jede spätere,
+        wenn sich danach Bericht oder Fotos ändern. Neueste zuerst.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/VisitId'
+      responses:
+        '200':
+          description: Die Fassungen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DamageReportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /damage-reports/{damageReportId}/pdf:
+    get:
+      tags:
+        - damage-reports
+      operationId: getDamageReportPdf
+      summary: Schadensbericht als PDF/A
+      description: |
+        Eine Fassung als PDF/A-3b, immer gleich aus den festgeschriebenen Angaben und den
+        Originalen der Fotos erzeugt. Bis zu 16 Fotos verkleinert, alle mit Zeit und Prüfsumme.
+      x-roles:
+        - dispatcher
+        - accounting
+        - management
+      parameters:
+        - $ref: '#/components/parameters/DamageReportId'
+      responses:
+        '200':
+          description: Das PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /damage-reports/{damageReportId}/mails:
+    post:
+      tags:
+        - damage-reports
+      operationId: sendDamageReport
+      summary: Schadensbericht per E-Mail senden
+      description: |
+        Legt eine E-Mail mit dieser Fassung als PDF in die Warteschlange: an den Rechnungsempfänger
+        (`customer`) oder an das Schadenpostfach des Versicherers (`insurer`). 409, wenn dafür keine
+        Adresse hinterlegt ist, der Auftrag kein Versicherungsfall ist oder der Mailversand nicht
+        eingerichtet ist.
+      x-roles:
+        - dispatcher
+        - accounting
+      parameters:
+        - $ref: '#/components/parameters/DamageReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DamageReportMailRequest'
+      responses:
+        '201':
+          description: In der Warteschlange.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /invoices/{invoiceId}/payments:
     get:
       tags:
@@ -3206,6 +3308,14 @@ components:
       in: path
       required: true
       description: Kennung des Teams.
+      schema:
+        type: string
+        format: uuid
+    DamageReportId:
+      name: damageReportId
+      in: path
+      required: true
+      description: Kennung einer Fassung des Schadensberichts.
       schema:
         type: string
         format: uuid
@@ -4361,6 +4471,65 @@ components:
           type: string
           format: date-time
           description: Archiviert seit (UTC); fehlt bei aktiven Außenstellen.
+    DamageReport:
+      type: object
+      additionalProperties: false
+      description: Eine Fassung des Schadensberichts eines Einsatzes.
+      required:
+        - id
+        - visitId
+        - version
+        - reason
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        visitId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+          description: Fassung, 1 für die erste.
+        reason:
+          type: string
+          enum: [invoice, changed]
+          description: '`invoice` mit der Rechnung entstanden, `changed` nach einer Änderung von Bericht oder Fotos.'
+        createdAt:
+          type: string
+          format: date-time
+        photoCount:
+          type: integer
+          minimum: 0
+          description: Fotos in dieser Fassung.
+        sentAt:
+          type: string
+          format: date-time
+          description: Zuletzt per E-Mail gesendet; fehlt, solange keine E-Mail mit dieser Fassung hinausging.
+        mailPending:
+          type: boolean
+          description: Eine E-Mail mit dieser Fassung wartet auf den Versand.
+    DamageReportList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DamageReport'
+    DamageReportMailRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - recipient
+      properties:
+        recipient:
+          type: string
+          enum: [customer, insurer]
+          description: '`customer` der Rechnungsempfänger, `insurer` das Schadenpostfach des Versicherers.'
     MediaPhase:
       type: string
       enum: [before, after]
@@ -5181,7 +5350,7 @@ components:
             `created` (angelegt), `updated` (geändert), `status_changed` (Status geändert),
             `visit_planned`, `visit_changed`, `visit_cancelled` (Einsatz geplant, geändert, abgesagt),
             `billing_recorded` (Abrechnung eines Einsatzes erfasst), `report_recorded` (Bericht eines
-            Einsatzes erfasst), `invoice_issued` (Rechnung ausgestellt),
+            Einsatzes erfasst), `damage_report_created` (neue Fassung des Schadensberichts), `invoice_issued` (Rechnung ausgestellt),
             `invoice_cancelled` (Rechnung storniert), `invoice_held` (Rechnung in den Prüfkorb),
             `invoice_discarded` (Entwurf aus dem Prüfkorb verworfen), `mail_queued` (E-Mail angelegt),
             `payment_recorded`, `payment_removed` (Zahlung erfasst, entfernt), `dunning_issued`
@@ -5199,6 +5368,7 @@ components:
             - visit_cancelled
             - billing_recorded
             - report_recorded
+            - damage_report_created
             - invoice_issued
             - invoice_cancelled
             - invoice_held
@@ -5257,6 +5427,10 @@ components:
         amountCents:
           type: integer
           description: Bei Zahlungen der Betrag, bei Mahnungen der Gesamtbetrag in Cent.
+        damageReportVersion:
+          type: integer
+          minimum: 1
+          description: Bei `damage_report_created` die Fassung.
         dunningLevel:
           $ref: '#/components/schemas/DunningLevel'
         holdUntil:
@@ -5685,7 +5859,8 @@ components:
       description: |
         `invoice` (Rechnung), `collective_invoice` (Sammelrechnung), `cancellation_invoice`
         (Stornorechnung), `visit_planned` (Terminbestätigung), `visit_changed` (Terminänderung), `visit_cancelled` (Terminabsage),
-        `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung).
+        `reminder` (Zahlungserinnerung), `first_dunning` (1. Mahnung), `second_dunning` (2. Mahnung),
+        `damage_report` (Schadensbericht).
       enum:
         - invoice
         - collective_invoice
@@ -5696,6 +5871,7 @@ components:
         - reminder
         - first_dunning
         - second_dunning
+        - damage_report
     MailStatus:
       type: string
       description: |
@@ -5754,6 +5930,12 @@ components:
           type: string
           format: uuid
           description: Bei Mahnungen die Erinnerung oder Mahnung, deren PDF angehängt wird.
+        damageReportIds:
+          type: array
+          description: Fassungen des Schadensberichts, deren PDF angehängt wird.
+          items:
+            type: string
+            format: uuid
         attempts:
           type: integer
           minimum: 0

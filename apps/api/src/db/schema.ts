@@ -359,6 +359,8 @@ export interface OutgoingMailTable {
   created_at: ColumnType<Date, Date | undefined, never>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
   sent_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  /** Versions of damage reports whose PDF goes along */
+  damage_report_ids: ColumnType<string[], string[] | undefined, string[]>;
 }
 
 /** A mail text the admin changed; kinds without a row use the standard text. */
@@ -580,6 +582,18 @@ export interface VisitReportTable {
   updated_at: ColumnType<Date, Date | undefined, Date>;
 }
 
+/** One version of the damage report of a visit; `content` holds everything it prints. */
+export interface DamageReportTable {
+  id: Generated<string>;
+  visit_id: string;
+  version: number;
+  /** 'invoice' | 'changed' */
+  reason: string;
+  content: unknown;
+  created_by: string;
+  created_at: ColumnType<Date, Date, never>;
+}
+
 /** Photo of a visit: the original lies in the media directory under its id. */
 export interface MediaAssetTable {
   id: string;
@@ -656,6 +670,7 @@ export interface Database {
   visit_report: VisitReportTable;
   report_catalog: ReportCatalogTable;
   media_asset: MediaAssetTable;
+  damage_report: DamageReportTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;
   legal_entity_site: LegalEntitySiteTable;

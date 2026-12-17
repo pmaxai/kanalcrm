@@ -405,6 +405,7 @@ describe('Mailversand', () => {
         ['reminder', false],
         ['first_dunning', false],
         ['second_dunning', false],
+        ['damage_report', false],
       ]);
       expect(list.items[0]).toMatchObject({ subject: 'Rechnung {rechnungsnummer}' });
       expect(list.items[4]?.placeholders.map((placeholder) => placeholder.name)).toContain(

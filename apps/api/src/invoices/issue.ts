@@ -1,3 +1,8 @@
+import {
+  queueDamageReportMail,
+  updateDamageReport,
+  visitsOfInvoice,
+} from '../damage-reports/versions.js';
 import type { Kysely, Selectable, Transaction } from 'kysely';
 import type { components } from '@kanalcrm/contracts';
 import { writeAudit } from '../audit.js';
@@ -457,8 +462,19 @@ export async function issueDraft(
     }),
   });
   for (const jobId of jobIds) await settleJob(trx, jobId, actor);
+  // The damage report of each visit goes along with the invoice (PO decision, 16.12.2026).
+  const reports = [];
+  for (const visitId of await visitsOfInvoice(trx, draft.id)) {
+    const report = await updateDamageReport(trx, visitId, { reason: 'invoice', actor, now });
+    if (report) reports.push(report);
+  }
   // Without an address or mail sending the invoice card says so; the PDF goes by post.
   await queueInvoiceMail(trx, draft.id, { actor, now, mail });
+  // Insurance cases: the report alone to the insurer's claims mailbox, if there is one. Only the
+  // first time; after a cancellation and a new invoice the office decides (PO, 17.12.2026).
+  for (const report of reports) {
+    await queueDamageReportMail(trx, report.id, 'insurer', { actor, now, mail, once: true });
+  }
   return (await loadInvoice(trx, draft.id, viennaDate(now))) as Invoice;
 }
 
