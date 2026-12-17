@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import { insuranceText } from '../invoices/pdf.js';
 import { formatPhone } from '../phone.js';
 import type { DamageReportContent, DamageReportPhoto } from './content.js';
+import { drawMarkings, type Rect } from './markings.js';
 
 const require = createRequire(import.meta.url);
 /** PDF/A needs embedded fonts; the standard fonts of PDF readers are not embedded. */
@@ -47,6 +48,14 @@ export interface DamageReportForPdf {
   createdAt: Date;
   content: DamageReportContent;
 }
+
+/** pdfkit opens an image once and can place it several times; its types lack the method. */
+interface OpenedImage {
+  width: number;
+  height: number;
+}
+const openImage = (doc: PDFKit.PDFDocument, data: Buffer): OpenedImage =>
+  (doc as unknown as { openImage(src: Buffer): OpenedImage }).openImage(data);
 
 export const damageReportFileName = (report: DamageReportForPdf) =>
   `Schadensbericht-${report.content.jobNumber}-Fassung-${report.version}.pdf`;
@@ -182,7 +191,7 @@ export async function renderDamageReportPdf(
   heading('Ergebnis');
   paragraph([content.result, content.resultNote].filter(Boolean).join(': '));
 
-  // Photos: before, then after, two per row
+  // Photos: before, then after, two per row; a marked one fills a row, original and marked.
   const ordered = [
     ...content.photos.filter((photo) => photo.phase === 'before'),
     ...content.photos.filter((photo) => photo.phase === 'after'),
@@ -192,19 +201,30 @@ export async function renderDamageReportPdf(
   if (ordered.length > 0) {
     heading('Fotos');
     const cell = { width: (WIDTH - 6 * MM) / 2, height: 62 * MM };
+    const rowHeight = cell.height + 16;
     let column = 0;
     let rowTop = doc.y;
-    for (const [index, photo] of ordered.slice(0, MAX_PHOTOS).entries()) {
-      if (column === 0) {
-        if (rowTop + cell.height + 12 > BOTTOM) {
-          doc.addPage();
-          rowTop = doc.y;
-        }
-      }
+    const nextRow = () => {
+      column = 0;
+      rowTop += rowHeight;
+    };
+    /** One photo in a cell; returns where the picture went, to draw markings over it. */
+    const place = (image: OpenedImage | undefined, text: string) => {
       const x = LEFT + column * (cell.width + 6 * MM);
-      const image = await loadPreview(photo);
+      let area: Rect | undefined;
       if (image) {
-        doc.image(image, x, rowTop, { fit: [cell.width, cell.height], align: 'center' });
+        const scale = Math.min(cell.width / image.width, cell.height / image.height);
+        area = {
+          x: x + (cell.width - image.width * scale) / 2,
+          y: rowTop,
+          width: image.width * scale,
+          height: image.height * scale,
+        };
+        // An opened image is embedded once, also when it shows twice.
+        doc.image(image as unknown as Buffer, area.x, area.y, {
+          width: area.width,
+          height: area.height,
+        });
       } else {
         doc
           .font('regular')
@@ -219,11 +239,31 @@ export async function renderDamageReportPdf(
         .font('regular')
         .fontSize(8)
         .fillColor(GREY)
-        .text(caption(photo, index), x, rowTop + cell.height + 2, { width: cell.width });
-      column = (column + 1) % 2;
-      if (column === 0) rowTop += cell.height + 16;
+        .text(text, x, rowTop + cell.height + 2, { width: cell.width });
+      return area;
+    };
+    for (const [index, photo] of ordered.slice(0, MAX_PHOTOS).entries()) {
+      const marked = photo.annotation && photo.annotation.length > 0;
+      if (marked && column === 1) nextRow();
+      if (column === 0 && rowTop + rowHeight > BOTTOM) {
+        doc.addPage();
+        rowTop = doc.y;
+      }
+      const preview = await loadPreview(photo);
+      const image = preview ? openImage(doc, preview) : undefined;
+      if (marked) {
+        place(image, `${caption(photo, index)}, Original`);
+        column = 1;
+        const area = place(image, `${index + 1}. ${PHASES[photo.phase]}, mit Markierungen`);
+        if (area && photo.annotation) drawMarkings(doc, photo.annotation, area);
+        nextRow();
+        continue;
+      }
+      place(image, caption(photo, index));
+      if (column === 1) nextRow();
+      else column = 1;
     }
-    doc.y = column === 0 ? rowTop : rowTop + cell.height + 16;
+    doc.y = column === 0 ? rowTop : rowTop + rowHeight;
     doc.x = LEFT;
     if (ordered.length > MAX_PHOTOS) {
       const more = ordered.length - MAX_PHOTOS;

@@ -1047,6 +1047,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{mediaId}/annotation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Markierungen eines Fotos setzen
+         * @description Legt die Markierungen als eigene Ebene über das Foto; das Original und seine Prüfsumme bleiben
+         *     unverändert. Ersetzt die bisherigen Markierungen, eine leere Liste entfernt sie. Nur der
+         *     Techniker der Besetzung, bis zum Abschluss des Einsatzes: Maßgeblich ist `editedAt` laut
+         *     iPhone, so kommen offline gesetzte Markierungen auch nach dem Abschluss noch an. Eine ältere
+         *     Fassung als die gespeicherte ändert nichts (200 mit dem aktuellen Stand). 409, wenn der
+         *     Einsatz abgesagt ist oder die Markierung nach dem Abschluss entstanden ist; ein entferntes
+         *     Foto gilt als nicht gefunden (404). Neue Markierungen nach dem Versand ergeben eine neue
+         *     Fassung des Schadensberichts.
+         */
+        put: operations["setMediaAnnotation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}/invoice": {
         parameters: {
             query?: never;
@@ -2348,7 +2375,55 @@ export interface components {
              * @description Zeitstempel des Servers beim Ablegen (UTC); fehlt, solange die Datei fehlt.
              */
             receivedAt?: string;
+            annotation?: components["schemas"]["MediaAnnotation"];
         };
+        /** @description Markierungen als eigene Ebene über dem Foto; fehlt, solange keine gesetzt sind. */
+        MediaAnnotation: {
+            shapes: components["schemas"]["AnnotationShape"][];
+            /**
+             * Format: date-time
+             * @description Zuletzt geändert laut iPhone.
+             */
+            editedAt: string;
+            editedBy: components["schemas"]["TechnicianRef"];
+        };
+        MediaAnnotationInput: {
+            /** @description Alle Markierungen des Fotos; leer entfernt sie. */
+            shapes: components["schemas"]["AnnotationShape"][];
+            /**
+             * Format: date-time
+             * @description Zeitpunkt der Änderung laut iPhone.
+             */
+            editedAt: string;
+        };
+        /**
+         * @description Eine Markierung. Koordinaten sind Anteile des aufrecht angezeigten Fotos, (0, 0) links oben.
+         *     `arrow` und `ellipse` haben zwei Punkte (Pfeil von, nach; Ellipse in diesem Rechteck),
+         *     `freehand` mindestens zwei, `text` einen (linke obere Ecke) und `text`. Strichstärke und
+         *     Schriftgröße richten sich nach der längeren Seite des Fotos (ADR 0023).
+         */
+        AnnotationShape: {
+            kind: components["schemas"]["AnnotationKind"];
+            color: components["schemas"]["AnnotationColor"];
+            points: components["schemas"]["AnnotationPoint"][];
+            text?: string;
+        };
+        AnnotationPoint: {
+            /** @description Anteil der Breite, von links. */
+            x: number;
+            /** @description Anteil der Höhe, von oben. */
+            y: number;
+        };
+        /**
+         * @description `arrow` Pfeil, `ellipse` Kreis oder Ellipse, `freehand` Freihand, `text` Text.
+         * @enum {string}
+         */
+        AnnotationKind: "arrow" | "ellipse" | "freehand" | "text";
+        /**
+         * @description `red` rot, `yellow` gelb, `white` weiß.
+         * @enum {string}
+         */
+        AnnotationColor: "red" | "yellow" | "white";
         MediaList: {
             items: components["schemas"]["MediaAsset"][];
         };
@@ -5990,6 +6065,38 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    setMediaAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Kennung des Fotos, von der App vergeben. */
+                mediaId: components["parameters"]["MediaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaAnnotationInput"];
+            };
+        };
+        responses: {
+            /** @description Das Foto mit seinen Markierungen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     createVisitInvoice: {

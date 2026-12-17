@@ -10,11 +10,13 @@ import { sendProblem, type Problem } from '../problem.js';
 import { present } from '../records.js';
 import { technicianRef } from '../technicians.js';
 import { parseOrReject } from '../validation.js';
+import { loadProgress } from '../visits/progress-state.js';
 import { keepPreview } from './preview.js';
 import { readOriginal, sha256, storeOriginal } from './store.js';
 
 type MediaAsset = components['schemas']['MediaAsset'];
 type MediaList = components['schemas']['MediaList'];
+type AnnotationShape = components['schemas']['AnnotationShape'];
 type Db = Kysely<Database> | Transaction<Database>;
 interface User {
   id: string;
@@ -24,6 +26,8 @@ interface User {
 
 /** Largest original the API takes: 30 MB, more than a photo of the iPhone camera. */
 export const MAX_MEDIA_BYTES = 30 * 1024 * 1024;
+/** How far the clock of a phone may run ahead when it sends markings. */
+const ALLOWED_CLOCK_SKEW_MS = 10 * 60_000;
 const OFFICE = ['dispatcher', 'accounting', 'management'];
 
 const mediaInput = z
@@ -45,6 +49,34 @@ const mediaInput = z
   })
   .strict();
 const removal = z.object({ reason: requiredText(500) }).strict();
+const point = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict();
+/** How many points each kind of marking has (ADR 0023). */
+const POINTS = { arrow: [2, 2], ellipse: [2, 2], freehand: [2, 2000], text: [1, 1] } as const;
+const shape = z
+  .object({
+    kind: z.enum(['arrow', 'ellipse', 'freehand', 'text'], 'Unbekannte Art der Markierung.'),
+    color: z.enum(['red', 'yellow', 'white'], 'Bitte Rot, Gelb oder Weiß.'),
+    points: z.array(point).min(1).max(2000),
+    text: requiredText(200).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const [min, max] = POINTS[value.kind];
+    if (value.points.length < min || value.points.length > max) {
+      ctx.addIssue({ code: 'custom', path: ['points'], message: 'Falsche Zahl von Punkten.' });
+    }
+    if ((value.kind === 'text') !== (value.text !== undefined)) {
+      ctx.addIssue({ code: 'custom', path: ['text'], message: 'Text nur und immer bei Text.' });
+    }
+  });
+const annotationInput = z
+  .object({
+    shapes: z.array(shape).max(100, 'Höchstens 100 Markierungen je Foto.'),
+    editedAt: z.iso
+      .datetime({ offset: true, error: 'Bitte den Zeitpunkt der Änderung angeben.' })
+      .transform((value) => new Date(value)),
+  })
+  .strict();
 const visitParams = z.object({ visitId: z.uuid() });
 const mediaParams = z.object({ mediaId: z.uuid() });
 
@@ -52,6 +84,8 @@ function selectMedia(db: Db) {
   return db
     .selectFrom('media_asset as m')
     .innerJoin('app_user as u', 'u.id', 'm.captured_by')
+    .leftJoin('media_annotation as a', 'a.media_id', 'm.id')
+    .leftJoin('app_user as e', 'e.id', 'a.edited_by')
     .select([
       'm.id',
       'm.visit_id',
@@ -67,6 +101,11 @@ function selectMedia(db: Db) {
       'u.id as user_id',
       'u.name as user_name',
       'u.username as user_username',
+      'a.shapes as annotation_shapes',
+      'a.edited_at as annotation_edited_at',
+      'e.id as editor_id',
+      'e.name as editor_name',
+      'e.username as editor_username',
     ]);
 }
 
@@ -90,7 +129,25 @@ function mediaOf(row: MediaRow): MediaAsset {
     device: row.device,
     uploaded: row.received_at !== null,
     receivedAt: row.received_at?.toISOString(),
+    annotation: annotationOf(row),
   });
+}
+
+/** The markings, if there are any; an empty layer counts as none. */
+function annotationOf(row: MediaRow): MediaAsset['annotation'] {
+  const shapes = row.annotation_shapes as AnnotationShape[] | null;
+  if (!shapes || shapes.length === 0 || !row.annotation_edited_at || !row.editor_id) {
+    return undefined;
+  }
+  return {
+    shapes,
+    editedAt: row.annotation_edited_at.toISOString(),
+    editedBy: technicianRef({
+      id: row.editor_id,
+      name: row.editor_name,
+      username: row.editor_username ?? '',
+    }),
+  };
 }
 
 /** Photos of the given visits that are not removed, by visit id, in the order taken. */
@@ -318,6 +375,118 @@ export function registerMediaRoutes(
         });
       });
       const stored = await selectMedia(db).where('m.id', '=', row.id).executeTakeFirstOrThrow();
+      return reply.send(mediaOf(stored));
+    },
+  );
+
+  app.put<{ Reply: MediaAsset | Problem }>(
+    '/media/:mediaId/annotation',
+    { config: { roles: ['technician'] } },
+    async (request, reply) => {
+      const params = parseOrReject(mediaParams, request.params, reply);
+      if (!params) return reply;
+      const input = parseOrReject(annotationInput, request.body, reply);
+      if (!input) return reply;
+      const user = request.currentUser;
+      if (!user) return sendProblem(reply, 403, 'Keine Berechtigung');
+      // A clock far ahead on the phone would lock out every later change.
+      if (input.editedAt.getTime() > clock().getTime() + ALLOWED_CLOCK_SKEW_MS) {
+        return sendProblem(
+          reply,
+          400,
+          'Ungültige Anfrage',
+          'Der Zeitpunkt der Änderung liegt in der Zukunft. Bitte die Uhrzeit am iPhone prüfen.',
+        );
+      }
+
+      const result = await db.transaction().execute(async (trx) => {
+        // Only the crew marks, also when the account has office roles too (PO, 17.12.2026).
+        const found = await mediaFor(trx, params.mediaId, { ...user, roles: [] });
+        if (found === 'not-found' || found === 'forbidden') return found;
+        const { row, visit } = found;
+        await trx
+          .selectFrom('media_asset')
+          .select('id')
+          .where('id', '=', row.id)
+          .forUpdate()
+          .execute();
+        if (visit.status !== 'planned' || visit.job_status === 'cancelled') {
+          return 'cancelled' as const;
+        }
+        // Until completion, by the time on the phone: marked offline, it still counts later.
+        const completed = (await loadProgress(trx, [visit.id])).get(visit.id)?.completed?.at;
+        if (completed && input.editedAt.getTime() > new Date(completed).getTime()) {
+          return 'completed' as const;
+        }
+        const current = await trx
+          .selectFrom('media_annotation')
+          .selectAll()
+          .where('media_id', '=', row.id)
+          .executeTakeFirst();
+        // An older state than the stored one, e.g. a retry from the outbox: nothing to do.
+        if (current && current.edited_at.getTime() >= input.editedAt.getTime()) return 'kept';
+        const shapes = JSON.stringify(input.shapes);
+        await trx
+          .insertInto('media_annotation')
+          .values({
+            media_id: row.id,
+            shapes,
+            edited_at: input.editedAt,
+            edited_by: user.id,
+            updated_at: clock(),
+          })
+          .onConflict((conflict) =>
+            conflict.column('media_id').doUpdateSet({
+              shapes,
+              edited_at: input.editedAt,
+              edited_by: user.id,
+              updated_at: clock(),
+            }),
+          )
+          .execute();
+        await writeAudit(trx, {
+          actorSubject: user.subject,
+          action: 'media.annotated',
+          entityType: 'visit',
+          entityId: visit.id,
+          changes: {
+            jobId: visit.job_id,
+            mediaId: row.id,
+            editedAt: input.editedAt.toISOString(),
+            shapes: { before: current?.shapes ?? [], after: input.shapes },
+          },
+        });
+        // Already sent: a new version of the damage report, the office sends it.
+        await updateDamageReport(trx, visit.id, {
+          reason: 'changed',
+          actor: user.subject,
+          now: clock(),
+        });
+        return 'saved';
+      });
+
+      if (result === 'not-found' || result === 'forbidden') {
+        return rejectAccess(reply, result, 'Foto');
+      }
+      if (result === 'cancelled') {
+        return sendProblem(
+          reply,
+          409,
+          'Einsatz abgesagt',
+          'Für einen abgesagten Einsatz oder stornierten Auftrag gibt es keine Markierungen.',
+        );
+      }
+      if (result === 'completed') {
+        return sendProblem(
+          reply,
+          409,
+          'Einsatz abgeschlossen',
+          'Nach dem Abschluss des Einsatzes lassen sich Markierungen nicht mehr ändern.',
+        );
+      }
+      const stored = await selectMedia(db)
+        .where('m.id', '=', params.mediaId)
+        .executeTakeFirstOrThrow();
       return reply.send(mediaOf(stored));
     },
   );

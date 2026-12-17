@@ -617,6 +617,17 @@ export interface MediaAssetTable {
   created_at: ColumnType<Date, Date | undefined, never>;
 }
 
+/** Markings over a photo, a layer of its own (issue #100) */
+export interface MediaAnnotationTable {
+  media_id: string;
+  /** AnnotationShape[] from the contract; empty when the technician removed all */
+  shapes: ColumnType<unknown, string, string>;
+  /** Time on the phone of the change */
+  edited_at: Date;
+  edited_by: string;
+  updated_at: ColumnType<Date, Date | undefined, Date>;
+}
+
 /** Choices and text snippets for reports, maintained by the admin; a single row. */
 export interface ReportCatalogTable {
   id: ColumnType<boolean, boolean | undefined, never>;
@@ -670,6 +681,7 @@ export interface Database {
   visit_report: VisitReportTable;
   report_catalog: ReportCatalogTable;
   media_asset: MediaAssetTable;
+  media_annotation: MediaAnnotationTable;
   damage_report: DamageReportTable;
   visit_progress: VisitProgressTable;
   address_register: AddressRegisterTable;

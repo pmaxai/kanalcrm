@@ -12,6 +12,7 @@ type Db = Kysely<Database> | Transaction<Database>;
 type Seller = components['schemas']['InvoiceSeller'];
 type Party = components['schemas']['InvoiceParty'];
 type Insurance = components['schemas']['InvoiceInsurance'];
+export type AnnotationShape = components['schemas']['AnnotationShape'];
 
 const PROBLEM_AREAS: Record<string, string> = {
   kitchen: 'Küche',
@@ -39,6 +40,8 @@ export interface DamageReportPhoto {
   sha256: string;
   capturedBy: string;
   device: string;
+  /** Markings over the photo; the PDF shows original and marked side by side */
+  annotation?: AnnotationShape[];
 }
 
 /**
@@ -171,6 +174,7 @@ export async function damageReportContent(
       sha256: photo.sha256,
       capturedBy: photo.capturedBy.displayName,
       device: photo.device,
+      ...(photo.annotation ? { annotation: photo.annotation.shapes } : {}),
     })),
   });
 }

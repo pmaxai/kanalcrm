@@ -3,6 +3,7 @@ import { ApiError } from '../../api/errors';
 import { useMediaContent, useRemoveMedia, useVisitMedia } from '../../api/queries';
 import { isoToVienna } from '../../viennaTime';
 import { formatDate } from '../../legalEntities';
+import { MarkingShapes } from '../../markings';
 import { MEDIA_PHASE_LABELS, type MediaAsset, type MediaPhase, type Visit } from '../../visits';
 
 const PHASES = Object.keys(MEDIA_PHASE_LABELS) as MediaPhase[];
@@ -13,10 +14,15 @@ function caption(media: MediaAsset): string {
   return `${formatDate(date)}, ${time} · ${media.capturedBy.displayName}`;
 }
 
-/** Das Original, mit Anmeldung geladen und als blob:-Adresse angezeigt. */
+/**
+ * Das Original, mit Anmeldung geladen und als blob:-Adresse angezeigt. Hat es Markierungen, steht
+ * daneben die markierte Fassung: das Original mit den Markierungen als eigener Ebene darüber.
+ */
 function Original({ media }: { media: MediaAsset }) {
   const content = useMediaContent(media.id, media.uploaded);
   const [url, setUrl] = useState<string>();
+  /** Pixel size of the photo as shown, for the markings over it */
+  const [size, setSize] = useState<{ width: number; height: number }>();
 
   useEffect(() => {
     if (!content.data) return;
@@ -28,14 +34,36 @@ function Original({ media }: { media: MediaAsset }) {
   if (!media.uploaded) return <p className="hint">Wird vom iPhone hochgeladen …</p>;
   if (content.isError) return <p role="alert">Das Foto konnte nicht geladen werden.</p>;
   if (!url) return <p role="status">Foto wird geladen …</p>;
+  const name = `Foto ${MEDIA_PHASE_LABELS[media.phase].toLowerCase()}, ${caption(media)}`;
+  const shapes = media.annotation?.shapes;
   return (
-    <a href={url} target="_blank" rel="noreferrer">
-      <img
-        src={url}
-        alt={`Foto ${MEDIA_PHASE_LABELS[media.phase].toLowerCase()}, ${caption(media)}`}
-        className="photo"
-      />
-    </a>
+    <>
+      <a href={url} target="_blank" rel="noreferrer">
+        <img
+          src={url}
+          alt={name}
+          className="photo"
+          onLoad={(event) =>
+            setSize({
+              width: event.currentTarget.naturalWidth,
+              height: event.currentTarget.naturalHeight,
+            })
+          }
+        />
+      </a>
+      {shapes && size && size.width > 0 && (
+        <svg
+          className="photo"
+          role="img"
+          aria-label={`${name}, mit Markierungen`}
+          viewBox={`0 0 ${size.width} ${size.height}`}
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <image href={url} width={size.width} height={size.height} />
+          <MarkingShapes shapes={shapes} width={size.width} height={size.height} />
+        </svg>
+      )}
+    </>
   );
 }
 
@@ -107,6 +135,8 @@ export function Photos({ visit, canRemove }: { visit: Visit; canRemove: boolean 
                   <p className="hint">
                     {caption(item)}
                     {item.uploaded && ' · Prüfsumme geprüft'}
+                    {item.annotation &&
+                      ` · ${item.annotation.shapes.length} ${item.annotation.shapes.length === 1 ? 'Markierung' : 'Markierungen'}`}
                   </p>
                   {canRemove && <Remove media={item} visitId={visit.id} />}
                 </li>

@@ -287,4 +287,151 @@ describe('Fotos vorher und nachher', () => {
       },
     ]);
   });
+
+  describe('Markierungen', () => {
+    const shapes = [
+      {
+        kind: 'arrow',
+        color: 'red',
+        points: [
+          { x: 0.1, y: 0.2 },
+          { x: 0.5, y: 0.55 },
+        ],
+      },
+      {
+        kind: 'ellipse',
+        color: 'yellow',
+        points: [
+          { x: 0.4, y: 0.4 },
+          { x: 0.8, y: 0.9 },
+        ],
+      },
+      {
+        kind: 'freehand',
+        color: 'white',
+        points: [
+          { x: 0.1, y: 0.8 },
+          { x: 0.2, y: 0.7 },
+          { x: 0.3, y: 0.85 },
+        ],
+      },
+      { kind: 'text', color: 'red', points: [{ x: 0.55, y: 0.1 }], text: 'Fett im Siphon' },
+    ];
+    const annotate = (mediaId: string, body: object, who: StaffMember = 'technician') =>
+      as(who, 'PUT', `/media/${mediaId}/annotation`, body);
+    async function uploaded() {
+      const body = photo();
+      await as('technician', 'POST', `/visits/${visitId}/media`, body);
+      await upload(body.id, original);
+      return body.id;
+    }
+
+    it('legt sie als eigene Ebene über das Foto; das Original bleibt unverändert', async () => {
+      const id = await uploaded();
+
+      const response = await annotate(id, { shapes, editedAt: '2026-12-15T09:10:00Z' });
+      expect(response.statusCode).toBe(200);
+      expectMatchesContract('/media/{mediaId}/annotation', 'put', response);
+      expect(response.json()).toMatchObject({
+        id,
+        sha256: checksum(original),
+        annotation: {
+          shapes,
+          editedAt: '2026-12-15T09:10:00.000Z',
+          editedBy: { id: technician, displayName: 'techniker' },
+        },
+      });
+      expect(await readFile(join(mediaDir, id))).toEqual(original);
+      const list = await as('dispatcher', 'GET', `/visits/${visitId}/media`);
+      expectMatchesContract('/visits/{visitId}/media', 'get', list);
+      expect((list.json() as { items: { annotation?: unknown }[] }).items[0]?.annotation).toEqual(
+        (response.json() as { annotation: unknown }).annotation,
+      );
+      const [entry] = await audit('media.annotated');
+      expect(entry).toMatchObject({
+        entity_id: visitId,
+        changes: { jobId, mediaId: id, shapes: { before: [], after: shapes } },
+      });
+
+      // Wiederholung aus der Warteschlange und ältere Stände ändern nichts.
+      await annotate(id, { shapes, editedAt: '2026-12-15T09:10:00Z' });
+      const older = await annotate(id, { shapes: [], editedAt: '2026-12-15T09:08:00Z' });
+      expect(older.statusCode).toBe(200);
+      expect((older.json() as { annotation?: unknown }).annotation).toBeDefined();
+      expect(await audit('media.annotated')).toHaveLength(1);
+
+      // Eine leere Liste entfernt die Markierungen.
+      const cleared = await annotate(id, { shapes: [], editedAt: '2026-12-15T09:12:00Z' });
+      expect((cleared.json() as { annotation?: unknown }).annotation).toBeUndefined();
+      expect(await audit('media.annotated')).toHaveLength(2);
+    });
+
+    it('nimmt nur gültige Markierungen an', async () => {
+      const id = await uploaded();
+      const at = '2026-12-15T09:10:00Z';
+      const invalid = [
+        [{ kind: 'text', color: 'red', points: [{ x: 0.1, y: 0.1 }] }],
+        [{ kind: 'arrow', color: 'red', points: [{ x: 0.1, y: 0.1 }] }],
+        [
+          {
+            kind: 'ellipse',
+            color: 'red',
+            points: [
+              { x: 0.1, y: 0.1 },
+              { x: 1.2, y: 0.5 },
+            ],
+          },
+        ],
+        [
+          {
+            kind: 'arrow',
+            color: 'green',
+            points: [
+              { x: 0, y: 0 },
+              { x: 1, y: 1 },
+            ],
+          },
+        ],
+        [
+          {
+            kind: 'arrow',
+            color: 'red',
+            points: [
+              { x: 0, y: 0 },
+              { x: 1, y: 1 },
+            ],
+            text: 'x',
+          },
+        ],
+        Array.from({ length: 101 }, () => shapes[0]),
+      ];
+      for (const body of invalid) {
+        expect((await annotate(id, { shapes: body, editedAt: at })).statusCode).toBe(400);
+      }
+      // Eine Uhr weit in der Zukunft sperrte alle späteren Änderungen aus.
+      const future = await annotate(id, { shapes, editedAt: '2026-12-15T10:30:00Z' });
+      expect(future.statusCode).toBe(400);
+    });
+
+    it('markiert nur die Besetzung, nicht das Büro und kein entferntes Foto', async () => {
+      const id = await uploaded();
+      expect(
+        (await annotate(id, { shapes, editedAt: '2026-12-15T09:10:00Z' }, 'dispatcher')).statusCode,
+      ).toBe(403);
+      const removed = await as('dispatcher', 'POST', `/media/${id}/remove`, { reason: 'Doppelt' });
+      expect(removed.statusCode).toBe(204);
+      expect((await annotate(id, { shapes, editedAt: '2026-12-15T09:16:00Z' })).statusCode).toBe(
+        404,
+      );
+    });
+
+    it('nimmt bei einem abgesagten Einsatz keine Markierungen an', async () => {
+      const id = await uploaded();
+      const cancelled = await as('dispatcher', 'POST', `/visits/${visitId}/cancel`, {});
+      expect(cancelled.statusCode).toBe(200);
+      const response = await annotate(id, { shapes, editedAt: '2026-12-15T09:10:00Z' });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ title: 'Einsatz abgesagt' });
+    });
+  });
 });

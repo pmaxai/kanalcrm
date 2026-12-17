@@ -40,10 +40,26 @@ struct LocalPhoto: Codable, Equatable, Identifiable, Sendable {
     var device: String
     var state: State
     var message: String?
+    /// Markierungen als eigene Ebene; fehlen, solange keine gesetzt sind (ADR 0023).
+    var markings: [Marking]?
+    /// Zuletzt markiert, Uhrzeit am iPhone; das CRM nimmt nur, was vor dem Abschluss entstand.
+    var markedAt: Date?
+    /// Die Markierungen warten auf das Hochladen.
+    var markingsPending: Bool?
+    /// Warum das CRM die Markierungen nicht annimmt.
+    var markingsMessage: String?
 
     /// Noch nicht vollständig beim CRM.
     var isPending: Bool {
         state == .waiting || state == .registered
+    }
+
+    var hasPendingMarkings: Bool {
+        markingsPending == true
+    }
+
+    var isMarked: Bool {
+        !(markings ?? []).isEmpty
     }
 
     static func checksum(of data: Data) -> String {

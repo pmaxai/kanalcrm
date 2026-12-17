@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import KanalAPI
 import Testing
@@ -1206,4 +1207,168 @@ struct FileVisitCacheTests {
         #expect(cache.load() == nil)
         try FileManager.default.removeItem(at: directory)
     }
+
+    // MARK: Markierungen
+
+    private static let arrow = Marking(
+        kind: .arrow, color: .red, points: [.init(x: 0.1, y: 0.2), .init(x: 0.5, y: 0.55)])
+    private static let note = Marking(kind: .text, color: .yellow, points: [.init(x: 0.6, y: 0.1)], text: "Fett")
+
+    private static var completed: [String: Any] {
+        let anna = ["id": "00000000-0000-4000-8000-0000000000c1", "displayName": "Anna Technikerin"]
+        return [
+            "state": "completed",
+            "onSite": ["at": "2026-12-15T08:00:00.000Z", "reportedBy": anna],
+            "completed": ["at": "2026-12-15T08:50:00.000Z", "reportedBy": anna],
+        ]
+    }
+
+    /// Ein Foto, das das CRM schon hat.
+    private func uploadedPhoto(_ visits: VisitsModel, _ visit: Visit) async throws -> LocalPhoto {
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .before, for: visit, using: client)
+        server.recover()
+        let photo = try #require(visits.photos(for: visit).first)
+        let id = photo.id.uuidString.lowercased()
+        let registered = Self.asset(photo.id, uploaded: false)
+        let stored = Self.asset(photo.id, uploaded: true)
+        server.on("POST", "/api/visits/\(Self.visitId)/media") { _ in (201, registered) }
+        server.on("PUT", "/api/media/\(id)/content") { _ in (200, stored) }
+        server.on("PUT", "/api/media/\(id)/annotation") { _ in (200, stored) }
+        await visits.uploadPhotos(using: client)
+        return try #require(visits.photos(for: visit).first)
+    }
+
+    @Test func marksAPhotoAndUploadsOnlyTheLayer() async throws {
+        let (visits, visit) = try await loaded()
+        let photo = try await uploadedPhoto(visits, visit)
+        #expect(visits.canMark(photo))
+
+        await visits.setMarkings([Self.arrow, Self.note], for: photo, using: client)
+
+        let path = "/api/media/\(photo.id.uuidString.lowercased())/annotation"
+        let put = try #require(server.requests("PUT", path).first)
+        let sent = body(put)
+        let shapes = try #require(sent["shapes"] as? [[String: Any]])
+        #expect(shapes.count == 2)
+        #expect(shapes.first?["kind"] as? String == "arrow")
+        #expect(shapes.first?["color"] as? String == "red")
+        #expect((shapes.first?["points"] as? [[String: Any]])?.last?["x"] as? Double == 0.5)
+        #expect(shapes.last?["text"] as? String == "Fett")
+        #expect((sent["editedAt"] as? String)?.hasPrefix("2026-12-15T09:00:00") == true)
+        let marked = try #require(visits.photos(for: visit).first)
+        #expect(marked.markings == [Self.arrow, Self.note])
+        #expect(marked.hasPendingMarkings == false)
+        // Das Original bleibt, wie es aufgenommen wurde.
+        #expect(store.original(id: photo.id) == original)
+        #expect(store.load().first?.markings == [Self.arrow, Self.note])
+    }
+
+    @Test func markingsWaitForTheNetwork() async throws {
+        let (visits, visit) = try await loaded()
+        let photo = try await uploadedPhoto(visits, visit)
+        server.failAll(with: .notConnectedToInternet)
+        await visits.setMarkings([Self.arrow], for: photo, using: client)
+        #expect(visits.photos(for: visit).first?.hasPendingMarkings == true)
+
+        // Auch nach einem Neustart der App gehen sie, sobald Netz da ist.
+        server.recover()
+        let reopened = model()
+        await reopened.uploadPhotos(using: client)
+        let path = "/api/media/\(photo.id.uuidString.lowercased())/annotation"
+        #expect(!server.requests("PUT", path).isEmpty)
+        #expect(reopened.photos.first?.hasPendingMarkings == false)
+    }
+
+    @Test func noMarkingAfterCompletion() async throws {
+        let list = VisitFixtures.list([
+            VisitFixtures.visit(
+                id: Self.visitId, start: "2026-12-15T07:00:00.000Z", end: "2026-12-15T08:30:00.000Z",
+                extra: ["progress": Self.completed])
+        ])
+        server.on("GET", "/api/my-visits") { _ in (200, list) }
+        let visits = model()
+        await visits.refresh(using: client)
+        let visit = try #require(visits.visit(withId: Self.visitId))
+        server.failAll(with: .notConnectedToInternet)
+        await visits.addPhoto(original, phase: .after, for: visit, using: client)
+        let photo = try #require(visits.photos(for: visit).first)
+
+        #expect(!visits.canMark(photo))
+        await visits.setMarkings([Self.arrow], for: photo, using: client)
+        #expect(visits.photos(for: visit).first?.markings == nil)
+    }
+
+    @Test func aRefusedMarkingSaysWhy() async throws {
+        let (visits, visit) = try await loaded()
+        let photo = try await uploadedPhoto(visits, visit)
+        server.on("PUT", "/api/media/\(photo.id.uuidString.lowercased())/annotation") { _ in
+            (409, #"{"type":"about:blank","title":"Einsatz abgeschlossen","status":409}"#)
+        }
+        await visits.setMarkings([Self.arrow], for: photo, using: client)
+        let refused = try #require(visits.photos(for: visit).first)
+        #expect(refused.hasPendingMarkings == false)
+        #expect(refused.markingsMessage?.contains("abgeschlossen") == true)
+
+        visits.dismissMarkingsRejection(refused)
+        #expect(visits.photos(for: visit).first?.markingsMessage == nil)
+    }
 }
+
+struct MarkingTests {
+    @Test func checksLikeTheCRM() {
+        let a = Marking.Point(x: 0.1, y: 0.1)
+        let b = Marking.Point(x: 0.5, y: 0.5)
+        #expect(Marking(kind: .arrow, color: .red, points: [a, b]).isValid)
+        #expect(!Marking(kind: .arrow, color: .red, points: [a]).isValid)
+        #expect(!Marking(kind: .ellipse, color: .red, points: [a, b], text: "x").isValid)
+        #expect(Marking(kind: .text, color: .white, points: [a], text: "Riss").isValid)
+        #expect(!Marking(kind: .text, color: .white, points: [a], text: "  ").isValid)
+        #expect(!Marking(kind: .freehand, color: .red, points: [a]).isValid)
+        // Ein Tippen ist kein Pfeil.
+        #expect(!Marking(kind: .arrow, color: .red, points: [a, .init(x: 0.101, y: 0.1)]).isBigEnough)
+    }
+
+    @Test func pointsStayOnThePhoto() {
+        let point = Marking.Point(x: -0.2, y: 1.4)
+        #expect(point.x == 0)
+        #expect(point.y == 1)
+        let rect = CGRect(x: 0, y: 100, width: 400, height: 300)
+        let inside = MarkingStyle.point(CGPoint(x: 100, y: 175), in: rect)
+        #expect(inside == Marking.Point(x: 0.25, y: 0.25))
+        #expect(MarkingStyle.location(inside, in: rect) == CGPoint(x: 100, y: 175))
+    }
+
+    @Test func fitsThePhotoIntoTheScreen() {
+        let rect = MarkingStyle.fittedRect(for: CGSize(width: 4032, height: 3024), in: CGSize(width: 400, height: 800))
+        #expect(abs(rect.width - 400) < 0.001)
+        #expect(abs(rect.height - 300) < 0.001)
+        #expect(abs(rect.minY - 250) < 0.001)
+    }
+
+    @Test func freehandKeepsSpacedPointsWithinTheLimit() {
+        var points = [Marking.Point(x: 0.5, y: 0.5)]
+        points = MarkingStyle.appending(.init(x: 0.501, y: 0.5), to: points)
+        #expect(points.count == 1)
+        points = MarkingStyle.appending(.init(x: 0.51, y: 0.5), to: points)
+        #expect(points.count == 2)
+        let full = (0..<MarkingStyle.maxPoints).map { Marking.Point(x: Double($0) / 4000, y: 0) }
+        #expect(MarkingStyle.appending(.init(x: 1, y: 1), to: full).count == MarkingStyle.maxPoints)
+    }
+
+    @Test func arrowHeadIsSymmetric() {
+        let (left, right) = MarkingStyle.arrowHead(
+            from: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 0), length: 10)
+        #expect(abs(left.x - right.x) < 0.0001)
+        #expect(abs(left.y + right.y) < 0.0001)
+        #expect(left.x < 100)
+    }
+
+    @Test func photosStoredBeforeMarkingsStillLoad() throws {
+        let json = #"[{"id":"8F2B6C1E-1D2A-4B3C-9D4E-5F6A7B8C9D0E","visitId":"v","phase":"before","sha256":"abc","sizeBytes":3,"capturedAt":0,"device":"iPhone","state":"uploaded"}]"#
+        let photos = try JSONDecoder().decode([LocalPhoto].self, from: Data(json.utf8))
+        #expect(photos.first?.markings == nil)
+        #expect(photos.first?.hasPendingMarkings == false)
+    }
+}
+

@@ -18,3 +18,4 @@ filter:
     - recordVisitReport
     - registerMedia
     - uploadMediaContent
+    - setMediaAnnotation
