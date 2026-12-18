@@ -2,10 +2,15 @@ import Foundation
 import KanalAPI
 import Observation
 
-/// Der Funk in der App (ADR 0027, 0028): einschalten, sprechen, hören, ausschalten.
+/// Der Funk in der App (ADR 0027, 0028, 0029): einschalten, Kanal wählen, sprechen, hören,
+/// ausschalten.
 ///
 /// Push-to-Talk weckt die App auch bei gesperrtem iPhone und ohne Anmeldung. Dann holt sie den
 /// Zugang zum Medienserver mit dem Schlüssel, der nur für den Funk auf diesem Gerät gilt.
+///
+/// Das iPhone hat nur einen Kanal bei Push-to-Talk. Die Sprechtaste spricht dorthin, wo die Anzeige
+/// des Systems gerade hinzeigt: nach einem Funkspruch eine Weile in dessen Kanal, sonst in den
+/// gewählten.
 @MainActor
 @Observable
 final class RadioModel {
@@ -24,6 +29,19 @@ final class RadioModel {
         var pushEnabled: Bool
         /// Wer im Kanal Zentrale erreichbar ist.
         var listeners: [String]
+        /// Die eigenen Teams.
+        var teams: [RadioTarget] = []
+        /// Wen man direkt anfunken kann.
+        var people: [Person] = []
+    }
+
+    /// Jemand für ein Einzelgespräch.
+    struct Person: Equatable, Sendable {
+        var target: RadioTarget
+        /// Aus der Disposition; hört im Browser.
+        var dispatcher: Bool
+        /// Hat ein iPhone mit eingeschaltetem Funk.
+        var reachable: Bool
     }
 
     /// Die Anmeldung, solange jemand angemeldet ist; zum Einschalten und Melden eines neuen Tokens.
@@ -39,6 +57,10 @@ final class RadioModel {
     private(set) var speaker: String?
     private(set) var message: String?
     private(set) var status: Status?
+    /// In der App gewählter Kanal.
+    private(set) var selected = RadioTarget.central
+    /// Wohin die Sprechtaste gerade spricht; so steht es auch in der Anzeige des Systems.
+    private(set) var target = RadioTarget.central
 
     private let channel: any PushToTalkControlling
     private let media: any RadioMedia
@@ -48,6 +70,8 @@ final class RadioModel {
     private let signedIn: @MainActor () -> SignedIn?
     /// So lange hört das iPhone nach dem letzten Wort noch zu.
     private let quietDelay: Duration
+    /// So lange antwortet die Sprechtaste nach einem Funkspruch in dessen Kanal.
+    private let replyWindow: Duration
     @ObservationIgnored private var events: AsyncStream<RadioEvent>?
     @ObservationIgnored private var stored: StoredRadio?
     /// Kanal, in dem Push-to-Talk das iPhone gerade führt.
@@ -55,6 +79,9 @@ final class RadioModel {
     @ObservationIgnored private var pushToken: String?
     @ObservationIgnored private var listening = false
     @ObservationIgnored private var quiet: Task<Void, Never>?
+    @ObservationIgnored private var reply: Task<Void, Never>?
+    /// Kanal der offenen Verbindung zum Medienserver.
+    @ObservationIgnored private var connectedChannel: String?
 
     init(
         channel: any PushToTalkControlling,
@@ -64,7 +91,8 @@ final class RadioModel {
         events: AsyncStream<RadioEvent>?,
         microphoneAllowed: @escaping @Sendable () async -> Bool,
         signedIn: @escaping @MainActor () -> SignedIn?,
-        quietDelay: Duration = .seconds(2)
+        quietDelay: Duration = .seconds(2),
+        replyWindow: Duration = .seconds(120)
     ) {
         self.channel = channel
         self.media = media
@@ -74,6 +102,7 @@ final class RadioModel {
         self.microphoneAllowed = microphoneAllowed
         self.signedIn = signedIn
         self.quietDelay = quietDelay
+        self.replyWindow = replyWindow
     }
 
     /// Beim Start der App, auch im Hintergrund: Push-to-Talk stellt den Kanal wieder her.
@@ -83,6 +112,9 @@ final class RadioModel {
             state = .on
         }
         channel.start()
+        if let radio = stored {
+            point(at: radio.selected ?? .central, radio: radio)
+        }
         guard let events else { return }
         self.events = nil
         Task { [weak self] in
@@ -140,6 +172,37 @@ final class RadioModel {
         channel.stopTransmitting(channel: radio.channel)
     }
 
+    /// Kanäle zur Wahl: Zentrale, eigene Teams, Personen; die bisherige Wahl bleibt drin.
+    var options: [RadioTarget] {
+        var all: [RadioTarget] = [.central]
+        all += status?.teams ?? []
+        all += status?.people.map(\.target) ?? []
+        if !all.contains(selected) {
+            all.append(selected)
+        }
+        return all
+    }
+
+    /// Wählt den Kanal, in den die Sprechtaste spricht, bis zur nächsten Wahl.
+    func select(_ choice: RadioTarget) {
+        guard var radio = stored else { return }
+        radio.selected = choice
+        try? store.save(radio)
+        stored = radio
+        selected = choice
+        message = nil
+        point(at: choice, radio: radio)
+    }
+
+    /// Sprechtaste und Anzeige des Systems zeigen auf diesen Kanal.
+    private func point(at choice: RadioTarget, radio: StoredRadio) {
+        reply?.cancel()
+        reply = nil
+        selected = radio.selected ?? .central
+        target = choice
+        channel.setChannelName(choice.name, channel: radio.channel)
+    }
+
     /// Beim Öffnen: Stand im CRM laden und einen neuen Push-Token nachmelden.
     func refresh() async {
         if stored == nil, let radio = try? store.load() {
@@ -156,8 +219,32 @@ final class RadioModel {
                 status = Status(
                     enabled: radio.enabled,
                     pushEnabled: radio.pushEnabled,
-                    listeners: radio.channels.first?.listeners.map(\.user.displayName) ?? []
+                    listeners: radio.channels.first?.listeners.map(\.user.displayName) ?? [],
+                    teams: (radio.teams ?? []).map { RadioTarget(id: $0.id, name: $0.name) },
+                    people: (radio.people ?? []).map {
+                        Person(
+                            target: RadioTarget(id: $0.channelId, name: $0.user.displayName),
+                            dispatcher: $0.dispatcher,
+                            reachable: $0.devices > 0
+                        )
+                    }
                 )
+                // Ein Team oder eine Person, die es nicht mehr gibt, ist keine Wahl mehr.
+                var offered: [RadioTarget] = [.central]
+                offered += status?.teams ?? []
+                offered += status?.people.map(\.target) ?? []
+                if var radio = stored, let chosen = radio.selected,
+                    !offered.contains(where: { $0.id == chosen.id })
+                {
+                    radio.selected = nil
+                    try? store.save(radio)
+                    stored = radio
+                    if !listening, !isTalking {
+                        point(at: .central, radio: radio)
+                    } else {
+                        selected = .central
+                    }
+                }
             }
         } catch {
             // Ohne Netz bleibt der letzte Stand.
@@ -191,17 +278,21 @@ final class RadioModel {
         case .transmitEnded:
             isTalking = false
             await media.setMicrophone(false)
+            // Nach einer Antwort bleibt die Sprechtaste noch eine Weile in diesem Kanal.
+            if target != selected {
+                answerFor(replyWindow)
+            }
         case .transmitFailed(let reason):
             isTalking = false
             message = reason
-        case .incoming(let name):
-            await listen(to: name)
+        case .incoming(let name, let id, let channelName):
+            await listen(to: name, in: RadioTarget(id: id, name: channelName))
         case .audioActivated:
             await media.setAudioAvailable(true)
         case .audioDeactivated:
             await media.setAudioAvailable(false)
             if !isTalking, !listening {
-                await media.disconnect()
+                await disconnect()
             }
         case .remoteTalking(let talking):
             if talking {
@@ -211,6 +302,7 @@ final class RadioModel {
                 endListeningWhenQuiet()
             }
         case .mediaLost:
+            connectedChannel = nil
             endListening()
             if isTalking, let radio = stored {
                 channel.stopTransmitting(channel: radio.channel)
@@ -291,7 +383,7 @@ final class RadioModel {
         message = reason
     }
 
-    /// Die Sprechtaste ist gedrückt: die anderen wecken, verbinden, Mikrofon an.
+    /// Die Sprechtaste ist gedrückt: die anderen im Kanal wecken, verbinden, Mikrofon an.
     private func beginTransmission() async {
         isTalking = true
         guard let radio = stored ?? (try? store.load()), let key = radio.deviceKey,
@@ -301,26 +393,44 @@ final class RadioModel {
             return
         }
         stored = radio
+        // Wohin die Anzeige gerade zeigt; eine Antwort bleibt in diesem Kanal, solange gesprochen wird.
+        let talkTo = target
+        reply?.cancel()
+        reply = nil
         // Zuerst wecken: Die anderen verbinden, während dieses iPhone verbindet.
         do {
-            if case .notFound = try await client.wakeRadioWithDevice(body: .json(.init(deviceKey: key))) {
-                await forgotten(radio)
+            switch try await client.wakeRadioWithDevice(
+                body: .json(.init(deviceKey: key, channel: talkTo.id)))
+            {
+            case .notFound:
+                if talkTo == .central {
+                    await forgotten(radio)
+                    return
+                }
+            case .forbidden:
+                refused(talkTo, radio: radio)
+                channel.stopTransmitting(channel: radio.channel)
                 return
+            default:
+                break
             }
         } catch {
             // Wer schon verbunden ist, hört trotzdem.
         }
-        guard await connect(radio, key: key, client: client) else {
+        guard await connect(talkTo.id, radio: radio, key: key, client: client) else {
             channel.stopTransmitting(channel: radio.channel)
             return
         }
         await media.setMicrophone(true)
     }
 
-    /// Jemand anderer spricht: verbinden und zuhören, bis es still ist.
-    private func listen(to name: String) async {
+    /// Jemand anderer spricht: verbinden und zuhören, bis es still ist. Die Sprechtaste antwortet
+    /// eine Weile in diesem Kanal, wie die Anzeige des Systems zeigt.
+    private func listen(to name: String, in incoming: RadioTarget) async {
         speaker = name
         listening = true
+        target = incoming
+        answerFor(replyWindow)
         guard let radio = stored ?? (try? store.load()), let key = radio.deviceKey,
             let client = deviceClient(radio.host)
         else {
@@ -328,23 +438,59 @@ final class RadioModel {
             return
         }
         stored = radio
-        guard await connect(radio, key: key, client: client) else {
+        guard await connect(incoming.listeningChannel, radio: radio, key: key, client: client) else {
             endListening()
             return
         }
         endListeningWhenQuiet()
     }
 
-    private func connect(_ radio: StoredRadio, key: String, client: Client) async -> Bool {
-        if media.isConnected { return true }
+    /// Nach der Antwortzeit zeigt die Sprechtaste wieder auf den gewählten Kanal.
+    private func answerFor(_ window: Duration) {
+        reply?.cancel()
+        reply = Task { [weak self] in
+            try? await Task.sleep(for: window)
+            guard !Task.isCancelled, let self, !self.isTalking, let radio = self.stored else { return }
+            self.point(at: radio.selected ?? .central, radio: radio)
+        }
+    }
+
+    /// Kein Recht mehr auf den Kanal, etwa nicht mehr im Team: zurück zur Zentrale.
+    private func refused(_ refusedTarget: RadioTarget, radio: StoredRadio) {
+        var updated = radio
+        if updated.selected == refusedTarget {
+            updated.selected = nil
+            try? store.save(updated)
+            stored = updated
+        }
+        point(at: .central, radio: updated)
+        message = "Kein Zugang mehr zu \(refusedTarget.name). Die Sprechtaste spricht wieder in die Zentrale."
+    }
+
+    /// Verbindet mit dem Raum des Kanals; eine Verbindung zu einem anderen Kanal wird erst getrennt.
+    private func connect(_ channelID: String, radio: StoredRadio, key: String, client: Client) async -> Bool {
+        if media.isConnected, connectedChannel == channelID { return true }
+        if media.isConnected {
+            await disconnect()
+        }
         do {
-            switch try await client.createRadioDeviceToken(body: .json(.init(deviceKey: key))) {
+            switch try await client.createRadioDeviceToken(
+                body: .json(.init(deviceKey: key, channel: channelID)))
+            {
             case .created(let created):
                 let access = try created.body.json
                 try await media.connect(url: access.url, token: access.token)
+                connectedChannel = channelID
                 return true
             case .notFound:
-                await forgotten(radio)
+                if channelID == RadioTarget.central.id || channelID == "inbox" {
+                    await forgotten(radio)
+                } else {
+                    refused(target, radio: radio)
+                }
+                return false
+            case .forbidden:
+                refused(target, radio: radio)
                 return false
             default:
                 message = "Der Funk ist im CRM gerade nicht erreichbar."
@@ -354,6 +500,11 @@ final class RadioModel {
             message = "Keine Verbindung zum Funk. Ist das VPN an?"
             return false
         }
+    }
+
+    private func disconnect() async {
+        connectedChannel = nil
+        await media.disconnect()
     }
 
     /// Das CRM kennt den Schlüssel nicht mehr, etwa ohne Rolle Techniker: Funk aus.
@@ -395,7 +546,11 @@ final class RadioModel {
         try? store.delete()
         state = .off
         message = nil
-        await media.disconnect()
+        reply?.cancel()
+        reply = nil
+        selected = .central
+        target = .central
+        await disconnect()
         if tellCRM, let key = radio.deviceKey {
             await leaveCRM(host: radio.host, key: key)
         }

@@ -14,6 +14,7 @@ final class FakePushToTalk: PushToTalkControlling, @unchecked Sendable {
         case begin(UUID)
         case stop(UUID)
         case speaker(String?, UUID)
+        case name(String, UUID)
     }
 
     private let lock = NSLock()
@@ -33,6 +34,7 @@ final class FakePushToTalk: PushToTalkControlling, @unchecked Sendable {
     func beginTransmitting(channel: UUID) { record(.begin(channel)) }
     func stopTransmitting(channel: UUID) { record(.stop(channel)) }
     func setSpeaker(_ name: String?, channel: UUID) { record(.speaker(name, channel)) }
+    func setChannelName(_ name: String, channel: UUID) { record(.name(name, channel)) }
 }
 
 /// Medienserver zum Mitschreiben.
@@ -112,8 +114,26 @@ private enum RadioFixtures {
     static let newPushToken = String(repeating: "cd", count: 32)
     static let deviceKey = String(repeating: "K", count: 43)
     static let newDeviceKey = String(repeating: "N", count: 43)
-    static let access =
-        #"{"token":"token-1","url":"wss://crm.firma.example/funk","expiresAt":"2026-12-18T10:10:00.000Z"}"#
+    /// Zugang je Kanal: Der Token nennt den Kanal, damit die Tests sehen, wohin verbunden wurde.
+    static func access(_ request: FakeServer.Request) -> FakeServer.Reply {
+        let object = try? JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? [String: String]
+        let channel = object?["channel"] ?? "central"
+        return (
+            201,
+            #"{"token":"token-\#(channel)","url":"wss://crm.firma.example/funk","expiresAt":"2026-12-18T10:10:00.000Z"}"#
+        )
+    }
+
+    static let team = "team-00000000-0000-4000-8000-0000000000e1"
+    static let karl = "00000000-0000-4000-8000-0000000000c2"
+    static let dora = "00000000-0000-4000-8000-0000000000d1"
+    static let status = """
+        {"enabled":true,"pushEnabled":true,"channels":[{"id":"central","name":"Zentrale","listeners":[]}],\
+        "teams":[{"id":"\(team)","name":"Team Nord","listeners":[]}],\
+        "people":[{"channelId":"direct-\(dora)","user":{"id":"\(dora)","displayName":"Dora Disponentin"},\
+        "dispatcher":true,"devices":0},{"channelId":"direct-\(karl)","user":{"id":"\(karl)",\
+        "displayName":"Karl Kollege"},"dispatcher":false,"devices":1}]}
+        """
 
     static var radioOn: StoredRadio {
         StoredRadio(host: Fixtures.host, channel: channel, pushToken: pushToken, deviceKey: deviceKey)
@@ -129,14 +149,16 @@ struct RadioTests {
 
     init() {
         server.on("POST", "/api/radio/device/wake") { _ in (200, #"{"woken":1}"#) }
-        server.on("POST", "/api/radio/device/token") { _ in (201, RadioFixtures.access) }
+        server.on("POST", "/api/radio/device/token") { RadioFixtures.access($0) }
         server.on("POST", "/api/radio/device/leave") { _ in (204, "") }
         server.on("POST", "/api/radio/channels/central/listeners") { _ in
             (201, #"{"deviceKey":"\#(RadioFixtures.deviceKey)"}"#)
         }
     }
 
-    private func makeRadio(microphone: Bool = true, signedIn: Bool = true) -> RadioModel {
+    private func makeRadio(
+        microphone: Bool = true, signedIn: Bool = true, replyWindow: Duration = .seconds(120)
+    ) -> RadioModel {
         let server = server
         return RadioModel(
             channel: channel,
@@ -150,14 +172,15 @@ struct RadioTests {
                 return RadioModel.SignedIn(
                     client: Client(apiURL: Fixtures.address.apiURL, transport: server), host: Fixtures.host)
             },
-            quietDelay: .milliseconds(50)
+            quietDelay: .milliseconds(50),
+            replyWindow: replyWindow
         )
     }
 
     /// Ein Funk, der schon an ist, wie nach einem Neustart der App.
-    private func radioThatIsOn(signedIn: Bool = true) throws -> RadioModel {
+    private func radioThatIsOn(signedIn: Bool = true, replyWindow: Duration = .seconds(120)) throws -> RadioModel {
         try store.save(RadioFixtures.radioOn)
-        let radio = makeRadio(signedIn: signedIn)
+        let radio = makeRadio(signedIn: signedIn, replyWindow: replyWindow)
         radio.start()
         return radio
     }
@@ -245,7 +268,7 @@ struct RadioTests {
     @Test func talkingWakesTheOthersAndConnectsWithTheDeviceKey() async throws {
         let radio = try radioThatIsOn(signedIn: false)
         #expect(radio.state == .on)
-        #expect(channel.calls == [.start])
+        #expect(channel.calls == [.start, .name("Zentrale", RadioFixtures.channel)])
 
         radio.beginTalking()
         #expect(channel.calls.last == .begin(RadioFixtures.channel))
@@ -255,9 +278,11 @@ struct RadioTests {
         #expect(radio.isTalking)
         let paths = server.requests.map(\.path)
         #expect(paths == ["/api/radio/device/wake", "/api/radio/device/token"])
-        #expect(try body("POST", "/api/radio/device/wake") == ["deviceKey": RadioFixtures.deviceKey])
-        #expect(try body("POST", "/api/radio/device/token") == ["deviceKey": RadioFixtures.deviceKey])
-        #expect(media.steps == ["connect wss://crm.firma.example/funk token-1", "mic true"])
+        #expect(
+            try body("POST", "/api/radio/device/wake") == ["deviceKey": RadioFixtures.deviceKey, "channel": "central"])
+        #expect(
+            try body("POST", "/api/radio/device/token") == ["deviceKey": RadioFixtures.deviceKey, "channel": "central"])
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-central", "mic true"])
 
         await radio.handle(.audioActivated)
         radio.endTalking()
@@ -267,7 +292,7 @@ struct RadioTests {
         #expect(!radio.isTalking)
         #expect(
             media.steps == [
-                "connect wss://crm.firma.example/funk token-1", "mic true", "audio true", "mic false", "audio false",
+                "connect wss://crm.firma.example/funk token-central", "mic true", "audio true", "mic false", "audio false",
                 "disconnect",
             ])
     }
@@ -283,9 +308,9 @@ struct RadioTests {
 
     @Test func listeningEndsWhenItIsQuiet() async throws {
         let radio = try radioThatIsOn(signedIn: false)
-        await radio.handle(.incoming(speaker: "Dora Disponentin"))
+        await radio.handle(.incoming(speaker: "Dora Disponentin", channel: "central", channelName: "Zentrale"))
         #expect(radio.speaker == "Dora Disponentin")
-        #expect(media.steps == ["connect wss://crm.firma.example/funk token-1"])
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-central"])
         #expect(server.requests("POST", "/api/radio/device/wake").isEmpty)
 
         // Solange jemand spricht, bleibt das iPhone dabei.
@@ -305,7 +330,7 @@ struct RadioTests {
     @Test func anUnknownDeviceKeySwitchesTheRadioOff() async throws {
         server.on("POST", "/api/radio/device/token") { _ in (404, #"{"type":"about:blank","title":"Gerät unbekannt","status":404}"#) }
         let radio = try radioThatIsOn()
-        await radio.handle(.incoming(speaker: "Dora Disponentin"))
+        await radio.handle(.incoming(speaker: "Dora Disponentin", channel: "central", channelName: "Zentrale"))
         #expect(radio.state == .off)
         #expect(radio.speaker == nil)
         #expect(radio.message?.contains("kennt den Funk") == true)
@@ -351,8 +376,8 @@ struct RadioTests {
         #expect(!channel.calls.contains(.leave(RadioFixtures.channel)))
 
         store.setDeviceLocked(false)
-        await radio.handle(.incoming(speaker: "Dora Disponentin"))
-        #expect(media.steps == ["connect wss://crm.firma.example/funk token-1"])
+        await radio.handle(.incoming(speaker: "Dora Disponentin", channel: "central", channelName: "Zentrale"))
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-central"])
     }
 
     @Test func aNewPushTokenGetsANewKeyAndDropsTheOldOne() async throws {
@@ -369,6 +394,77 @@ struct RadioTests {
         #expect(try body("POST", "/api/radio/device/leave") == ["deviceKey": RadioFixtures.deviceKey])
         #expect(try store.load()?.deviceKey == RadioFixtures.newDeviceKey)
         #expect(radio.state == .on)
+    }
+
+    @Test func aChosenTeamGetsTheTalkAndSurvivesARestart() async throws {
+        server.on("GET", "/api/radio") { _ in (200, RadioFixtures.status) }
+        let radio = try radioThatIsOn()
+        await radio.refresh()
+        #expect(radio.options.map(\.name) == ["Zentrale", "Team Nord", "Dora Disponentin", "Karl Kollege"])
+        let team = RadioTarget(id: RadioFixtures.team, name: "Team Nord")
+        radio.select(team)
+        #expect(radio.target == team)
+        #expect(channel.calls.last == .name("Team Nord", RadioFixtures.channel))
+        #expect(try store.load()?.selected == team)
+
+        await radio.handle(.transmitBegan)
+        #expect(try body("POST", "/api/radio/device/wake")["channel"] == RadioFixtures.team)
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-\(RadioFixtures.team)", "mic true"])
+
+        // Nach einem Neustart gilt die Wahl weiter, auch in der Anzeige des Systems.
+        let restarted = makeRadio(signedIn: false)
+        restarted.start()
+        #expect(restarted.target == team)
+        #expect(channel.calls.last == .name("Team Nord", RadioFixtures.channel))
+    }
+
+    @Test func anAnswerGoesToTheLastSpeakersChannelForAWhile() async throws {
+        let radio = try radioThatIsOn(replyWindow: .milliseconds(500))
+        let team = RadioTarget(id: RadioFixtures.team, name: "Team Nord")
+        await radio.handle(.incoming(speaker: "Karl Kollege", channel: team.id, channelName: team.name))
+        #expect(radio.target == team)
+        #expect(radio.selected == .central)
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-\(team.id)"])
+
+        // Gleich danach antworten: in den Teamkanal, nicht in die Zentrale.
+        await radio.handle(.transmitBegan)
+        #expect(try body("POST", "/api/radio/device/wake")["channel"] == team.id)
+        await radio.handle(.transmitEnded)
+
+        // Danach zeigt die Sprechtaste wieder auf den gewählten Kanal.
+        try await eventually { radio.target == .central }
+        #expect(channel.calls.last == .name("Zentrale", RadioFixtures.channel))
+    }
+
+    @Test func aDirectCallIsHeardInTheInboxAndAnsweredToThePerson() async throws {
+        let radio = try radioThatIsOn()
+        let karl = "direct-\(RadioFixtures.karl)"
+        await radio.handle(.incoming(speaker: "Karl Kollege", channel: karl, channelName: "Karl Kollege"))
+        #expect(media.steps == ["connect wss://crm.firma.example/funk token-inbox"])
+
+        await radio.handle(.transmitBegan)
+        #expect(try body("POST", "/api/radio/device/wake") == ["deviceKey": RadioFixtures.deviceKey, "channel": karl])
+        #expect(
+            media.steps == [
+                "connect wss://crm.firma.example/funk token-inbox", "disconnect",
+                "connect wss://crm.firma.example/funk token-\(karl)", "mic true",
+            ])
+    }
+
+    @Test func aChannelWithoutAccessFallsBackToTheCentral() async throws {
+        server.on("POST", "/api/radio/device/wake") { _ in
+            (403, #"{"type":"about:blank","title":"Keine Berechtigung","status":403}"#)
+        }
+        let radio = try radioThatIsOn()
+        let team = RadioTarget(id: RadioFixtures.team, name: "Team Nord")
+        radio.select(team)
+        await radio.handle(.transmitBegan)
+        #expect(radio.target == .central)
+        #expect(radio.selected == .central)
+        #expect(try store.load()?.selected == nil)
+        #expect(channel.calls.last == .stop(RadioFixtures.channel))
+        #expect(radio.message?.contains("Team Nord") == true)
+        #expect(media.steps.isEmpty)
     }
 
     @Test func refreshShowsWhoIsReachable() async throws {
