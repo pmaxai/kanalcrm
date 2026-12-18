@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createServer, constants, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
@@ -11,11 +12,11 @@ import { createMigratedDatabase, type TestDatabase } from './helpers/database.js
 import { addStaff, requestAs } from './helpers/people.js';
 import { createTestSigner, type TestSigner } from './helpers/tokens.js';
 
-/** Invented values only. */
+/** Invented values only; the secret is made per run, like in the CI stack. */
 const SERVER: RadioServer = {
   url: 'wss://crm.example.test/funk',
   apiKey: 'kanalcrm-test',
-  apiSecret: 'nur-fuer-tests-0123456789abcdefghijklmnop',
+  apiSecret: randomBytes(24).toString('hex'),
 };
 const NOW = new Date('2026-12-18T08:00:00Z');
 const token = (digit: string) => digit.repeat(64);
