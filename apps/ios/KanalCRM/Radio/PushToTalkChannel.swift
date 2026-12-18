@@ -9,12 +9,11 @@ import UIKit
 final class PushToTalkChannel: NSObject, PushToTalkControlling, PTChannelManagerDelegate,
     PTChannelRestorationDelegate, @unchecked Sendable
 {
-    /// Name des Kanals in der Anzeige des Systems; vorerst gibt es nur die Zentrale.
-    static let channelName = "Zentrale"
-
     private let lock = NSLock()
     private var manager: PTChannelManager?
     private var transmitting = false
+    /// Name in der Anzeige des Systems, auch für das Wiederherstellen nach einem Neustart.
+    private var channelName = RadioTarget.central.name
     private let events: AsyncStream<RadioEvent>.Continuation
 
     init(events: AsyncStream<RadioEvent>.Continuation) {
@@ -41,7 +40,7 @@ final class PushToTalkChannel: NSObject, PushToTalkControlling, PTChannelManager
             #endif
             return
         }
-        manager.requestJoinChannel(channelUUID: channel, descriptor: Self.descriptor)
+        manager.requestJoinChannel(channelUUID: channel, descriptor: descriptor)
     }
 
     func leave(channel: UUID) {
@@ -61,8 +60,13 @@ final class PushToTalkChannel: NSObject, PushToTalkControlling, PTChannelManager
         currentManager()?.setActiveRemoteParticipant(participant, channelUUID: channel, completionHandler: nil)
     }
 
-    private static var descriptor: PTChannelDescriptor {
-        PTChannelDescriptor(name: channelName, image: nil)
+    func setChannelName(_ name: String, channel: UUID) {
+        lock.withLock { channelName = name }
+        currentManager()?.setChannelDescriptor(descriptor, channelUUID: channel, completionHandler: nil)
+    }
+
+    private var descriptor: PTChannelDescriptor {
+        PTChannelDescriptor(name: lock.withLock { channelName }, image: nil)
     }
 
     private func remember(_ manager: PTChannelManager) {
@@ -140,13 +144,19 @@ final class PushToTalkChannel: NSObject, PushToTalkControlling, PTChannelManager
         channelManager: PTChannelManager, channelUUID: UUID, pushPayload: [String: Any]
     ) -> PTPushResult {
         remember(channelManager)
-        // Das CRM schickt nur den Namen des Sprechers, keine Daten von Kunden oder Aufträgen.
-        let name = (pushPayload["activeSpeaker"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Self.channelName
+        // Das CRM schickt nur Kanal und Namen, keine Daten von Kunden oder Aufträgen (ADR 0029).
+        let text = { (key: String) -> String? in (pushPayload[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        let channel = text("channel") ?? RadioTarget.central.id
+        let channelName = text("channelName") ?? RadioTarget.central.name
+        let name = text("activeSpeaker") ?? channelName
+        // Die Anzeige nennt den Kanal des Sprechers; die Sprechtaste antwortet dorthin.
+        lock.withLock { self.channelName = channelName }
+        channelManager.setChannelDescriptor(descriptor, channelUUID: channelUUID, completionHandler: nil)
         // Es spricht immer nur einer: Wer gerade selbst spricht, gibt den Kanal frei.
         if lock.withLock({ transmitting }) {
             channelManager.stopTransmitting(channelUUID: channelUUID)
         }
-        events.yield(.incoming(speaker: name))
+        events.yield(.incoming(speaker: name, channel: channel, channelName: channelName))
         return .activeRemoteParticipant(PTParticipant(name: name, image: nil))
     }
 
@@ -161,6 +171,6 @@ final class PushToTalkChannel: NSObject, PushToTalkControlling, PTChannelManager
     // MARK: - PTChannelRestorationDelegate
 
     func channelDescriptor(restoredChannelUUID channelUUID: UUID) -> PTChannelDescriptor {
-        Self.descriptor
+        descriptor
     }
 }

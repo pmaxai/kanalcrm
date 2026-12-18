@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Reiter „Funk“: Funk ein- und ausschalten und mit der Zentrale sprechen (ADR 0027).
+/// Reiter „Funk“: Funk ein- und ausschalten, Kanal wählen und sprechen (ADR 0027, 0029).
 struct RadioView: View {
     @Environment(RadioModel.self) private var radio
     @State private var pressing = false
@@ -13,7 +13,7 @@ struct RadioView: View {
                         .disabled(radio.state == .switchingOn || radio.state == .switchingOff)
                 } footer: {
                     Text(
-                        "Ist der Funk an, weckt dich das iPhone, sobald jemand im Kanal Zentrale spricht, auch gesperrt. Antworten kannst du hier oder auf dem Sperrbildschirm."
+                        "Ist der Funk an, weckt dich das iPhone, sobald jemand in der Zentrale, in deinem Team oder direkt mit dir spricht, auch gesperrt. Antworten kannst du hier oder auf dem Sperrbildschirm."
                     )
                 }
 
@@ -25,6 +25,17 @@ struct RadioView: View {
                 }
 
                 if radio.state == .on {
+                    Section {
+                        Picker("Sprechen in", selection: chosen) {
+                            ForEach(radio.options, id: \.self) { option in
+                                Text(label(for: option)).tag(option)
+                            }
+                        }
+                        .disabled(radio.isTalking)
+                    } footer: {
+                        Text("Die Wahl gilt auch für die Sprechtaste auf dem Sperrbildschirm.")
+                    }
+
                     Section {
                         talkButton
                     } footer: {
@@ -73,14 +84,31 @@ struct RadioView: View {
             })
     }
 
+    private var chosen: Binding<RadioTarget> {
+        Binding(get: { radio.selected }, set: { radio.select($0) })
+    }
+
+    private func label(for option: RadioTarget) -> String {
+        guard let person = radio.status?.people.first(where: { $0.target == option }) else {
+            return option.name
+        }
+        if person.dispatcher {
+            return "\(option.name) (Disposition)"
+        }
+        return person.reachable ? option.name : "\(option.name) (kein iPhone mit Funk)"
+    }
+
     private var situation: String {
         if radio.isTalking {
-            return "Du sprichst. Loslassen, damit die anderen antworten können."
+            return "Du sprichst in \(radio.target.name). Loslassen, damit die anderen antworten können."
         }
         if let speaker = radio.speaker {
-            return "Es spricht \(speaker)."
+            return "Es spricht \(speaker) in \(radio.target.name)."
         }
-        return "Taste halten und sprechen. Es spricht immer nur einer."
+        if radio.target != radio.selected {
+            return "Die Sprechtaste antwortet gerade in \(radio.target.name), danach wieder in \(radio.selected.name)."
+        }
+        return "Taste halten und in \(radio.target.name) sprechen. Es spricht immer nur einer."
     }
 
     /// Halten zum Sprechen, wie beim Funkgerät.
