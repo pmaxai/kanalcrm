@@ -22,9 +22,10 @@ settings:
 packages:
   KanalAPI:
     path: Packages/KanalAPI
-  # Medienserver für den Funk (ADR 0027).
+  # Medienserver für den Funk (ADR 0027), fertig übersetzt: derselbe Code wie das Quellpaket,
+  # aber ohne Minuten fürs Übersetzen in jedem CI-Lauf.
   LiveKit:
-    url: https://github.com/livekit/client-sdk-swift
+    url: https://github.com/livekit/client-sdk-swift-xcframework
     from: 2.21.0
 
 targets:

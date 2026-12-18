@@ -38,7 +38,7 @@ scripts/xcode.sh test    # Tests im Simulator (IOS_SIMULATOR="iPhone 17")
 
 **Neuer API-Aufruf:** erst im Vertrag beschreiben, dann die `operationId` in `Packages/KanalAPI/Sources/KanalAPI/openapi-generator-config.yaml` unter `filter` eintragen. Der Generator legt Methode und Typen beim nächsten Build an, z. B. `client.getHealth()`.
 
-**Swift-Pakete aktualisieren:** Versionen in `Packages/KanalAPI/Package.swift` anpassen, dann `scripts/xcode.sh resolve` und `Package.resolved` einchecken.
+**Swift-Pakete aktualisieren:** Versionen in `Packages/KanalAPI/Package.swift` oder `project.yml` (LiveKit, fertig übersetzt als XCFramework) anpassen, dann `scripts/xcode.sh resolve` und `Package.resolved` einchecken.
 
 ## Auslieferung
 
