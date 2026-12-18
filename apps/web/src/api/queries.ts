@@ -60,6 +60,7 @@ export const queryKeys = {
   visitMedia: (id: string) => ['visits', 'media', id] as const,
   videoShares: (id: string) => ['visits', 'video-shares', id] as const,
   videoShareSettings: ['video-share-settings'] as const,
+  radio: ['radio'] as const,
   mediaContent: (id: string) => ['media', 'content', id] as const,
   damageReports: (visitId: string) => ['visits', 'damage-reports', visitId] as const,
   documents: (visitId: string) => ['visits', 'documents', visitId] as const,
@@ -796,6 +797,44 @@ export function useMediaContent(mediaId: string, enabled: boolean) {
           signal,
         }),
       ) as Blob,
+  });
+}
+
+/** Funk: eingerichtet, Adresse des Medienservers, wer den Funk eingeschaltet hat. */
+export function useRadio(enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: queryKeys.radio,
+    queryFn: async ({ signal }) => unwrap(await api.GET('/radio', { signal })),
+    enabled,
+    // Wer den Funk ein- oder ausschaltet, soll die Disposition bald sehen.
+    refetchInterval: 30_000,
+  });
+}
+
+/** Kurzlebiger Zugang zum Kanal „Zentrale“. */
+export function useRadioToken() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST('/radio/channels/{channelId}/token', {
+          params: { path: { channelId: 'central' } },
+        }),
+      ),
+  });
+}
+
+/** Wer zu sprechen beginnt, weckt die iPhones mit eingeschaltetem Funk. */
+export function useWakeRadio() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST('/radio/channels/{channelId}/wake', {
+          params: { path: { channelId: 'central' } },
+        }),
+      ),
   });
 }
 

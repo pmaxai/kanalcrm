@@ -33,8 +33,11 @@ ok "Ohne Pflichtwert verweigert Compose den Start"
 
 # --- Nur der Reverse Proxy veröffentlicht einen Port ---------------------------
 published="$(docker compose config --format json |
-  jq -r '.services | to_entries[] | select(.value.ports) | "\(.key):\(.value.ports | map(.target | tostring) | join(","))"')"
-expect_eq "$published" "proxy:443" "Einziger veröffentlichter Port ist 443 am Reverse Proxy"
+  jq -r '.services | to_entries[] | select(.value.ports) | "\(.key):\(.value.ports | map(.target | tostring) | join(","))"' |
+  sort | paste -sd ' ')"
+# Mit dem Funk (ADR 0027) kommen die Sprach-Ports des Medienservers dazu, an der privaten Adresse.
+expect_eq "$published" "livekit:7881,7882 proxy:443" \
+  "Veröffentlicht sind nur 443 am Reverse Proxy und die Sprach-Ports des Medienservers"
 
 # --- HTTPS mit interner Zertifizierungsstelle ----------------------------------
 for _ in $(seq 1 30); do
@@ -365,5 +368,12 @@ crm_curl -D "$headers_file" -o /dev/null "$base$asset"
 expect_eq "$(header_of cache-control)" "public, max-age=31536000, immutable" \
   "Dateien mit Inhalts-Hash bleiben im Cache"
 expect_eq "$(status_of "$base/assets/gibt-es-nicht.js")" "404" "Fehlende Dateien sind ein 404, nicht die App"
+
+# --- Medienserver für den Funk hinter /funk ---------------------------------------
+for _ in $(seq 1 30); do
+  [[ "$(crm_curl "$base/funk/" 2>/dev/null)" == "OK" ]] && break
+  sleep 1
+done
+expect_eq "$(crm_curl "$base/funk/")" "OK" "Medienserver für den Funk antwortet hinter /funk"
 
 echo "Alle Prüfungen bestanden."

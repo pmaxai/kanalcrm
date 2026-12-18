@@ -13,6 +13,7 @@ import { DunningPage, DunningSettingsPage } from './pages/dunning/DunningPages';
 import { AccountingExportPage, ExportSettingsPage } from './pages/export/ExportPages';
 import { CollectiveInvoicePage } from './pages/collective/CollectiveInvoicePage';
 import { EditInsurerPage, InsurerListPage, NewInsurerPage } from './pages/insurers/InsurerPages';
+import { RadioBar } from './components/RadioBar';
 import { LegalTextsPage } from './pages/LegalTextsPage';
 import { VideoShareSettingsPage } from './pages/VideoShareSettingsPage';
 import { ReportCatalogPage } from './pages/ReportCatalogPage';
@@ -108,6 +109,7 @@ export function App() {
           </button>
         </div>
       </header>
+      {me.data && hasRole(roles, 'dispatcher') && <RadioBar />}
       <main className="app-main">
         {me.isError && !isUnauthorized(me.error) && (
           <div className="notice" role="alert">

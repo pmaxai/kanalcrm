@@ -18,6 +18,9 @@ import { registerPaymentRoutes } from './payments/routes.js';
 import { hideTickets } from './media/tickets.js';
 import type { ShareBucket } from './video-shares/bucket.js';
 import { registerVideoShareRoutes } from './video-shares/routes.js';
+import type { PushToTalkSender } from './radio/apns.js';
+import { registerRadioRoutes } from './radio/routes.js';
+import type { RadioServer } from './radio/token.js';
 import { MAX_MEDIA_BYTES, registerMediaRoutes } from './media/routes.js';
 import { registerReportRoutes } from './reports/routes.js';
 import { registerMailRoutes } from './mail/routes.js';
@@ -79,6 +82,10 @@ export interface AppDependencies {
   mediaDir?: string;
   /** Object storage for share links (ADR 0026); without it there are none */
   shareBucket?: ShareBucket;
+  /** Media server for the radio (ADR 0027); without it there is no radio */
+  radio?: RadioServer;
+  /** Apple's Push-to-Talk; without it devices are not woken */
+  pushToTalk?: PushToTalkSender;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -218,6 +225,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerReportRoutes(app, { db: deps.db, clock });
   registerMediaRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerVideoShareRoutes(app, { db: deps.db, clock, mail, shareBucket: deps.shareBucket });
+  registerRadioRoutes(app, { db: deps.db, clock, server: deps.radio, push: deps.pushToTalk });
   registerDamageReportRoutes(app, { db: deps.db, clock, mail, mediaDir: deps.mediaDir });
   registerSignedDocumentRoutes(app, { db: deps.db, clock, mediaDir: deps.mediaDir });
   registerLegalTextRoutes(app, { db: deps.db, clock });

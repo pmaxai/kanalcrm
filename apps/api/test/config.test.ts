@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig, loadWorkerConfig } from '../src/config.js';
 
@@ -86,5 +87,45 @@ describe('Mailversand', () => {
       expect(String(error)).toContain('MAIL_SENDER');
       expect(String(error)).not.toContain('kein-postfach');
     }
+  });
+});
+
+describe('Funk', () => {
+  // Invented values only, made per run.
+  const secret = randomBytes(24).toString('hex');
+  const pem = '-----BEGIN PRIVATE KEY-----\nnur-ein-platzhalter\n-----END PRIVATE KEY-----\n';
+
+  it('ist ohne Schlüssel aus und mit Schlüsseln unter /funk am CRM erreichbar', () => {
+    expect(loadConfig(minimalEnv)).toMatchObject({ radio: undefined, apns: undefined });
+    const config = loadConfig({
+      ...minimalEnv,
+      RADIO_API_KEY: 'kanalcrm',
+      RADIO_API_SECRET: secret,
+      APNS_KEY_ID: 'ABC123DEFG',
+      APNS_TEAM_ID: 'TEAM123456',
+      APNS_PRIVATE_KEY: Buffer.from(pem).toString('base64'),
+    });
+    expect(config.radio).toEqual({
+      url: 'wss://crm.test/funk',
+      apiKey: 'kanalcrm',
+      apiSecret: secret,
+    });
+    expect(config.apns).toEqual({
+      keyId: 'ABC123DEFG',
+      teamId: 'TEAM123456',
+      privateKey: pem,
+      topic: 'com.antalyse.kanalcrm.voip-ptt',
+      url: 'https://api.push.apple.com',
+    });
+  });
+
+  it('verlangt Schlüssel und Geheimnis zusammen, das Geheimnis lang genug, und den APNs-Schlüssel ganz', () => {
+    expect(() => loadConfig({ ...minimalEnv, RADIO_API_KEY: 'kanalcrm' })).toThrow(
+      /RADIO_API_SECRET/,
+    );
+    expect(() =>
+      loadConfig({ ...minimalEnv, RADIO_API_KEY: 'kanalcrm', RADIO_API_SECRET: 'zu-kurz' }),
+    ).toThrow(/RADIO_API_SECRET/);
+    expect(() => loadConfig({ ...minimalEnv, APNS_KEY_ID: 'ABC123DEFG' })).toThrow(/APNS_TEAM_ID/);
   });
 });

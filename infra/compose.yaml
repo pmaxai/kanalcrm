@@ -9,7 +9,8 @@ services:
     environment:
       CRM_HOST: ${CRM_HOST:?CRM_HOST in .env setzen}
     ports:
-      # Einziger veröffentlichter Port. Die VM hat keine öffentliche Adresse (ADR 0004).
+      # Einziger veröffentlichter HTTPS-Port; dazu nur die Sprach-Ports des Funks. Die VM hat keine
+      # öffentliche Adresse (ADR 0004).
       - '${CRM_BIND_ADDRESS:-0.0.0.0}:443:443'
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -89,6 +90,12 @@ services:
       ROUTING_URL: http://routing:5000
       # Nur die Adresse des Buckets für Freigabelinks (ADR 0026); die Schlüssel bekommt nur der Worker.
       SHARE_BUCKET_URL: ${SHARE_BUCKET_URL:-}
+      # Funk (ADR 0027): Schlüssel des Medienservers und Apples Push-to-Talk; leer = kein Funk.
+      RADIO_API_KEY: ${RADIO_API_KEY:-}
+      RADIO_API_SECRET: ${RADIO_API_SECRET:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_PRIVATE_KEY: ${APNS_PRIVATE_KEY:-}
     volumes:
       # Originale der Fotos, unverändert und nur von der API beschrieben.
       - media:/data/media
@@ -180,6 +187,26 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # Medienserver für den Funk (ADR 0027): Sprache nur im privaten Netz, keine Aufzeichnung. Läuft
+  # erst mit COMPOSE_PROFILES=funk und Schlüsseln in .env (infra/README.md, „Funk einrichten“).
+  livekit:
+    image: livekit/livekit-server:v1.13
+    profiles: [funk]
+    restart: unless-stopped
+    command: ['--config', '/etc/livekit.yaml', '--node-ip', '${RADIO_NODE_IP:-127.0.0.1}']
+    environment:
+      LIVEKIT_KEYS: '${RADIO_API_KEY:-}: ${RADIO_API_SECRET:-}'
+    ports:
+      # Sprache direkt vom Gerät über das VPN an die private Adresse; WebRTC geht nicht durch den
+      # Reverse Proxy. Die Verbindung selbst baut der Client über /funk am Reverse Proxy auf.
+      - '${CRM_BIND_ADDRESS:-0.0.0.0}:7881:7881/tcp'
+      - '${CRM_BIND_ADDRESS:-0.0.0.0}:7882:7882/udp'
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    read_only: true
+    tmpfs:
+      - /tmp
 
   web:
     image: ghcr.io/pmaxai/kanalcrm-web:${CRM_VERSION:-latest}

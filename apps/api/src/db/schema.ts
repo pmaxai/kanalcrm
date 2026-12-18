@@ -395,6 +395,16 @@ export interface VideoShareTable {
   removed_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
 }
 
+/** A device with the radio switched on; only the current state, no history (ADR 0027). */
+export interface RadioListenerTable {
+  /** Push token for Apple's Push-to-Talk, hex */
+  push_token: string;
+  user_id: string;
+  /** 'central' */
+  channel_id: string;
+  joined_at: Date;
+}
+
 /** Validity of share links chosen in advance; exactly one row. */
 export interface VideoShareSettingsTable {
   id: ColumnType<boolean, boolean | undefined, never>;
@@ -775,6 +785,7 @@ export interface Database {
   media_ticket: MediaTicketTable;
   video_share: VideoShareTable;
   video_share_settings: VideoShareSettingsTable;
+  radio_listener: RadioListenerTable;
   signed_document: SignedDocumentTable;
   legal_text: LegalTextTable;
   damage_report: DamageReportTable;

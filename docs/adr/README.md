@@ -32,3 +32,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0024](0024-unterschriebene-dokumente-vom-iphone.md) | Unterschriebene Dokumente als PDF vom iPhone           | Angenommen                               |
 | [0025](0025-videos-mit-tickets.md)                   | Videos mit Tickets hochladen und abspielen             | Angenommen                               |
 | [0026](0026-freigabelinks-im-objektspeicher.md)      | Freigabelinks über den Objektspeicher von Exoscale     | Angenommen                               |
+| [0027](0027-funk-mit-livekit-und-push-to-talk.md)    | Funk mit LiveKit und Apples Push-to-Talk               | Angenommen                               |

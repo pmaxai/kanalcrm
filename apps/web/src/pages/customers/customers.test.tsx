@@ -120,7 +120,8 @@ describe('Kundenliste', () => {
         'true',
       ),
     );
-    expect(new URL(requests()[1]?.url ?? '').searchParams.get('includeArchived')).toBe('false');
+    const first = requests().find((request) => new URL(request.url).pathname === '/api/customers');
+    expect(new URL(first?.url ?? '').searchParams.get('includeArchived')).toBe('false');
   });
 
   it('bietet „Neuer Kunde“ nur Dispatchern an', async () => {

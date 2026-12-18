@@ -1,4 +1,5 @@
-# Reverse Proxy des KanalMax CRM. Einziger Dienst mit veröffentlichtem Port.
+# Reverse Proxy des KanalMax CRM. Einziger Dienst mit veröffentlichtem HTTPS-Port; dazu kommen nur
+# die Sprach-Ports des Medienservers für den Funk (ADR 0027).
 # Der Hostname kommt aus CRM_HOST in infra/.env.
 
 {
@@ -28,6 +29,12 @@
 	# API, ohne das Präfix /api weitergereicht
 	handle_path /api/* {
 		reverse_proxy api:3000
+	}
+
+	# Medienserver für den Funk (ADR 0027): Verbindungsaufbau über WebSocket, ohne das Präfix /funk.
+	# Die Sprache selbst geht direkt an die Ports des Medienservers.
+	handle_path /funk/* {
+		reverse_proxy livekit:7880
 	}
 
 	# Weboberfläche für alles andere

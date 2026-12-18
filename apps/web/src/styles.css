@@ -834,3 +834,26 @@ svg.photo {
 .pre-wrap {
   white-space: pre-wrap;
 }
+
+/* Funk der Disposition: eine Leiste unter dem Kopf, auf jeder Seite. */
+.radio-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1.5rem;
+  border-bottom: 1px solid #d0d7de;
+  background: #f6f8fa;
+}
+
+.radio-talk {
+  min-width: 8rem;
+  touch-action: none;
+  user-select: none;
+}
+
+.radio-talk.talking {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
