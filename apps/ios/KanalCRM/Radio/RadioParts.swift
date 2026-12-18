@@ -36,8 +36,6 @@ protocol PushToTalkControlling: AnyObject, Sendable {
     func stopTransmitting(channel: UUID)
     /// `nil`: Niemand spricht mehr, das System darf die Audio-Sitzung beenden.
     func setSpeaker(_ name: String?, channel: UUID)
-    /// Ob der Medienserver erreichbar ist; das System zeigt es an.
-    func setReady(_ ready: Bool, channel: UUID)
 }
 
 /// Verbindung zum Medienserver.
