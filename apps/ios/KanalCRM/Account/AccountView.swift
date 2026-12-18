@@ -6,6 +6,7 @@ struct AccountView: View {
     var pendingReports = 0
 
     @Environment(Session.self) private var session
+    @Environment(RadioModel.self) private var radio
     @State private var confirmsSignOut = false
     @AppStorage(VideoSettings.cellularKey) private var videosOverCellular = false
 
@@ -80,7 +81,11 @@ struct AccountView: View {
                 Button("Abmelden", role: .destructive) {
                     // Laufende Hintergrund-Uploads enden mit der Anmeldung.
                     VideoTransfer.shared.cancelAll()
-                    Task { await session.signOut() }
+                    Task {
+                        // Der Funk gehört zur Person; ohne Anmeldung weckt er dieses iPhone nicht mehr.
+                        await radio.switchOff()
+                        await session.signOut()
+                    }
                 }
             } message: {
                 Text(signOutWarning)
@@ -89,7 +94,7 @@ struct AccountView: View {
     }
 
     private var signOutWarning: String {
-        let base = "Die Anmeldung endet, und alle Daten der App werden von diesem iPhone gelöscht."
+        let base = "Die Anmeldung endet, der Funk geht aus, und alle Daten der App werden von diesem iPhone gelöscht."
         guard pendingReports > 0 else { return base }
         let lost =
             pendingReports == 1

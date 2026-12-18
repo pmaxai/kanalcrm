@@ -40,6 +40,8 @@ final class Session {
     private let now: @Sendable () -> Date
     @ObservationIgnored private var tokens: TokenProvider?
     @ObservationIgnored private var address: ServerAddress?
+    /// Der Schlüsselbund war beim Start gesperrt.
+    @ObservationIgnored private var waitsForUnlock = false
 
     init(
         store: any SessionStore,
@@ -76,16 +78,34 @@ final class Session {
 
     /// Übernimmt beim Start die gespeicherte Anmeldung, wenn sie zur Adresse des CRM passt.
     func restore(address: ServerAddress?) {
+        let stored: StoredSession?
+        do {
+            stored = try store.load()
+        } catch let error as KeychainError where error.isDeviceLocked {
+            // Der Funk weckt die App auch bei gesperrtem iPhone; die Anmeldung kommt nach dem Entsperren.
+            waitsForUnlock = true
+            return
+        } catch {
+            stored = nil
+        }
+        waitsForUnlock = false
         if !defaults.bool(forKey: Self.installMarkerKey) {
             try? store.delete()
             defaults.set(true, forKey: Self.installMarkerKey)
+            return
         }
-        guard let stored = try? store.load() else { return }
+        guard let stored else { return }
         guard let address, stored.host == address.host else {
             try? store.delete()
             return
         }
         start(stored, address: address, endpoints: nil)
+    }
+
+    /// Holt die Anmeldung nach, wenn die App bei gesperrtem iPhone gestartet ist.
+    func deviceUnlocked(address: ServerAddress?) {
+        guard waitsForUnlock, !isSignedIn else { return }
+        restore(address: address)
     }
 
     /// Ändert sich die Adresse des CRM, gehört die Anmeldung zum alten Server und wird verworfen.
@@ -189,6 +209,11 @@ final class Session {
     /// Adresse der API, etwa für Hintergrund-Uploads mit Ticket.
     var apiURL: URL? {
         address?.apiURL
+    }
+
+    /// Das CRM der Anmeldung, etwa für den Funk.
+    var host: String? {
+        address?.host
     }
 
     /// Client für die API mit dem Zugriffstoken der Anmeldung.

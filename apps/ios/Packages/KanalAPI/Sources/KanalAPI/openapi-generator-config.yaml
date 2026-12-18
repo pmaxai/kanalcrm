@@ -25,3 +25,8 @@ filter:
     - setMediaAnnotation
     - registerSignedDocument
     - uploadSignedDocument
+    - getRadio
+    - joinRadioChannel
+    - createRadioDeviceToken
+    - wakeRadioWithDevice
+    - leaveRadioWithDevice

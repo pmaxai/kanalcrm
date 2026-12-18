@@ -2452,7 +2452,8 @@ paths:
       summary: Funk am Gerät einschalten
       description: |
         Das iPhone meldet seinen Push-Token für Apples Push-to-Talk; ab jetzt weckt das CRM es, wenn
-        jemand im Kanal spricht. Derselbe Token ein zweites Mal ändert nichts.
+        jemand im Kanal spricht. Die Antwort enthält einen Schlüssel nur für den Funk auf diesem Gerät
+        (ADR 0028); meldet sich derselbe Token noch einmal, gilt nur der neue Schlüssel.
       x-roles:
         - technician
       parameters:
@@ -2464,8 +2465,12 @@ paths:
             schema:
               $ref: '#/components/schemas/RadioListenerInput'
       responses:
-        '204':
-          description: Eingeschaltet.
+        '201':
+          description: Eingeschaltet; der Schlüssel für den Funk auf diesem Gerät.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioDevice'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2523,6 +2528,87 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /radio/device/token:
+    post:
+      tags:
+        - radio
+      operationId: createRadioDeviceToken
+      summary: Zugang zum Kanal mit dem Geräteschlüssel
+      description: |
+        Wie `POST /radio/channels/{channelId}/token`, aber mit dem Schlüssel des Geräts statt der
+        Anmeldung: für ein gesperrtes iPhone, das Apples Push-to-Talk geweckt hat (ADR 0028). Ein
+        unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RadioDeviceInput'
+      responses:
+        '201':
+          description: Der Zugang.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /radio/device/wake:
+    post:
+      tags:
+        - radio
+      operationId: wakeRadioWithDevice
+      summary: Zu sprechen beginnen mit dem Geräteschlüssel
+      description: |
+        Wie `POST /radio/channels/{channelId}/wake`, aber mit dem Schlüssel des Geräts: wenn der
+        Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RadioDeviceInput'
+      responses:
+        '200':
+          description: Geweckt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioWakeResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /radio/device/leave:
+    post:
+      tags:
+        - radio
+      operationId: leaveRadioWithDevice
+      summary: Funk am Gerät ausschalten mit dem Geräteschlüssel
+      description: |
+        Wie `DELETE /radio/channels/{channelId}/listeners/{pushToken}`, aber mit dem Schlüssel des
+        Geräts: auch nach dem Abmelden oder wenn der Techniker den Kanal in der Anzeige des iPhones
+        verlässt (ADR 0028). Der Schlüssel gilt danach nicht mehr; ein unbekannter Schlüssel ergibt 204.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RadioDeviceInput'
+      responses:
+        '204':
+          description: Ausgeschaltet.
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /visits/{visitId}/video-shares:
     get:
       tags:
@@ -5427,6 +5513,28 @@ components:
           type: string
           pattern: '^[0-9a-f]{32,256}$'
           description: Push-Token für Apples Push-to-Talk, den das iPhone beim Einschalten bekommt.
+    RadioDevice:
+      type: object
+      additionalProperties: false
+      description: |
+        Schlüssel nur für den Funk auf diesem Gerät (ADR 0028): Damit holt die App bei gesperrtem
+        iPhone einen Zugang zum Kanal und weckt die anderen, ohne die Anmeldung zu brauchen. Er gilt,
+        bis der Funk am Gerät ausgeschaltet wird.
+      required:
+        - deviceKey
+      properties:
+        deviceKey:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+    RadioDeviceInput:
+      type: object
+      additionalProperties: false
+      required:
+        - deviceKey
+      properties:
+        deviceKey:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
     RadioWakeResult:
       type: object
       additionalProperties: false

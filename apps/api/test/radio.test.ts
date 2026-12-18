@@ -117,7 +117,8 @@ describe('Funk, Kanal Zentrale', () => {
     const join = await as('technician', 'POST', '/radio/channels/central/listeners', {
       pushToken: token('a'),
     });
-    expect(join.statusCode).toBe(204);
+    expect(join.statusCode).toBe(201);
+    expectMatchesContract('/radio/channels/{channelId}/listeners', 'post', join);
     // Twice changes nothing; a second device counts as its own.
     await as('technician', 'POST', '/radio/channels/central/listeners', { pushToken: token('a') });
     await as('technician', 'POST', '/radio/channels/central/listeners', { pushToken: token('b') });
@@ -191,6 +192,78 @@ describe('Funk, Kanal Zentrale', () => {
       .where('action', 'like', 'radio%')
       .execute();
     expect(audit).toEqual([]);
+  });
+
+  it('lässt ein gesperrtes iPhone mit seinem Geräteschlüssel funken, nur solange der Funk an ist', async () => {
+    await database.db
+      .insertInto('radio_listener')
+      .values({ push_token: token('c'), user_id: colleague, channel_id: 'central', joined_at: NOW })
+      .execute();
+    const joined = await as('technician', 'POST', '/radio/channels/central/listeners', {
+      pushToken: token('a'),
+    });
+    const { deviceKey } = joined.json() as { deviceKey: string };
+    expect(deviceKey).toMatch(/^[\w-]{43}$/);
+    // Only its SHA-256 is kept.
+    const stored = await database.db.selectFrom('radio_listener').select('key_sha256').execute();
+    expect(JSON.stringify(stored)).not.toContain(deviceKey);
+
+    const device = (url: string, key = deviceKey) =>
+      app.inject({ method: 'POST', url, payload: { deviceKey: key } });
+    const access = await device('/radio/device/token');
+    expect(access.statusCode).toBe(201);
+    expectMatchesContract('/radio/device/token', 'post', access);
+    const { payload } = await jwtVerify(
+      (access.json() as { token: string }).token,
+      new TextEncoder().encode(SERVER.apiSecret),
+      { currentDate: NOW },
+    );
+    expect(payload).toMatchObject({ name: 'techniker', video: { room: 'central' } });
+    const woken = await device('/radio/device/wake');
+    expect(woken.statusCode).toBe(200);
+    expectMatchesContract('/radio/device/wake', 'post', woken);
+    expect(push.calls.at(-1)).toEqual({
+      tokens: [token('c')],
+      payload: { aps: {}, channel: 'central', activeSpeaker: 'techniker' },
+    });
+
+    // Joining again gives a new key; the old one stops working.
+    const again = await as('technician', 'POST', '/radio/channels/central/listeners', {
+      pushToken: token('a'),
+    });
+    const renewed = (again.json() as { deviceKey: string }).deviceKey;
+    expect((await device('/radio/device/token')).statusCode).toBe(404);
+    expect((await device('/radio/device/token', renewed)).statusCode).toBe(201);
+    expect((await device('/radio/device/token', 'kurz')).statusCode).toBe(400);
+
+    // Without the role technician, the key opens nothing.
+    await database.db
+      .updateTable('app_user')
+      .set({ roles: [] })
+      .where('username', '=', 'techniker')
+      .execute();
+    expect((await device('/radio/device/wake', renewed)).statusCode).toBe(404);
+    await database.db
+      .updateTable('app_user')
+      .set({ roles: ['technician'] })
+      .where('username', '=', 'techniker')
+      .execute();
+
+    // Switched off on the device itself, without the sign-in; the key is gone with the device.
+    const left = await device('/radio/device/leave', renewed);
+    expect(left.statusCode).toBe(204);
+    expect((await device('/radio/device/wake', renewed)).statusCode).toBe(404);
+    expect((await device('/radio/device/leave', renewed)).statusCode).toBe(204);
+    const listeners = await database.db.selectFrom('radio_listener').select('push_token').execute();
+    expect(listeners).toEqual([{ push_token: token('c') }]);
+
+    // Switched off with the sign-in, the key is gone as well.
+    const third = await as('technician', 'POST', '/radio/channels/central/listeners', {
+      pushToken: token('a'),
+    });
+    await as('technician', 'DELETE', `/radio/channels/central/listeners/${token('a')}`);
+    const thirdKey = (third.json() as { deviceKey: string }).deviceKey;
+    expect((await device('/radio/device/wake', thirdKey)).statusCode).toBe(404);
   });
 
   it('gibt ohne Medienserver keinen Zugang und weckt ohne Push niemanden', async () => {

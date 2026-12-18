@@ -1,5 +1,6 @@
 import Foundation
 import KanalAPI
+import Security
 
 @testable import KanalCRM
 
@@ -113,9 +114,18 @@ final class FakeServer: HTTPSending, ClientTransport, @unchecked Sendable {
 final class MemoryStore: SessionStore, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: StoredSession?
+    private var locked = false
+
+    /// Wie der Schlüsselbund bei gesperrtem iPhone: Lesen scheitert.
+    func setDeviceLocked(_ value: Bool) {
+        lock.withLock { locked = value }
+    }
 
     func load() throws -> StoredSession? {
-        lock.withLock { stored }
+        try lock.withLock {
+            if locked { throw KeychainError(status: errSecInteractionNotAllowed) }
+            return stored
+        }
     }
 
     func save(_ session: StoredSession) throws {

@@ -22,6 +22,10 @@ settings:
 packages:
   KanalAPI:
     path: Packages/KanalAPI
+  # Medienserver für den Funk (ADR 0027).
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    from: 2.21.0
 
 targets:
   KanalCRM:
@@ -31,6 +35,14 @@ targets:
       - path: KanalCRM
     dependencies:
       - package: KanalAPI
+      - package: LiveKit
+        product: LiveKit
+    entitlements:
+      path: build/KanalCRM.entitlements
+      properties:
+        # Funk mit Apples Push-to-Talk (ADR 0027); für TestFlight setzt Xcode beim Export „production“.
+        com.apple.developer.push-to-talk: true
+        aps-environment: development
     info:
       path: build/Info.plist
       properties:
@@ -42,6 +54,9 @@ targets:
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: Mit der Kamera fotografierst du vor und nach der Arbeit für den Bericht.
         NSFaceIDUsageDescription: Mit Face ID entsperrst du KanalMax, damit niemand anderer an die Daten auf dem iPhone kommt.
+        NSMicrophoneUsageDescription: Mit dem Mikrofon sprichst du im Funk mit der Zentrale, solange du die Sprechtaste hältst.
+        # Push-to-Talk weckt die App für den Funk, auch bei gesperrtem iPhone (ADR 0027).
+        UIBackgroundModes: [push-to-talk, audio]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
