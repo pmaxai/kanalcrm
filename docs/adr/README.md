@@ -34,3 +34,4 @@ Neue Entscheidungen beginnen als Kopie von [0000-vorlage.md](0000-vorlage.md) mi
 | [0026](0026-freigabelinks-im-objektspeicher.md)      | Freigabelinks über den Objektspeicher von Exoscale     | Angenommen                               |
 | [0027](0027-funk-mit-livekit-und-push-to-talk.md)    | Funk mit LiveKit und Apples Push-to-Talk               | Angenommen, teilweise ersetzt durch 0028 |
 | [0028](0028-funkschluessel-gesperrte-iphones.md)     | Schlüssel für den Funk auf gesperrten iPhones          | Angenommen                               |
+| [0029](0029-funk-team-und-einzelkanaele.md)          | Team- und Einzelkanäle im Funk                         | Angenommen                               |

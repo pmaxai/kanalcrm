@@ -12,22 +12,30 @@ export interface RadioServer {
 export const RADIO_TOKEN_SECONDS = 10 * 60;
 
 /**
- * Access to one channel of the media server: listen and speak with the microphone, nothing else.
- * The format is LiveKit's: an HS256 JWT with the grants under `video`.
+ * Access to one room of the media server: listen and speak with the microphone, nothing else; in
+ * an inbox only one of the two (ADR 0029). The format is LiveKit's: an HS256 JWT with the grants
+ * under `video`.
  */
 export async function radioToken(
   server: RadioServer,
-  input: { channelId: string; userId: string; name: string; now: Date },
+  input: {
+    room: string;
+    userId: string;
+    name: string;
+    now: Date;
+    canSubscribe?: boolean;
+    canPublish?: boolean;
+  },
 ): Promise<{ token: string; expiresAt: Date }> {
   const issuedAt = Math.floor(input.now.getTime() / 1000);
   const expiresAt = new Date((issuedAt + RADIO_TOKEN_SECONDS) * 1000);
   const token = await new SignJWT({
     name: input.name,
     video: {
-      room: input.channelId,
+      room: input.room,
       roomJoin: true,
-      canSubscribe: true,
-      canPublish: true,
+      canSubscribe: input.canSubscribe ?? true,
+      canPublish: input.canPublish ?? true,
       canPublishData: false,
       canPublishSources: ['microphone'],
     },

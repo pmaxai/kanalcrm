@@ -812,27 +812,30 @@ export function useRadio(enabled: boolean) {
   });
 }
 
-/** Kurzlebiger Zugang zum Kanal „Zentrale“. */
+/**
+ * Kurzlebiger Zugang zu einem Funkkanal (ADR 0029): `central`, `team-<id>`, `direct-<userId>`
+ * (ins Postfach dieser Person sprechen) oder `inbox` (das eigene Postfach hören).
+ */
 export function useRadioToken() {
   const api = useApi();
   return useMutation({
-    mutationFn: async () =>
+    mutationFn: async (channelId: string) =>
       unwrap(
         await api.POST('/radio/channels/{channelId}/token', {
-          params: { path: { channelId: 'central' } },
+          params: { path: { channelId } },
         }),
       ),
   });
 }
 
-/** Wer zu sprechen beginnt, weckt die iPhones mit eingeschaltetem Funk. */
+/** Wer zu sprechen beginnt, weckt die iPhones mit eingeschaltetem Funk, die den Kanal hören. */
 export function useWakeRadio() {
   const api = useApi();
   return useMutation({
-    mutationFn: async () =>
+    mutationFn: async (channelId: string) =>
       unwrap(
         await api.POST('/radio/channels/{channelId}/wake', {
-          params: { path: { channelId: 'central' } },
+          params: { path: { channelId } },
         }),
       ),
   });
