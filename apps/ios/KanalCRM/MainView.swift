@@ -1,7 +1,7 @@
 import Combine
 import SwiftUI
 
-/// Die App nach Anmeldung und Entsperren: Einsätze und Konto.
+/// Die App nach Anmeldung und Entsperren: Einsätze, Funk und Konto.
 struct MainView: View {
     /// Lebt nur, solange jemand angemeldet und die App entsperrt ist.
     @State private var visits = VisitsModel.live()
@@ -17,6 +17,9 @@ struct MainView: View {
         TabView {
             Tab("Einsätze", systemImage: "list.bullet.clipboard") {
                 VisitsView(model: visits)
+            }
+            Tab("Funk", systemImage: "antenna.radiowaves.left.and.right") {
+                RadioView()
             }
             Tab("Konto", systemImage: "person.crop.circle") {
                 AccountView(

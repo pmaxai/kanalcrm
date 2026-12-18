@@ -136,6 +136,29 @@ struct SessionTests {
         #expect(defaults.bool(forKey: Session.installMarkerKey))
     }
 
+    @Test func startWhileLockedWaitsForUnlocking() throws {
+        // Der Funk startet die App bei gesperrtem iPhone; Schlüsselbund und Einstellungen sind zu.
+        defaults.removeObject(forKey: Session.installMarkerKey)
+        try store.save(Fixtures.storedSession(expiresAt: .now.addingTimeInterval(300)))
+        store.setDeviceLocked(true)
+        session.restore(address: Fixtures.address)
+        #expect(!session.isSignedIn)
+        #expect(!defaults.bool(forKey: Session.installMarkerKey))
+
+        defaults.set(true, forKey: Session.installMarkerKey)
+        store.setDeviceLocked(false)
+        session.deviceUnlocked(address: Fixtures.address)
+        #expect(session.isSignedIn)
+        #expect(try store.load() != nil)
+    }
+
+    @Test func unlockingDoesNotRestoreAfterANormalStart() throws {
+        session.restore(address: Fixtures.address)
+        try store.save(Fixtures.storedSession(expiresAt: .now.addingTimeInterval(300)))
+        session.deviceUnlocked(address: Fixtures.address)
+        #expect(!session.isSignedIn)
+    }
+
     @Test func expiredSessionSignsOut() async throws {
         server.on("POST", Fixtures.tokenPath) { _ in (400, #"{"error":"invalid_grant"}"#) }
         try store.save(Fixtures.storedSession(expiresAt: .now.addingTimeInterval(-60)))

@@ -403,6 +403,8 @@ export interface RadioListenerTable {
   /** 'central' */
   channel_id: string;
   joined_at: Date;
+  /** SHA-256 of the device key for a locked iPhone (ADR 0028) */
+  key_sha256: ColumnType<string | null, string | null | undefined, string | null>;
 }
 
 /** Validity of share links chosen in advance; exactly one row. */

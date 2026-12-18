@@ -143,6 +143,15 @@ case "$command" in
     fi
     echo "Archiv: Version $version ($build)"
 
+    # Unsigniert fehlen im Archiv die Berechtigungen aus project.yml (Push-to-Talk, Push), und der
+    # Export übernimmt nur, was in der Signatur steht. Eine Ad-hoc-Signatur trägt sie ein.
+    app="$archive/Products/Applications/KanalCRM.app"
+    for framework in "$app"/Frameworks/*.framework; do
+      [[ -e "$framework" ]] || continue
+      codesign --force --sign - --timestamp=none "$framework"
+    done
+    codesign --force --sign - --timestamp=none --entitlements build/KanalCRM.entitlements "$app"
+
     cat >"$work/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -175,6 +184,16 @@ EOF
     if [[ "$command" == upload ]]; then
       echo "Build $BUILD_NUMBER ist zu App Store Connect hochgeladen."
     else
+      # Ohne die Berechtigung für Push-to-Talk startet der Funk auf dem iPhone nicht.
+      unzip -q -o build/export/*.ipa -d "$work/ipa"
+      codesign --display --entitlements - "$work"/ipa/Payload/KanalCRM.app >"$work/entitlements.txt" 2>&1
+      cat "$work/entitlements.txt"
+      for entitlement in com.apple.developer.push-to-talk aps-environment; do
+        if ! grep -q "$entitlement" "$work/entitlements.txt"; then
+          echo "Signierte App ohne Berechtigung $entitlement." >&2
+          exit 1
+        fi
+      done
       echo "Build $BUILD_NUMBER ist signiert: build/export"
     fi
     ;;

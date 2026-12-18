@@ -10,6 +10,11 @@ protocol SessionStore: Sendable {
 
 struct KeychainError: Error, Equatable {
     let status: OSStatus
+
+    /// Das iPhone ist gesperrt, etwa wenn der Funk die App im Hintergrund startet (ADR 0028).
+    var isDeviceLocked: Bool {
+        status == errSecInteractionNotAllowed
+    }
 }
 
 /// Legt die Anmeldung im Schlüsselbund ab: nur auf diesem Gerät, nur bei entsperrtem Gerät lesbar,

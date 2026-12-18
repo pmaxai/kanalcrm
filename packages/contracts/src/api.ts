@@ -1199,7 +1199,8 @@ export interface paths {
         /**
          * Funk am Gerät einschalten
          * @description Das iPhone meldet seinen Push-Token für Apples Push-to-Talk; ab jetzt weckt das CRM es, wenn
-         *     jemand im Kanal spricht. Derselbe Token ein zweites Mal ändert nichts.
+         *     jemand im Kanal spricht. Die Antwort enthält einen Schlüssel nur für den Funk auf diesem Gerät
+         *     (ADR 0028); meldet sich derselbe Token noch einmal, gilt nur der neue Schlüssel.
          */
         post: operations["joinRadioChannel"];
         delete?: never;
@@ -1244,6 +1245,71 @@ export interface paths {
          *     eingerichteten Push weckt es niemanden. Nichts davon wird gespeichert.
          */
         post: operations["wakeRadioChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zugang zum Kanal mit dem Geräteschlüssel
+         * @description Wie `POST /radio/channels/{channelId}/token`, aber mit dem Schlüssel des Geräts statt der
+         *     Anmeldung: für ein gesperrtes iPhone, das Apples Push-to-Talk geweckt hat (ADR 0028). Ein
+         *     unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404.
+         */
+        post: operations["createRadioDeviceToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/device/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zu sprechen beginnen mit dem Geräteschlüssel
+         * @description Wie `POST /radio/channels/{channelId}/wake`, aber mit dem Schlüssel des Geräts: wenn der
+         *     Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028).
+         */
+        post: operations["wakeRadioWithDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/device/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Funk am Gerät ausschalten mit dem Geräteschlüssel
+         * @description Wie `DELETE /radio/channels/{channelId}/listeners/{pushToken}`, aber mit dem Schlüssel des
+         *     Geräts: auch nach dem Abmelden oder wenn der Techniker den Kanal in der Anzeige des iPhones
+         *     verlässt (ADR 0028). Der Schlüssel gilt danach nicht mehr; ein unbekannter Schlüssel ergibt 204.
+         */
+        post: operations["leaveRadioWithDevice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2725,6 +2791,17 @@ export interface components {
         RadioListenerInput: {
             /** @description Push-Token für Apples Push-to-Talk, den das iPhone beim Einschalten bekommt. */
             pushToken: string;
+        };
+        /**
+         * @description Schlüssel nur für den Funk auf diesem Gerät (ADR 0028): Damit holt die App bei gesperrtem
+         *     iPhone einen Zugang zum Kanal und weckt die anderen, ohne die Anmeldung zu brauchen. Er gilt,
+         *     bis der Funk am Gerät ausgeschaltet wird.
+         */
+        RadioDevice: {
+            deviceKey: string;
+        };
+        RadioDeviceInput: {
+            deviceKey: string;
         };
         RadioWakeResult: {
             /** @description Geräte, an die das CRM einen Push geschickt hat. */
@@ -7048,12 +7125,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Eingeschaltet. */
-            204: {
+            /** @description Eingeschaltet; der Schlüssel für den Funk auf diesem Gerät. */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RadioDevice"];
+                };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
@@ -7111,6 +7190,83 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    createRadioDeviceToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadioDeviceInput"];
+            };
+        };
+        responses: {
+            /** @description Der Zugang. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadioToken"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    wakeRadioWithDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadioDeviceInput"];
+            };
+        };
+        responses: {
+            /** @description Geweckt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadioWakeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    leaveRadioWithDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadioDeviceInput"];
+            };
+        };
+        responses: {
+            /** @description Ausgeschaltet. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
         };
     };
     listVideoShares: {

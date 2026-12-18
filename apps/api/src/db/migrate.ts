@@ -37,6 +37,7 @@ import * as m0034 from './migrations/0034_legal_texts.js';
 import * as m0035 from './migrations/0035_videos.js';
 import * as m0036 from './migrations/0036_video_shares.js';
 import * as m0037 from './migrations/0037_radio.js';
+import * as m0038 from './migrations/0038_radio_device_keys.js';
 
 /**
  * Migrations are listed here explicitly so the compiled build does not depend on the file system layout.
@@ -80,6 +81,7 @@ const migrations: Record<string, Migration> = {
   '0035_videos': m0035,
   '0036_video_shares': m0036,
   '0037_radio': m0037,
+  '0038_radio_device_keys': m0038,
 };
 
 const provider: MigrationProvider = {

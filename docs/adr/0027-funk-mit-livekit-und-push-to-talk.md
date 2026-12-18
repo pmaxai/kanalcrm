@@ -1,6 +1,6 @@
 # 0027: Funk mit LiveKit im privaten Netz und Apples Push-to-Talk
 
-- **Status:** Angenommen
+- **Status:** Angenommen; Wecken und Zugang vom gesperrten iPhone sind ergänzt durch [0028](0028-funkschluessel-gesperrte-iphones.md)
 - **Datum:** 18.12.2026
 
 ## Kontext

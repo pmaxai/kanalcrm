@@ -16,7 +16,7 @@ Native App für iPhone in Swift mit SwiftUI, ab iOS 26. Sie führt den Techniker
 | Pfad                                        | Inhalt                                                                                                                       |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `project.yml`                               | Projektbeschreibung für XcodeGen; das Xcode-Projekt wird daraus erzeugt                                                      |
-| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Lock`, `Account`, `Visits`), Bilder, Datenschutz-Manifest         |
+| `KanalCRM/`                                 | Quellcode der App nach Bereichen (`Connection`, `SignIn`, `Visits`, `Radio` usw.), Bilder, Datenschutz-Manifest              |
 | `KanalCRMTests/`                            | Tests mit Swift Testing, laufen im iOS-Simulator                                                                             |
 | `Packages/KanalAPI/`                        | Netzwerk-Code, beim Build aus dem Vertrag erzeugt                                                                            |
 | `Packages/KanalAPI/Sources/KanalAPI/*.yaml` | Vertrag für die App (erzeugt, ohne `additionalProperties: false`, ADR 0018) und Liste der Operationen, für die Code entsteht |
@@ -38,7 +38,7 @@ scripts/xcode.sh test    # Tests im Simulator (IOS_SIMULATOR="iPhone 17")
 
 **Neuer API-Aufruf:** erst im Vertrag beschreiben, dann die `operationId` in `Packages/KanalAPI/Sources/KanalAPI/openapi-generator-config.yaml` unter `filter` eintragen. Der Generator legt Methode und Typen beim nächsten Build an, z. B. `client.getHealth()`.
 
-**Swift-Pakete aktualisieren:** Versionen in `Packages/KanalAPI/Package.swift` anpassen, dann `scripts/xcode.sh resolve` und `Package.resolved` einchecken.
+**Swift-Pakete aktualisieren:** Versionen in `Packages/KanalAPI/Package.swift` oder `project.yml` (LiveKit, fertig übersetzt als XCFramework) anpassen, dann `scripts/xcode.sh resolve` und `Package.resolved` einchecken.
 
 ## Auslieferung
 
@@ -100,6 +100,17 @@ Hat der Admin die Texte freigegeben, schickt `GET /api/my-visits` sie mit (`lega
 Im Einsatz erfasst der Techniker unter „Abrechnung“ Ergebnis, Arbeitszeit (vorbelegt aus „Vor Ort“ und „Abschließen“), Kilometer (Vorschlag aus dem letzten abgerechneten Einsatz am selben Objekt) und freie Positionen. `BillingForm` prüft wie das CRM; Positionen und Summe rechnet die App mit den Preisen des Einsatzes, auch ohne Netz. Gespeichert wird in den Ausgang, in derselben Reihe wie die Statusmeldungen, damit eine vorher erfasste Abrechnung vor dem Abschluss ankommt.
 
 Beim Senden liest die App zuerst die Abrechnung im CRM (`GET /api/visits/{visitId}/billing`). Steht dort etwas anderes als beim Erfassen, hat das Büro inzwischen geändert: Die App überschreibt nichts, sondern zeigt beide Fassungen, und der Techniker entscheidet. Sonst schickt sie die Abrechnung mit der aktuellen Version des Einsatzes (`PUT`); danach gilt, was das CRM berechnet. Gibt es schon eine Rechnung, lehnt die App ab, statt zu senden.
+
+## Funk
+
+Im Reiter „Funk“ schaltet der Techniker den Funk ein und aus und spricht mit gehaltener Taste im Kanal Zentrale ([ADR 0027](../../docs/adr/0027-funk-mit-livekit-und-push-to-talk.md)). Beim Einschalten fragt die App nach dem Mikrofon und tritt dem Kanal bei Apples Push-to-Talk bei; den Push-Token meldet sie mit `POST /api/radio/channels/central/listeners` und bekommt dafür einen Schlüssel nur für den Funk ([ADR 0028](../../docs/adr/0028-funkschluessel-gesperrte-iphones.md)).
+
+- `Radio/PushToTalkChannel.swift` legt den Manager von Push-to-Talk gleich beim Start der App an, auch wenn das System sie im Hintergrund startet. Das System zeigt den Kanal auf dem Sperrbildschirm, weckt die App mit einem Push und aktiviert die Audio-Sitzung.
+- `Radio/LiveKitMedia.swift` verbindet mit dem Medienserver. LiveKit fasst die Audio-Sitzung nicht selbst an und spielt oder nimmt nur auf, solange Push-to-Talk sie aktiviert hat.
+- `Radio/RadioModel.swift` arbeitet die Ereignisse der Reihe nach ab: Wer spricht, weckt zuerst die anderen (`POST /api/radio/device/wake`), holt den Zugang (`POST /api/radio/device/token`) und schaltet das Mikrofon ein. Geweckte verbinden sich und hören zu, bis 2 Sekunden niemand mehr spricht.
+- Schlüssel, Kanal und Adresse liegen als eigener Eintrag im Schlüsselbund, nur auf diesem Gerät und schon nach dem ersten Entsperren lesbar (`Radio/RadioParts.swift`). So funkt die App bei gesperrtem iPhone, ohne an die Anmeldung zu kommen. Startet der Funk die App bei gesperrtem iPhone, holt sie die Anmeldung nach dem Entsperren nach.
+- Ausschalten, Verlassen des Kanals in der Anzeige von Push-to-Talk und Abmelden melden das mit `POST /api/radio/device/leave` und löschen den Eintrag. Kennt das CRM den Schlüssel nicht mehr, etwa ohne Rolle Techniker, geht der Funk aus.
+- Voraussetzungen: die Fähigkeiten „Push to Talk“ und „Push Notifications“ beim App Identifier, der APNs-Schlüssel im CRM ([Funk einrichten](../../infra/README.md#funk-einrichten)) und ein VPN, das sich bei Bedarf selbst verbindet. Im Simulator gibt es kein Push-to-Talk.
 
 ## Verbindung zum CRM
 

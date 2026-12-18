@@ -52,6 +52,7 @@ describe('database migrations', () => {
       '0035_videos',
       '0036_video_shares',
       '0037_radio',
+      '0038_radio_device_keys',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
