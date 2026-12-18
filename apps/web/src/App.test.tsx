@@ -55,9 +55,11 @@ describe('Weboberfläche', () => {
 
     expect(await screen.findByRole('heading', { name: 'Kein Zugriff' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Benutzer' })).toBeNull();
-    // Keine Benutzerliste; den Jahresumsatz für die Warnung lädt die Buchhaltung immer.
+    // Keine Benutzerliste; den Jahresumsatz für die Warnung lädt die Buchhaltung immer, den Funk
+    // die Disposition.
     expect(requests().map((request) => new URL(request.url).pathname)).toEqual([
       '/api/me',
+      '/api/radio',
       '/api/small-business-limits',
     ]);
   });
@@ -78,7 +80,8 @@ describe('Weboberfläche', () => {
 
     expect(screen.getByRole('heading', { name: 'Willkommen im KanalMax CRM' })).toBeTruthy();
     expect(window.location.pathname).toBe('/');
-    expect(requests()).toHaveLength(1);
+    // Nur die Anmeldung, nichts neu geladen; den Funk lädt die Leiste der Disposition einmal.
+    expect(requests().filter((request) => !request.url.endsWith('/radio'))).toHaveLength(1);
     expect(auth.signinRedirect).not.toHaveBeenCalled();
   });
 

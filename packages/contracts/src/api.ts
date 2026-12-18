@@ -1145,6 +1145,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Funk
+         * @description Ob der Funk eingerichtet ist, die Adresse des Medienservers und die Kanäle mit allen, die den
+         *     Funk gerade eingeschaltet haben. Das CRM speichert keine Funksprüche und keinen Verlauf.
+         */
+        get: operations["getRadio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/channels/{channelId}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zugang zum Kanal
+         * @description Kurzlebiger Zugang zum Medienserver: hören und mit dem Mikrofon sprechen, sonst nichts.
+         *     503, solange der Medienserver nicht eingerichtet ist.
+         */
+        post: operations["createRadioToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/channels/{channelId}/listeners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Funk am Gerät einschalten
+         * @description Das iPhone meldet seinen Push-Token für Apples Push-to-Talk; ab jetzt weckt das CRM es, wenn
+         *     jemand im Kanal spricht. Derselbe Token ein zweites Mal ändert nichts.
+         */
+        post: operations["joinRadioChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/channels/{channelId}/listeners/{pushToken}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Funk am Gerät ausschalten
+         * @description Das Gerät wird nicht mehr geweckt. Nur für eigene Geräte; ein unbekannter Token ergibt 204.
+         */
+        delete: operations["leaveRadioChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio/channels/{channelId}/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zu sprechen beginnen
+         * @description Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt alle anderen Geräte mit eingeschaltetem
+         *     Funk über Apples Push-to-Talk. Die Nachricht enthält nur den Namen des Sprechers. Ohne
+         *     eingerichteten Push weckt es niemanden. Nichts davon wird gespeichert.
+         */
+        post: operations["wakeRadioChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/visits/{visitId}/video-shares": {
         parameters: {
             query?: never;
@@ -2583,6 +2688,47 @@ export interface components {
              * @enum {string}
              */
             recipient: "customer" | "insurer";
+        };
+        RadioListener: {
+            user: components["schemas"]["TechnicianRef"];
+            /** @description Geräte dieser Person mit eingeschaltetem Funk. */
+            devices: number;
+        };
+        RadioChannel: {
+            /** @enum {string} */
+            id: "central";
+            /** @description z. B. „Zentrale“ */
+            name: string;
+            /** @description Wer den Funk in der App gerade eingeschaltet hat und geweckt wird; ohne Verlauf. */
+            listeners: components["schemas"]["RadioListener"][];
+        };
+        RadioStatus: {
+            /** @description Ob der Medienserver eingerichtet ist; sonst gibt es keinen Funk. */
+            enabled: boolean;
+            /** @description Ob das CRM Geräte über Apples Push wecken kann. */
+            pushEnabled: boolean;
+            /** @description Adresse des Medienservers für die Verbindung, z. B. `wss://<host>/funk`. */
+            url?: string;
+            channels: components["schemas"]["RadioChannel"][];
+        };
+        /** @description Kurzlebiger Zugang zu einem Kanal des Medienservers (ADR 0027). */
+        RadioToken: {
+            token: string;
+            /** @description Adresse des Medienservers, z. B. `wss://<host>/funk`. */
+            url: string;
+            /**
+             * Format: date-time
+             * @description Bis dahin muss verbunden sein; die Verbindung selbst hält länger.
+             */
+            expiresAt: string;
+        };
+        RadioListenerInput: {
+            /** @description Push-Token für Apples Push-to-Talk, den das iPhone beim Einschalten bekommt. */
+            pushToken: string;
+        };
+        RadioWakeResult: {
+            /** @description Geräte, an die das CRM einen Push geschickt hat. */
+            woken: number;
         };
         /**
          * @description Wie lange ein Freigabelink gilt: 7 Tage, 14 Tage, 30 Tage, 6 Monate oder 1 Jahr, jeweils bis
@@ -4757,6 +4903,10 @@ export interface components {
         DocumentId: string;
         /** @description Kennung des Fotos oder Videos, von der App vergeben. */
         MediaId: string;
+        /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
+        RadioChannelId: "central";
+        /** @description Push-Token des Geräts für Apples Push-to-Talk, hexadezimal. */
+        RadioPushToken: string;
         /** @description Kennung des Freigabelinks. */
         VideoShareId: string;
         /** @description Ticket aus `POST /media/{mediaId}/tickets`. */
@@ -6831,6 +6981,136 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    getRadio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Funk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadioStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createRadioToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
+                channelId: components["parameters"]["RadioChannelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Zugang. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadioToken"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    joinRadioChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
+                channelId: components["parameters"]["RadioChannelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadioListenerInput"];
+            };
+        };
+        responses: {
+            /** @description Eingeschaltet. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    leaveRadioChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
+                channelId: components["parameters"]["RadioChannelId"];
+                /** @description Push-Token des Geräts für Apples Push-to-Talk, hexadezimal. */
+                pushToken: components["parameters"]["RadioPushToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ausgeschaltet. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    wakeRadioChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
+                channelId: components["parameters"]["RadioChannelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geweckt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadioWakeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listVideoShares: {

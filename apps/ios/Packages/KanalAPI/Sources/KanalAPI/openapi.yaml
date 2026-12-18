@@ -57,6 +57,8 @@ tags:
     description: Unterschriebene Dokumente wie der Arbeitsbericht, unveränderlich in Fassungen
   - name: legal-texts
     description: Texte für Auftrag mit Preisinfo und Abtretungserklärung, vom Admin gepflegt und freigegeben
+  - name: radio
+    description: Funk über App und Browser, Kanal „Zentrale“ (ADR 0027)
   - name: video-shares
     description: Freigabelinks auf Videos für Kunde und Versicherung, im Objektspeicher (ADR 0026)
   - name: teams
@@ -2392,6 +2394,137 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /radio:
+    get:
+      tags:
+        - radio
+      operationId: getRadio
+      summary: Funk
+      description: |
+        Ob der Funk eingerichtet ist, die Adresse des Medienservers und die Kanäle mit allen, die den
+        Funk gerade eingeschaltet haben. Das CRM speichert keine Funksprüche und keinen Verlauf.
+      x-roles:
+        - dispatcher
+        - technician
+      responses:
+        '200':
+          description: Der Funk.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /radio/channels/{channelId}/token:
+    post:
+      tags:
+        - radio
+      operationId: createRadioToken
+      summary: Zugang zum Kanal
+      description: |
+        Kurzlebiger Zugang zum Medienserver: hören und mit dem Mikrofon sprechen, sonst nichts.
+        503, solange der Medienserver nicht eingerichtet ist.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/RadioChannelId'
+      responses:
+        '201':
+          description: Der Zugang.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /radio/channels/{channelId}/listeners:
+    post:
+      tags:
+        - radio
+      operationId: joinRadioChannel
+      summary: Funk am Gerät einschalten
+      description: |
+        Das iPhone meldet seinen Push-Token für Apples Push-to-Talk; ab jetzt weckt das CRM es, wenn
+        jemand im Kanal spricht. Derselbe Token ein zweites Mal ändert nichts.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/RadioChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RadioListenerInput'
+      responses:
+        '204':
+          description: Eingeschaltet.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /radio/channels/{channelId}/listeners/{pushToken}:
+    delete:
+      tags:
+        - radio
+      operationId: leaveRadioChannel
+      summary: Funk am Gerät ausschalten
+      description: Das Gerät wird nicht mehr geweckt. Nur für eigene Geräte; ein unbekannter Token ergibt 204.
+      x-roles:
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/RadioChannelId'
+        - $ref: '#/components/parameters/RadioPushToken'
+      responses:
+        '204':
+          description: Ausgeschaltet.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /radio/channels/{channelId}/wake:
+    post:
+      tags:
+        - radio
+      operationId: wakeRadioChannel
+      summary: Zu sprechen beginnen
+      description: |
+        Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt alle anderen Geräte mit eingeschaltetem
+        Funk über Apples Push-to-Talk. Die Nachricht enthält nur den Namen des Sprechers. Ohne
+        eingerichteten Push weckt es niemanden. Nichts davon wird gespeichert.
+      x-roles:
+        - dispatcher
+        - technician
+      parameters:
+        - $ref: '#/components/parameters/RadioChannelId'
+      responses:
+        '200':
+          description: Geweckt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioWakeResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /visits/{visitId}/video-shares:
     get:
       tags:
@@ -3963,6 +4096,22 @@ components:
       schema:
         type: string
         format: uuid
+    RadioChannelId:
+      name: channelId
+      in: path
+      required: true
+      description: Funkkanal; vorerst nur `central` („Zentrale“).
+      schema:
+        type: string
+        enum: [central]
+    RadioPushToken:
+      name: pushToken
+      in: path
+      required: true
+      description: Push-Token des Geräts für Apples Push-to-Talk, hexadezimal.
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{32,256}$'
     VideoShareId:
       name: shareId
       in: path
@@ -5165,6 +5314,92 @@ components:
           type: string
           enum: [customer, insurer]
           description: '`customer` der Rechnungsempfänger, `insurer` das Schadenpostfach des Versicherers.'
+    RadioListener:
+      type: object
+      required:
+        - user
+        - devices
+      properties:
+        user:
+          $ref: '#/components/schemas/TechnicianRef'
+        devices:
+          type: integer
+          minimum: 1
+          description: Geräte dieser Person mit eingeschaltetem Funk.
+    RadioChannel:
+      type: object
+      required:
+        - id
+        - name
+        - listeners
+      properties:
+        id:
+          type: string
+          enum: [central]
+        name:
+          type: string
+          description: z. B. „Zentrale“
+        listeners:
+          type: array
+          description: |
+            Wer den Funk in der App gerade eingeschaltet hat und geweckt wird; ohne Verlauf.
+          items:
+            $ref: '#/components/schemas/RadioListener'
+    RadioStatus:
+      type: object
+      required:
+        - enabled
+        - pushEnabled
+        - channels
+      properties:
+        enabled:
+          type: boolean
+          description: Ob der Medienserver eingerichtet ist; sonst gibt es keinen Funk.
+        pushEnabled:
+          type: boolean
+          description: Ob das CRM Geräte über Apples Push wecken kann.
+        url:
+          type: string
+          description: Adresse des Medienservers für die Verbindung, z. B. `wss://<host>/funk`.
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/RadioChannel'
+    RadioToken:
+      type: object
+      description: Kurzlebiger Zugang zu einem Kanal des Medienservers (ADR 0027).
+      required:
+        - token
+        - url
+        - expiresAt
+      properties:
+        token:
+          type: string
+        url:
+          type: string
+          description: Adresse des Medienservers, z. B. `wss://<host>/funk`.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Bis dahin muss verbunden sein; die Verbindung selbst hält länger.
+    RadioListenerInput:
+      type: object
+      required:
+        - pushToken
+      properties:
+        pushToken:
+          type: string
+          pattern: '^[0-9a-f]{32,256}$'
+          description: Push-Token für Apples Push-to-Talk, den das iPhone beim Einschalten bekommt.
+    RadioWakeResult:
+      type: object
+      required:
+        - woken
+      properties:
+        woken:
+          type: integer
+          minimum: 0
+          description: Geräte, an die das CRM einen Push geschickt hat.
     VideoShareValidity:
       type: string
       enum: [P7D, P14D, P30D, P6M, P1Y]

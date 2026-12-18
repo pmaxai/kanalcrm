@@ -58,6 +58,11 @@ TypeScript-Dienst mit Fastify und Kysely ([ADR 0012](../../docs/adr/0012-api-fas
 | `POST /video-shares/{shareId}/mails`                                         | Dispatcher, Buchhaltung, Techniker der Besetzung                   | Link an Kunde, Versicherung oder andere Adresse schicken; Techniker nur an den Kunden                                       |
 | `POST /video-shares/{shareId}/revoke`                                        | Dispatcher, Buchhaltung, Techniker der Besetzung                   | Link widerrufen; wartende Mails gehen nicht hinaus, der Worker löscht die Kopien                                            |
 | `GET /video-share-settings`, `PUT`                                           | alle Rollen lesen, Admin ändert                                    | Vorausgewählte Gültigkeit und ob der Objektspeicher eingerichtet ist                                                        |
+| `GET /radio`                                                                 | Dispatcher, Techniker                                              | Funk eingerichtet, Adresse des Medienservers, wer den Funk eingeschaltet hat; kein Verlauf                                  |
+| `POST /radio/channels/{channelId}/token`                                     | Dispatcher, Techniker                                              | Zugang zum Kanal für 10 Minuten: hören und mit dem Mikrofon sprechen                                                        |
+| `POST /radio/channels/{channelId}/listeners`                                 | Techniker                                                          | Funk am Gerät einschalten: Push-Token für Apples Push-to-Talk                                                               |
+| `DELETE /radio/channels/{channelId}/listeners/{pushToken}`                   | Techniker                                                          | Funk am eigenen Gerät ausschalten                                                                                           |
+| `POST /radio/channels/{channelId}/wake`                                      | Dispatcher, Techniker                                              | Zu sprechen beginnen: weckt die anderen Geräte, nur mit dem Namen des Sprechers                                             |
 | `POST /media/{mediaId}/remove`                                               | Dispatcher, Techniker der Besetzung                                | Foto mit Grund entfernen; Original bleibt                                                                                   |
 | `PUT /media/{mediaId}/annotation`                                            | Techniker der Besetzung                                            | Markierungen als eigene Ebene setzen; nur, was vor dem Abschluss entstand; leer entfernt sie                                |
 | `GET /visits/{visitId}/documents`                                            | Dispatcher, Buchhaltung, Geschäftsführung                          | Unterschriebene Arbeitsberichte, neueste Fassung zuerst; ältere als ersetzt markiert                                        |
@@ -208,6 +213,10 @@ pnpm --filter @kanalcrm/api build      # Build nach dist/
 | `ROUTING_URL`                                  | nein    | Routendienst, z. B. `http://routing:5000`; leer = keine Kilometer  |
 | `MEDIA_DIR`                                    | nein    | Originale der Fotos; Standard `/data/media`                        |
 | `SHARE_BUCKET_URL`                             | nein    | Bucket für Freigabelinks (ADR 0026); leer = keine Freigabelinks    |
+| `RADIO_API_KEY`, `RADIO_API_SECRET`            | nein    | Medienserver für den Funk (ADR 0027); leer = kein Funk             |
+| `APNS_KEY_ID`, `APNS_TEAM_ID`                  | nein    | Apples Push-to-Talk; leer = iPhones werden nicht geweckt           |
+| `APNS_PRIVATE_KEY`                             | mit Key | APNs-Schlüssel (.p8) als Base64, siehe `infra/README.md`           |
+| `APNS_TOPIC`, `APNS_URL`                       | nein    | Standard `com.antalyse.kanalcrm.voip-ptt` und Apples Adresse       |
 
 Der Worker braucht die Datenbank wie die API, dazu:
 

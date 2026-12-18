@@ -1,3 +1,5 @@
+import type { ApnsConfig } from './radio/apns.js';
+import type { RadioServer } from './radio/token.js';
 import { shareBucket, type ShareBucket, type ShareStorageConfig } from './video-shares/bucket.js';
 import { DEFAULT_REGISTER_DIR } from './addresses/register.js';
 import { DEFAULT_MEDIA_DIR } from './media/store.js';
@@ -31,23 +33,47 @@ const mailSender = optional.pipe(z.email('keine gültige E-Mail-Adresse').option
 /** Bucket for share links, e.g. https://sos-at-vie-1.exo.io/kanalmax-freigaben; empty = none (ADR 0026). */
 const shareBucketUrl = optional.pipe(z.url('keine gültige Adresse').optional());
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(3000),
-  HOST: z.string().min(1).default('0.0.0.0'),
-  LOG_LEVEL: logLevel,
-  CRM_HOST: z.string().min(1),
-  ...databaseEnv,
-  OIDC_ISSUER: z.url().optional(),
-  OIDC_JWKS_URL: z.url(),
-  OIDC_AUDIENCE: z.string().min(1).default('crm-api'),
-  /** Comma-separated usernames that become admin on sign-in while there is no admin yet */
-  CRM_INITIAL_ADMINS: z.string().default(''),
-  MAIL_SENDER: mailSender,
-  ROUTING_URL: routingUrl,
-  /** Originals of photos, a volume of their own */
-  MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
-  SHARE_BUCKET_URL: shareBucketUrl,
-});
+/** Key and secret of the media server for the radio; the secret at least 32 characters (LiveKit). */
+const radioSecret = optional.pipe(z.string().min(32, 'mindestens 32 Zeichen').optional());
+
+const envSchema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    HOST: z.string().min(1).default('0.0.0.0'),
+    LOG_LEVEL: logLevel,
+    CRM_HOST: z.string().min(1),
+    ...databaseEnv,
+    OIDC_ISSUER: z.url().optional(),
+    OIDC_JWKS_URL: z.url(),
+    OIDC_AUDIENCE: z.string().min(1).default('crm-api'),
+    /** Comma-separated usernames that become admin on sign-in while there is no admin yet */
+    CRM_INITIAL_ADMINS: z.string().default(''),
+    MAIL_SENDER: mailSender,
+    ROUTING_URL: routingUrl,
+    /** Originals of photos, a volume of their own */
+    MEDIA_DIR: z.string().min(1).default(DEFAULT_MEDIA_DIR),
+    SHARE_BUCKET_URL: shareBucketUrl,
+    /** Media server for the radio (ADR 0027); empty = no radio */
+    RADIO_API_KEY: optional,
+    RADIO_API_SECRET: radioSecret,
+    /** Apple's Push-to-Talk: key of the developer account (.p8, base64 of the file) */
+    APNS_KEY_ID: optional,
+    APNS_TEAM_ID: optional,
+    APNS_PRIVATE_KEY: optional,
+    APNS_TOPIC: z.string().min(1).default('com.antalyse.kanalcrm.voip-ptt'),
+    APNS_URL: z.url().default('https://api.push.apple.com'),
+  })
+  .superRefine((env, ctx) => {
+    const together = (names: readonly (keyof typeof env)[], why: string) => {
+      if (names.some((name) => env[name]) && !names.every((name) => env[name])) {
+        for (const name of names.filter((name) => !env[name])) {
+          ctx.addIssue({ code: 'custom', path: [name], message: why });
+        }
+      }
+    };
+    together(['RADIO_API_KEY', 'RADIO_API_SECRET'], 'nötig, wenn der Funk eingerichtet ist');
+    together(['APNS_KEY_ID', 'APNS_TEAM_ID', 'APNS_PRIVATE_KEY'], 'nötig für Apples Push-to-Talk');
+  });
 
 const workerEnvSchema = z
   .object({
@@ -129,6 +155,10 @@ export interface Config {
   mediaDir: string;
   /** Undefined when no object storage for share links is set up */
   shareBucket: ShareBucket | undefined;
+  /** Media server for the radio; undefined = no radio (ADR 0027) */
+  radio: RadioServer | undefined;
+  /** Apple's Push-to-Talk; undefined = devices are not woken */
+  apns: ApnsConfig | undefined;
 }
 
 export interface GraphConfig {
@@ -204,6 +234,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     routingUrl: e.ROUTING_URL,
     mediaDir: e.MEDIA_DIR,
     shareBucket: e.SHARE_BUCKET_URL ? shareBucket(e.SHARE_BUCKET_URL) : undefined,
+    radio:
+      e.RADIO_API_KEY && e.RADIO_API_SECRET
+        ? {
+            url: `wss://${e.CRM_HOST}/funk`,
+            apiKey: e.RADIO_API_KEY,
+            apiSecret: e.RADIO_API_SECRET,
+          }
+        : undefined,
+    apns:
+      e.APNS_KEY_ID && e.APNS_TEAM_ID && e.APNS_PRIVATE_KEY
+        ? {
+            keyId: e.APNS_KEY_ID,
+            teamId: e.APNS_TEAM_ID,
+            privateKey: Buffer.from(e.APNS_PRIVATE_KEY, 'base64').toString('utf8'),
+            topic: e.APNS_TOPIC,
+            url: e.APNS_URL,
+          }
+        : undefined,
   };
 }
 

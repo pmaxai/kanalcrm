@@ -72,6 +72,18 @@ Ausgehend braucht der Worker `sos-at-vie-1.exo.io` über HTTPS; das Gateway muss
 
 Zum Prüfen an einem Einsatz mit Video einen Link erzeugen. Nach höchstens einer Runde des Workers steht „Link geht“ an der Auftragskarte, und die Seite öffnet sich auch ohne VPN. Steht dort „Kopieren fehlgeschlagen“, nennt das Log des Workers (`docker compose logs worker`) den Fehler, z. B. `AccessDenied`; dann zuerst Rolle und Bucket prüfen. Nach „Widerrufen“ geht der Link nach einer Runde nicht mehr.
 
+## Funk einrichten
+
+Der Funk läuft über einen eigenen Medienserver (LiveKit) im privaten Netz; iPhones weckt Apples Push-to-Talk ([ADR 0027](../docs/adr/0027-funk-mit-livekit-und-push-to-talk.md)). Solange er nicht eingerichtet ist, gibt es keinen Funk; alles andere läuft weiter.
+
+1. In `.env` `COMPOSE_PROFILES=funk` setzen, `RADIO_API_KEY` frei wählen (z. B. `kanalcrm`) und `RADIO_API_SECRET` mit `openssl rand -hex 24` erzeugen.
+2. `RADIO_NODE_IP` auf die private Adresse der App-VM setzen, dieselbe wie `CRM_BIND_ADDRESS`. An diese Adresse schicken Geräte über das VPN die Sprache.
+3. In der Exoscale-Sicherheitsgruppe der App-VM aus dem VPN-Netz `7881/TCP` und `7882/UDP` erlauben, aus dem Internet nichts.
+4. Für Apples Push-to-Talk im [Apple-Developer-Konto](https://developer.apple.com/account) unter „Keys“ einen Schlüssel mit „Apple Push Notifications service (APNs)“ anlegen. Dazu die Datei `AuthKey_<id>.p8` laden (geht nur einmal) und die Key-ID notieren. Die Team-ID steht unter „Membership“. In `.env`: `APNS_KEY_ID`, `APNS_TEAM_ID` und `APNS_PRIVATE_KEY` mit dem Ergebnis von `base64 -w0 AuthKey_<id>.p8`. Für die Fähigkeit „Push to Talk“ muss der Kontoinhaber die aktuelle Programmvereinbarung angenommen haben.
+5. `./neustart.sh` ausführen.
+
+Zum Prüfen meldet sich eine Disponentin an: Über jeder Seite steht die Funk-Leiste mit „Funk verbinden“. Bleibt es bei „Der Funk ließ sich nicht verbinden“, nennt `docker compose logs livekit` den Grund; meist fehlt die Freigabe in der Sicherheitsgruppe oder `RADIO_NODE_IP` stimmt nicht. Ausgehend braucht die API `api.push.apple.com` über HTTPS; das Gateway muss das durchlassen. Steht in der Leiste „iPhones werden noch nicht geweckt“, fehlt der APNs-Schlüssel.
+
 ## Neustart und Update
 
 ```sh

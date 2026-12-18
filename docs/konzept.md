@@ -34,6 +34,7 @@ Die Grundsatzentscheidungen für Geschäftsprozess, Technik und Betrieb sind get
 
 | Datum      | Thema                   | Entscheidung                                                                                                                                                                                                                                                                                                                                                         | Begründung                                                                                                                           |
 | ---------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 18.12.2026 | Funk                    | Zuerst nur der Kanal „Zentrale“, Team- und Einzelkanäle danach; keine Aufzeichnung und kein Verlauf; Techniker schalten den Funk selbst ein und aus; Notruf mit Vorrang später als eigenes Issue                                                                                                                                                                     | LiveKit im privaten Netz, Apples Push-to-Talk (ADR 0027)                                                                             |
 | 17.12.2026 | Freigabelinks           | Kopien ausgewählter Videos im Objektspeicher von Exoscale in Wien; Gültigkeit 7, 14 oder 30 Tage, 6 Monate oder 1 Jahr, Vorgabe im Admin-Portal; Disposition, Buchhaltung und Techniker erzeugen und schicken Links, Techniker nur an den Kunden; Abrufe werden nicht protokolliert                                                                                  | Das CRM bleibt nur über das VPN erreichbar (ADR 0026)                                                                                |
 | 17.12.2026 | Videos                  | Videos der Kanalkamera sind wie Fotos vorher oder nachher; übernehmen bis zur Rechnung, auch nach dem Abschluss; bis 2 GB als MP4 oder MOV; Kunde und Versicherung bekommen sie über einen Freigabelink (#112)                                                                                                                                                       | Hochladen und Abspielen mit Tickets (ADR 0025)                                                                                       |
 | 17.12.2026 | Auftrag und Abtretung   | Auftrag mit Preisinfo bei jedem Einsatz, Abtretungserklärung nur bei „Direktabwicklung gewünscht“ am Versicherungsfall; Pflicht für den Abschluss, sobald der Admin den Text freigegeben hat, Ausnahme mit Grund; Bestätigungen zum Ankreuzen                                                                                                                        | Texte liefert der Anwalt; kein Rechtsrat                                                                                             |
@@ -354,7 +355,8 @@ Der Funk ersetzt echte Funkgeräte und kommt nach der ersten Version. Das Konzep
 - **Direktverkehr:** Team- und Einzelkanäle zwischen Technikern.
 - **Technik:** Apples Push-to-Talk-Funktion liefert die System-Oberfläche und empfängt auch bei gesperrtem Gerät. Die Sprache läuft über einen eigenen WebRTC-Medienserver im privaten Netz, z. B. LiveKit. Der Dispatcher funkt aus dem Browser.
 - **Was jetzt schon gilt:** Kanäle hängen an Teams und Benutzern. Die Echtzeitverbindung zur App gibt es ohnehin für Statusmeldungen. Das App-VPN muss bei einem eingehenden Funkspruch schnell genug verbinden, das prüfen wir im VPN-Test.
-- **Zu klären:** Ob Funksprüche aufgezeichnet werden (Datenschutz, Zustimmung der Mitarbeiter) und ob es einen Notruf mit Vorrang gibt.
+- **Entschieden (18.12.2026, ADR 0027):** Zuerst nur der Kanal „Zentrale“, Team- und Einzelkanäle danach (#117). Funksprüche werden nicht aufgezeichnet, und das CRM speichert auch nicht, wer wann gefunkt hat. Techniker schalten den Funk selbst ein und aus, etwa zu Dienstbeginn und -ende. Ein Notruf mit Vorrang kommt später als eigenes Issue (#118).
+- **Umgesetzt:** Medienserver im Stack und die Funk-Leiste der Disposition im Browser: verbinden, mit gedrückter Taste oder Leertaste sprechen, sehen, wer spricht, wer verbunden ist und wer über das iPhone erreichbar ist. Beim Sprechen weckt das CRM die iPhones mit eingeschaltetem Funk. Der Funk in der App folgt (#116).
 
 ## Architektur und Betrieb
 
@@ -426,7 +428,7 @@ iPhones, Büro und Laptops kommen nur über das VPN-Gateway ins private Netz. Vo
 | Objektspeicher (Exoscale SOS, Zone Wien)         | Kopien von Videos für Freigabelinks, mit Ablauf und Widerruf (ADR 0026)                              |
 | Routendienst (OSRM mit OpenStreetMap Österreich) | Kilometer zum Objekt                                                                                 |
 | Telefonanlage (Asterisk-basiert)                 | Anrufe, Weiterleitung nach Bereitschaftsplan, Anrufmeldung an das CRM                                |
-| Medienserver (LiveKit, später)                   | Funk                                                                                                 |
+| Medienserver (LiveKit)                           | Funk: Sprache über WebRTC im privaten Netz, keine Aufzeichnung (ADR 0027)                            |
 | Überwachung                                      | Erreichbarkeit, Auslastung, Fehlerprotokolle, Alarm aufs Handy                                       |
 
 Die App-VM nimmt keine Verbindungen aus dem Internet an, das regeln Exoscale-Sicherheitsgruppen. Sie läuft ohne öffentliche Adresse und geht nur über das Gateway nach außen. Nach außen gehen nur E-Mails über Microsoft 365, Apple-Push, der SIP-Anschluss, die Sicherungen und die Kopien für Freigabelinks in den Objektspeicher.
@@ -487,7 +489,7 @@ Schutzmaßnahmen bei Mosyle und Microsoft 365:
 
 **Schutzschichten**
 
-- Öffentlich erreichbar ist nur der VPN-Port des Gateways. Freigabelinks zeigen auf Kopien im Objektspeicher von Exoscale, nicht auf das CRM (ADR 0026).
+- Öffentlich erreichbar ist nur der VPN-Port des Gateways. Freigabelinks zeigen auf Kopien im Objektspeicher von Exoscale, nicht auf das CRM (ADR 0026). Die App-VM nimmt aus dem VPN neben 443 nur die Sprach-Ports des Funks an (ADR 0027).
 - Jede Anfrage an die API braucht ein gültiges Login. Rechte prüft der Server, nicht die App.
 - Auch im privaten Netz läuft alles verschlüsselt.
 - Volumes, Sicherungen und App-Daten auf dem Gerät sind verschlüsselt.
@@ -526,7 +528,7 @@ Nach Phase 2 laufen echte Einsätze komplett über das CRM. Mahnwesen, Telefonan
 - [ ] Steuerberater: BMD bestätigen, Konten und Steuercodes für den Export bestätigen und die erste Exportdatei prüfen, Reverse Charge und Rechnungsaufteilung bei Versicherungsfällen klären.
 - [x] Freigabelink: Wie lange gilt ein Link auf die Videos für Kunde und Versicherung, und wo läuft der Dienst, der dafür aus dem Internet erreichbar ist (#112)? Wählbar von 7 Tagen bis 1 Jahr, Vorgabe im Admin-Portal; die Kopien liegen im Objektspeicher von Exoscale in Wien, das CRM bleibt im VPN (ADR 0026).
 - [ ] Anwalt: Auftrag mit Preisinfo (Rücktrittsrecht bei Aufträgen beim Kunden zuhause), Abtretungserklärung, AGB.
-- [ ] Arbeitsrecht: Status-Zeitstempel und Funk-Aufzeichnung.
+- [ ] Arbeitsrecht: Status-Zeitstempel. Funksprüche werden nicht aufgezeichnet und nicht protokolliert (Entscheidung vom 18.12.2026).
 - [x] Kanalkamera: Welches Modell, und wie kommen die Videos aufs iPhone? Das Video wird in der Galerie bereitgestellt. Übertragung von Kamera aufs iPad ist ein anderes Projekt.
 - [ ] Hausverwaltungen: Welche Angaben verlangen sie auf Rechnungen, z. B. Bestell- oder Objektnummer? Beide Felder gibt es im CRM schon (Bestellnummer verpflichtend am Kunden, Objektnummer der Hausverwaltung am Objekt).
 - [x] Koordinaten für Objekte: Die Navigation läuft vorerst über die Adresse. Wie kommen Koordinaten dazu, ohne Adressen an einen fremden Dienst zu schicken, z. B. über das Adressregister des BEV? Aus dem Adressregister des BEV, das im CRM liegt (Entscheidung vom 16.12.2026, ADR 0020).

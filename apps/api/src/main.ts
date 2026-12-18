@@ -1,3 +1,4 @@
+import { apnsSender } from './radio/apns.js';
 import { buildApp, redactedLogging } from './app.js';
 import { createTokenVerifier, remoteSigningKeys } from './auth.js';
 import { loadConfig } from './config.js';
@@ -27,6 +28,8 @@ const app = buildApp({
   router: config.routingUrl ? osrmRouter(config.routingUrl, 1500) : undefined,
   mediaDir: config.mediaDir,
   shareBucket: config.shareBucket,
+  radio: config.radio,
+  pushToTalk: config.apns ? apnsSender(config.apns) : undefined,
   logger: { level: config.logLevel, ...redactedLogging },
 });
 
