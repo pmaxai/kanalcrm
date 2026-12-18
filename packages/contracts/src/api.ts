@@ -1178,7 +1178,11 @@ export interface paths {
         /**
          * Zugang zum Kanal
          * @description Kurzlebiger Zugang zum Medienserver: hören und mit dem Mikrofon sprechen, sonst nichts.
-         *     503, solange der Medienserver nicht eingerichtet ist.
+         *     Kanäle (ADR 0029): `central` für alle; `team-<id>` für die Mitglieder des Teams und die
+         *     Disposition; `direct-<userId>` spricht ins Postfach dieser Person, ohne dort zu hören;
+         *     `inbox` hört das eigene Postfach, ohne zu sprechen. 403 ohne Recht auf den Kanal, 404 für
+         *     ein unbekanntes Team oder eine unbekannte Person, 503, solange der Medienserver nicht
+         *     eingerichtet ist.
          */
         post: operations["createRadioToken"];
         delete?: never;
@@ -1240,9 +1244,11 @@ export interface paths {
         put?: never;
         /**
          * Zu sprechen beginnen
-         * @description Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt alle anderen Geräte mit eingeschaltetem
-         *     Funk über Apples Push-to-Talk. Die Nachricht enthält nur den Namen des Sprechers. Ohne
-         *     eingerichteten Push weckt es niemanden. Nichts davon wird gespeichert.
+         * @description Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt über Apples Push-to-Talk die anderen
+         *     Geräte mit eingeschaltetem Funk, die den Kanal hören: in der Zentrale alle, im Teamkanal die
+         *     Mitglieder, bei `direct-<userId>` nur diese Person. Die Nachricht enthält nur Kanal, Namen des
+         *     Kanals und Namen des Sprechers. Ohne eingerichteten Push weckt es niemanden. Nichts davon wird
+         *     gespeichert. Rechte wie beim Zugang; `inbox` ergibt 400.
          */
         post: operations["wakeRadioChannel"];
         delete?: never;
@@ -1264,7 +1270,8 @@ export interface paths {
          * Zugang zum Kanal mit dem Geräteschlüssel
          * @description Wie `POST /radio/channels/{channelId}/token`, aber mit dem Schlüssel des Geräts statt der
          *     Anmeldung: für ein gesperrtes iPhone, das Apples Push-to-Talk geweckt hat (ADR 0028). Ein
-         *     unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404.
+         *     unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404. Ohne `channel` gilt die
+         *     Zentrale; sonst dieselben Rechte wie angemeldet (403 ohne Recht auf den Kanal).
          */
         post: operations["createRadioDeviceToken"];
         delete?: never;
@@ -1285,7 +1292,8 @@ export interface paths {
         /**
          * Zu sprechen beginnen mit dem Geräteschlüssel
          * @description Wie `POST /radio/channels/{channelId}/wake`, aber mit dem Schlüssel des Geräts: wenn der
-         *     Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028).
+         *     Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028). Ohne `channel` gilt die
+         *     Zentrale.
          */
         post: operations["wakeRadioWithDevice"];
         delete?: never;
@@ -2776,6 +2784,27 @@ export interface components {
             /** @description Adresse des Medienservers für die Verbindung, z. B. `wss://<host>/funk`. */
             url?: string;
             channels: components["schemas"]["RadioChannel"][];
+            /** @description Teamkanäle (ADR 0029): für Techniker die eigenen Teams, für die Disposition alle. */
+            teams?: components["schemas"]["RadioTeamChannel"][];
+            /** @description Wen man direkt anfunken darf, nach Namen sortiert. */
+            people?: components["schemas"]["RadioPerson"][];
+        };
+        RadioTeamChannel: {
+            /** @description Kanal des Teams, `team-<teamId>`. */
+            id: string;
+            /** @description Name des Teams. */
+            name: string;
+            /** @description Mitglieder, deren iPhone mit eingeschaltetem Funk geweckt wird. */
+            listeners: components["schemas"]["RadioListener"][];
+        };
+        RadioPerson: {
+            /** @description Kanal für das Einzelgespräch, `direct-<userId>`. */
+            channelId: string;
+            user: components["schemas"]["TechnicianRef"];
+            /** @description Aus der Disposition; hört im Browser, solange ihre Funk-Leiste verbunden ist. */
+            dispatcher: boolean;
+            /** @description iPhones dieser Person mit eingeschaltetem Funk, die das CRM weckt. */
+            devices: number;
         };
         /** @description Kurzlebiger Zugang zu einem Kanal des Medienservers (ADR 0027). */
         RadioToken: {
@@ -2799,6 +2828,11 @@ export interface components {
          */
         RadioDevice: {
             deviceKey: string;
+        };
+        RadioDeviceChannelInput: {
+            deviceKey: string;
+            /** @description Funkkanal wie in `POST /radio/channels/{channelId}/token`; ohne Angabe die Zentrale. */
+            channel?: string;
         };
         RadioDeviceInput: {
             deviceKey: string;
@@ -4982,6 +5016,11 @@ export interface components {
         MediaId: string;
         /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
         RadioChannelId: "central";
+        /**
+         * @description Funkkanal (ADR 0029): `central`, `team-<teamId>`, `direct-<userId>` (ins Postfach dieser
+         *     Person sprechen) oder `inbox` (das eigene Postfach hören).
+         */
+        RadioTalkChannelId: string;
         /** @description Push-Token des Geräts für Apples Push-to-Talk, hexadezimal. */
         RadioPushToken: string;
         /** @description Kennung des Freigabelinks. */
@@ -7087,8 +7126,11 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
-                channelId: components["parameters"]["RadioChannelId"];
+                /**
+                 * @description Funkkanal (ADR 0029): `central`, `team-<teamId>`, `direct-<userId>` (ins Postfach dieser
+                 *     Person sprechen) oder `inbox` (das eigene Postfach hören).
+                 */
+                channelId: components["parameters"]["RadioTalkChannelId"];
             };
             cookie?: never;
         };
@@ -7106,6 +7148,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -7170,8 +7213,11 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Funkkanal; vorerst nur `central` („Zentrale“). */
-                channelId: components["parameters"]["RadioChannelId"];
+                /**
+                 * @description Funkkanal (ADR 0029): `central`, `team-<teamId>`, `direct-<userId>` (ins Postfach dieser
+                 *     Person sprechen) oder `inbox` (das eigene Postfach hören).
+                 */
+                channelId: components["parameters"]["RadioTalkChannelId"];
             };
             cookie?: never;
         };
@@ -7189,6 +7235,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -7201,7 +7248,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RadioDeviceInput"];
+                "application/json": components["schemas"]["RadioDeviceChannelInput"];
             };
         };
         responses: {
@@ -7215,6 +7262,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
@@ -7228,7 +7276,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RadioDeviceInput"];
+                "application/json": components["schemas"]["RadioDeviceChannelInput"];
             };
         };
         responses: {
@@ -7242,6 +7290,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };

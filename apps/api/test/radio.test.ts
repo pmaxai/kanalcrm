@@ -150,6 +150,22 @@ describe('Funk, Kanal Zentrale', () => {
           ],
         },
       ],
+      teams: [],
+      // The dispatch talks one-to-one with technicians only.
+      people: [
+        {
+          channelId: `direct-${colleague}`,
+          user: { id: colleague, displayName: 'Karl Kollege' },
+          dispatcher: false,
+          devices: 1,
+        },
+        {
+          channelId: expect.stringMatching(/^direct-/),
+          user: { id: expect.any(String), displayName: 'techniker' },
+          dispatcher: false,
+          devices: 2,
+        },
+      ],
     });
 
     // The technician speaks: only the colleague is woken, not the speaker's own devices.
@@ -160,7 +176,12 @@ describe('Funk, Kanal Zentrale', () => {
     expect(push.calls).toEqual([
       {
         tokens: [token('c')],
-        payload: { aps: {}, channel: 'central', activeSpeaker: 'techniker' },
+        payload: {
+          aps: {},
+          channel: 'central',
+          channelName: 'Zentrale',
+          activeSpeaker: 'techniker',
+        },
       },
     ]);
 
@@ -224,7 +245,12 @@ describe('Funk, Kanal Zentrale', () => {
     expectMatchesContract('/radio/device/wake', 'post', woken);
     expect(push.calls.at(-1)).toEqual({
       tokens: [token('c')],
-      payload: { aps: {}, channel: 'central', activeSpeaker: 'techniker' },
+      payload: {
+        aps: {},
+        channel: 'central',
+        channelName: 'Zentrale',
+        activeSpeaker: 'techniker',
+      },
     });
 
     // Joining again gives a new key; the old one stops working.
@@ -264,6 +290,214 @@ describe('Funk, Kanal Zentrale', () => {
     await as('technician', 'DELETE', `/radio/channels/central/listeners/${token('a')}`);
     const thirdKey = (third.json() as { deviceKey: string }).deviceKey;
     expect((await device('/radio/device/wake', thirdKey)).statusCode).toBe(404);
+  });
+
+  it('öffnet Teamkanäle für Mitglieder und Disposition, Einzelgespräche nur für die Angesprochenen', async () => {
+    const ids = new Map(
+      (await database.db.selectFrom('app_user').select(['id', 'username']).execute()).map((row) => [
+        row.username,
+        row.id,
+      ]),
+    );
+    const technician = ids.get('techniker')!;
+    const dispatcher = ids.get('disponentin')!;
+    // Invented: a team with the technician and the colleague, another without them, a third
+    // technician outside both and a second dispatcher.
+    const north = (
+      await database.db
+        .insertInto('team')
+        .values({ name: 'Team Nord' })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id;
+    const south = (
+      await database.db
+        .insertInto('team')
+        .values({ name: 'Team Süd' })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id;
+    await database.db
+      .insertInto('team_member')
+      .values([
+        { team_id: north, user_id: technician },
+        { team_id: north, user_id: colleague },
+      ])
+      .execute();
+    const [third, secondDispatcher] = (
+      await database.db
+        .insertInto('app_user')
+        .values([
+          { subject: 'sub-dritte', username: 'dritte', name: 'Dora Dritte', roles: ['technician'] },
+          { subject: 'sub-zweite', username: 'zweite', name: 'Zora Zweite', roles: ['dispatcher'] },
+        ])
+        .returning('id')
+        .execute()
+    ).map((row) => row.id);
+    await database.db
+      .insertInto('radio_listener')
+      .values([
+        { push_token: token('c'), user_id: colleague, channel_id: 'central', joined_at: NOW },
+        { push_token: token('e'), user_id: third!, channel_id: 'central', joined_at: NOW },
+      ])
+      .execute();
+    const joined = await as('technician', 'POST', '/radio/channels/central/listeners', {
+      pushToken: token('a'),
+    });
+    const { deviceKey } = joined.json() as { deviceKey: string };
+
+    // Technicians see their own teams and everyone to talk to; the dispatch sees every team.
+    const mine = await as('technician', 'GET', '/radio');
+    expectMatchesContract('/radio', 'get', mine);
+    const status = mine.json() as {
+      teams: unknown[];
+      people: {
+        channelId: string;
+        user: { displayName: string };
+        dispatcher: boolean;
+        devices: number;
+      }[];
+    };
+    expect(status.teams).toEqual([
+      {
+        id: `team-${north}`,
+        name: 'Team Nord',
+        listeners: [
+          { user: { id: colleague, displayName: 'Karl Kollege' }, devices: 1 },
+          { user: { id: technician, displayName: 'techniker' }, devices: 1 },
+        ],
+      },
+    ]);
+    expect(status.people.map((p) => [p.user.displayName, p.dispatcher, p.devices])).toEqual([
+      ['disponentin', true, 0],
+      ['Dora Dritte', false, 1],
+      ['Karl Kollege', false, 1],
+      ['Zora Zweite', true, 0],
+    ]);
+    const theirs = (await as('dispatcher', 'GET', '/radio')).json() as {
+      teams: { name: string }[];
+      people: { user: { displayName: string } }[];
+    };
+    expect(theirs.teams.map((team) => team.name)).toEqual(['Team Nord', 'Team Süd']);
+    expect(theirs.people.map((p) => p.user.displayName)).toEqual([
+      'Dora Dritte',
+      'Karl Kollege',
+      'techniker',
+    ]);
+
+    const grants = async (response: { json: () => unknown }) => {
+      const { token: jwt } = response.json() as { token: string };
+      const { payload } = await jwtVerify(jwt, new TextEncoder().encode(SERVER.apiSecret), {
+        currentDate: NOW,
+      });
+      const video = payload.video as { room: string; canSubscribe: boolean; canPublish: boolean };
+      return [video.room, video.canSubscribe, video.canPublish];
+    };
+
+    // Team channel: members and the dispatch, nobody else.
+    const team = await as('technician', 'POST', `/radio/channels/team-${north}/token`);
+    expect(team.statusCode).toBe(201);
+    expectMatchesContract('/radio/channels/{channelId}/token', 'post', team);
+    expect(await grants(team)).toEqual([`team-${north}`, true, true]);
+    expect((await as('technician', 'POST', `/radio/channels/team-${south}/token`)).statusCode).toBe(
+      403,
+    );
+    expect(
+      await grants(await as('dispatcher', 'POST', `/radio/channels/team-${south}/token`)),
+    ).toEqual([`team-${south}`, true, true]);
+    const unknown = await as('dispatcher', 'POST', `/radio/channels/team-${third}/token`);
+    expect(unknown.statusCode).toBe(404);
+    expectMatchesContract('/radio/channels/{channelId}/token', 'post', unknown);
+
+    // One-to-one: speak into the other's inbox without hearing it; only the owner hears.
+    expect(
+      await grants(await as('technician', 'POST', `/radio/channels/direct-${colleague}/token`)),
+    ).toEqual([`inbox-${colleague}`, false, true]);
+    expect(await grants(await as('technician', 'POST', '/radio/channels/inbox/token'))).toEqual([
+      `inbox-${technician}`,
+      true,
+      false,
+    ]);
+    expect(
+      await grants(await as('dispatcher', 'POST', `/radio/channels/direct-${technician}/token`)),
+    ).toEqual([`inbox-${technician}`, false, true]);
+    expect(
+      await grants(await as('technician', 'POST', `/radio/channels/direct-${dispatcher}/token`)),
+    ).toEqual([`inbox-${dispatcher}`, false, true]);
+    expect(
+      (await as('dispatcher', 'POST', `/radio/channels/direct-${secondDispatcher}/token`))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await as('dispatcher', 'POST', `/radio/channels/direct-${dispatcher}/token`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await as('technician', 'POST', `/radio/channels/direct-${ids.get('buchhaltung')}/token`))
+        .statusCode,
+    ).toBe(404);
+
+    // Waking: the team's members, or only the person spoken to; never one's own inbox.
+    await as('technician', 'POST', `/radio/channels/team-${north}/wake`);
+    expect(push.calls.at(-1)).toEqual({
+      tokens: [token('c')],
+      payload: {
+        aps: {},
+        channel: `team-${north}`,
+        channelName: 'Team Nord',
+        activeSpeaker: 'techniker',
+      },
+    });
+    await as('dispatcher', 'POST', `/radio/channels/team-${north}/wake`);
+    expect(push.calls.at(-1)?.tokens).toEqual([token('a'), token('c')]);
+    await as('technician', 'POST', `/radio/channels/direct-${colleague}/wake`);
+    expect(push.calls.at(-1)).toEqual({
+      tokens: [token('c')],
+      payload: {
+        aps: {},
+        channel: `direct-${technician}`,
+        channelName: 'techniker',
+        activeSpeaker: 'techniker',
+      },
+    });
+    await as('dispatcher', 'POST', `/radio/channels/direct-${technician}/wake`);
+    expect(push.calls.at(-1)).toEqual({
+      tokens: [token('a')],
+      payload: {
+        aps: {},
+        channel: `direct-${dispatcher}`,
+        channelName: 'disponentin',
+        activeSpeaker: 'disponentin',
+      },
+    });
+    const calls = push.calls.length;
+    expect((await as('technician', 'POST', '/radio/channels/inbox/wake')).statusCode).toBe(400);
+    expect((await as('technician', 'POST', `/radio/channels/team-${south}/wake`)).statusCode).toBe(
+      403,
+    );
+    expect(push.calls).toHaveLength(calls);
+
+    // A locked iPhone names the channel with its key; the same rules apply, without it the central one.
+    const device = (url: string, channel?: string) =>
+      app.inject({ method: 'POST', url, payload: { deviceKey, ...(channel ? { channel } : {}) } });
+    expect(await grants(await device('/radio/device/token', `team-${north}`))).toEqual([
+      `team-${north}`,
+      true,
+      true,
+    ]);
+    expect(await grants(await device('/radio/device/token', 'inbox'))).toEqual([
+      `inbox-${technician}`,
+      true,
+      false,
+    ]);
+    expect(await grants(await device('/radio/device/token'))).toEqual(['central', true, true]);
+    const refused = await device('/radio/device/token', `team-${south}`);
+    expect(refused.statusCode).toBe(403);
+    expectMatchesContract('/radio/device/token', 'post', refused);
+    const woken = await device('/radio/device/wake', `direct-${third}`);
+    expectMatchesContract('/radio/device/wake', 'post', woken);
+    expect(woken.json()).toEqual({ woken: 1 });
+    expect(push.calls.at(-1)?.tokens).toEqual([token('e')]);
+    expect((await device('/radio/device/wake', 'central')).json()).toEqual({ woken: 2 });
   });
 
   it('gibt ohne Medienserver keinen Zugang und weckt ohne Push niemanden', async () => {

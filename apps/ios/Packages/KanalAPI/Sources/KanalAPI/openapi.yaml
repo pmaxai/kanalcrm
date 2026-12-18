@@ -2425,12 +2425,16 @@ paths:
       summary: Zugang zum Kanal
       description: |
         Kurzlebiger Zugang zum Medienserver: hören und mit dem Mikrofon sprechen, sonst nichts.
-        503, solange der Medienserver nicht eingerichtet ist.
+        Kanäle (ADR 0029): `central` für alle; `team-<id>` für die Mitglieder des Teams und die
+        Disposition; `direct-<userId>` spricht ins Postfach dieser Person, ohne dort zu hören;
+        `inbox` hört das eigene Postfach, ohne zu sprechen. 403 ohne Recht auf den Kanal, 404 für
+        ein unbekanntes Team oder eine unbekannte Person, 503, solange der Medienserver nicht
+        eingerichtet ist.
       x-roles:
         - dispatcher
         - technician
       parameters:
-        - $ref: '#/components/parameters/RadioChannelId'
+        - $ref: '#/components/parameters/RadioTalkChannelId'
       responses:
         '201':
           description: Der Zugang.
@@ -2444,6 +2448,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/Unavailable'
   /radio/channels/{channelId}/listeners:
@@ -2507,14 +2513,16 @@ paths:
       operationId: wakeRadioChannel
       summary: Zu sprechen beginnen
       description: |
-        Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt alle anderen Geräte mit eingeschaltetem
-        Funk über Apples Push-to-Talk. Die Nachricht enthält nur den Namen des Sprechers. Ohne
-        eingerichteten Push weckt es niemanden. Nichts davon wird gespeichert.
+        Wer die Sprechtaste drückt, ruft das auf: Das CRM weckt über Apples Push-to-Talk die anderen
+        Geräte mit eingeschaltetem Funk, die den Kanal hören: in der Zentrale alle, im Teamkanal die
+        Mitglieder, bei `direct-<userId>` nur diese Person. Die Nachricht enthält nur Kanal, Namen des
+        Kanals und Namen des Sprechers. Ohne eingerichteten Push weckt es niemanden. Nichts davon wird
+        gespeichert. Rechte wie beim Zugang; `inbox` ergibt 400.
       x-roles:
         - dispatcher
         - technician
       parameters:
-        - $ref: '#/components/parameters/RadioChannelId'
+        - $ref: '#/components/parameters/RadioTalkChannelId'
       responses:
         '200':
           description: Geweckt.
@@ -2528,6 +2536,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/Unavailable'
   /radio/device/token:
@@ -2539,14 +2549,15 @@ paths:
       description: |
         Wie `POST /radio/channels/{channelId}/token`, aber mit dem Schlüssel des Geräts statt der
         Anmeldung: für ein gesperrtes iPhone, das Apples Push-to-Talk geweckt hat (ADR 0028). Ein
-        unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404.
+        unbekannter Schlüssel oder eine Person ohne Rolle Techniker ergibt 404. Ohne `channel` gilt die
+        Zentrale; sonst dieselben Rechte wie angemeldet (403 ohne Recht auf den Kanal).
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RadioDeviceInput'
+              $ref: '#/components/schemas/RadioDeviceChannelInput'
       responses:
         '201':
           description: Der Zugang.
@@ -2556,6 +2567,8 @@ paths:
                 $ref: '#/components/schemas/RadioToken'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -2568,14 +2581,15 @@ paths:
       summary: Zu sprechen beginnen mit dem Geräteschlüssel
       description: |
         Wie `POST /radio/channels/{channelId}/wake`, aber mit dem Schlüssel des Geräts: wenn der
-        Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028).
+        Techniker auf dem Sperrbildschirm die Sprechtaste drückt (ADR 0028). Ohne `channel` gilt die
+        Zentrale.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RadioDeviceInput'
+              $ref: '#/components/schemas/RadioDeviceChannelInput'
       responses:
         '200':
           description: Geweckt.
@@ -2585,6 +2599,8 @@ paths:
                 $ref: '#/components/schemas/RadioWakeResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -4190,6 +4206,16 @@ components:
       schema:
         type: string
         enum: [central]
+    RadioTalkChannelId:
+      name: channelId
+      in: path
+      required: true
+      description: |
+        Funkkanal (ADR 0029): `central`, `team-<teamId>`, `direct-<userId>` (ins Postfach dieser
+        Person sprechen) oder `inbox` (das eigene Postfach hören).
+      schema:
+        type: string
+        pattern: '^(central|inbox|(team|direct)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'
     RadioPushToken:
       name: pushToken
       in: path
@@ -5451,6 +5477,57 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RadioChannel'
+        teams:
+          type: array
+          description: |
+            Teamkanäle (ADR 0029): für Techniker die eigenen Teams, für die Disposition alle.
+          items:
+            $ref: '#/components/schemas/RadioTeamChannel'
+        people:
+          type: array
+          description: Wen man direkt anfunken darf, nach Namen sortiert.
+          items:
+            $ref: '#/components/schemas/RadioPerson'
+    RadioTeamChannel:
+      type: object
+      required:
+        - id
+        - name
+        - listeners
+      properties:
+        id:
+          type: string
+          pattern: '^team-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          description: Kanal des Teams, `team-<teamId>`.
+        name:
+          type: string
+          description: Name des Teams.
+        listeners:
+          type: array
+          description: Mitglieder, deren iPhone mit eingeschaltetem Funk geweckt wird.
+          items:
+            $ref: '#/components/schemas/RadioListener'
+    RadioPerson:
+      type: object
+      required:
+        - channelId
+        - user
+        - dispatcher
+        - devices
+      properties:
+        channelId:
+          type: string
+          pattern: '^direct-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          description: Kanal für das Einzelgespräch, `direct-<userId>`.
+        user:
+          $ref: '#/components/schemas/TechnicianRef'
+        dispatcher:
+          type: boolean
+          description: Aus der Disposition; hört im Browser, solange ihre Funk-Leiste verbunden ist.
+        devices:
+          type: integer
+          minimum: 0
+          description: iPhones dieser Person mit eingeschaltetem Funk, die das CRM weckt.
     RadioToken:
       type: object
       description: Kurzlebiger Zugang zu einem Kanal des Medienservers (ADR 0027).
@@ -5489,6 +5566,18 @@ components:
         deviceKey:
           type: string
           pattern: '^[A-Za-z0-9_-]{43}$'
+    RadioDeviceChannelInput:
+      type: object
+      required:
+        - deviceKey
+      properties:
+        deviceKey:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        channel:
+          type: string
+          pattern: '^(central|inbox|(team|direct)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'
+          description: Funkkanal wie in `POST /radio/channels/{channelId}/token`; ohne Angabe die Zentrale.
     RadioDeviceInput:
       type: object
       required:
