@@ -1,6 +1,6 @@
 # Image der API. Build-Kontext ist das Repo-Wurzelverzeichnis (pnpm-Workspace).
 
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /repo
 RUN corepack enable
 
@@ -14,7 +14,7 @@ COPY apps/api apps/api
 RUN pnpm --filter @kanalcrm/api build \
  && pnpm --filter @kanalcrm/api deploy --prod --legacy /out
 
-FROM node:22-alpine
+FROM node:25-alpine
 LABEL org.opencontainers.image.source="https://github.com/pmaxai/kanalcrm" \
       org.opencontainers.image.description="API des KanalMax CRM"
 ENV NODE_ENV=production
