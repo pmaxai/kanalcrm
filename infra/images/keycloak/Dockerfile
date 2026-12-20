@@ -1,7 +1,7 @@
 # Optimiertes Keycloak-Image für das KanalMax CRM (ADR 0011).
 # Build-Optionen werden hier festgelegt, damit der Start mit --optimized schnell geht.
 
-FROM quay.io/keycloak/keycloak:26.8.2 AS builder
+FROM quay.io/keycloak/keycloak:26.8.3 AS builder
 
 ENV KC_DB=postgres \
     KC_HEALTH_ENABLED=true \
@@ -9,7 +9,7 @@ ENV KC_DB=postgres \
 
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM quay.io/keycloak/keycloak:26.8.2
+FROM quay.io/keycloak/keycloak:26.8.3
 
 LABEL org.opencontainers.image.source="https://github.com/pmaxai/kanalcrm" \
       org.opencontainers.image.description="Keycloak für das KanalMax CRM"
