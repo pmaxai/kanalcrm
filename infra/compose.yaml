@@ -191,7 +191,7 @@ services:
   # Medienserver für den Funk (ADR 0027): Sprache nur im privaten Netz, keine Aufzeichnung. Läuft
   # erst mit COMPOSE_PROFILES=funk und Schlüsseln in .env (infra/README.md, „Funk einrichten“).
   livekit:
-    image: livekit/livekit-server:v1.13
+    image: livekit/livekit-server:v1.14
     profiles: [funk]
     restart: unless-stopped
     command: ['--config', '/etc/livekit.yaml', '--node-ip', '${RADIO_NODE_IP:-127.0.0.1}']
