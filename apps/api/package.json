@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@kanalcrm/contracts": "workspace:*",
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "@types/pdfkit": "0.17.7",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
